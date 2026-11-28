@@ -6,6 +6,7 @@ import { showUnreadBadge } from "./lib/app-badge";
 import { watchAppUpdate } from "./lib/app-update";
 import { watchBackForwardCache } from "./lib/back-forward-cache";
 import { readerContext } from "./lib/context";
+import { isAppleHomeScreenApp } from "./lib/home-screen-app";
 import { articlePath } from "./lib/notification";
 import {
   markAutoReload,
@@ -107,9 +108,7 @@ if (location.pathname === AUTHORIZE_PATH) {
     now: () => Date.now(),
     visibility: () => document.visibilityState,
     takeAutoReloadMark,
-    vanishedOpens:
-      (navigator as Navigator & { standalone?: boolean }).standalone === true &&
-      navigator.maxTouchPoints > 1,
+    vanishedOpens: isAppleHomeScreenApp(navigator),
     canOpen: () => canReloadPage(location.pathname, reloadGuard.held),
     open: (articleId) => {
       noteNotificationOpen(articleId);

@@ -13,6 +13,7 @@
     TRANSLATION_FAILED,
   } from "../lib/errors";
   import { formatDateTime } from "../lib/format";
+  import { isAppleHomeScreenApp, leavesToSystemBack } from "../lib/home-screen-app";
   import { layout, reducedMotion, scrollTopOf, scrollToTop } from "../lib/layout.svelte";
   import type { ArticleListState } from "../lib/list.svelte";
   import { type ArticleSwipe, prefs } from "../lib/prefs.svelte";
@@ -783,6 +784,8 @@
   const FLICK_SPEED = 0.5;
   /** 記事を開いたまま行う操作では、これより先へは動かさない（px） */
   const SWIPE_HINT_REACH = 112;
+  /** iPhone と iPad のホーム画面のアプリでは、左端の帯から始めた指を OS の「戻る」に任せる */
+  const homeScreenApp = isAppleHomeScreenApp(navigator);
 
   interface Gesture {
     target: Element;
@@ -833,6 +836,7 @@
       settling ||
       article === null ||
       !(target instanceof Element) ||
+      leavesToSystemBack(touch.clientX, homeScreenApp) ||
       startsInSideScroller(target)
     )
       return;

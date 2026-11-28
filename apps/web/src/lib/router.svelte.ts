@@ -132,6 +132,18 @@ class Router {
     this.url = url;
   }
 
+  /**
+   * いまの項目を、別の画面の新しい項目として置き換える。鍵を替えるので、前の画面の位置
+   * （history.state と #memory の写し）は引き継がない
+   */
+  #replaceWith(url: URL): void {
+    this.#memory.delete(this.#key);
+    this.#key = crypto.randomUUID();
+    history.replaceState({ key: this.#key }, "", url);
+    this.#entered = {};
+    this.url = url;
+  }
+
   /** この項目に入ったときの一覧の位置（一覧の条件が同じときだけ）。一度だけ返す */
   takeList(key: string): ListAnchor | null {
     const list = this.#entered.list;
@@ -204,7 +216,9 @@ class Router {
   /**
    * 開いている一覧のまま、記事を開く（null なら閉じる）。
    * 一覧から開いたときだけ履歴を足し、記事から記事へ移るときは置き換える（「戻る」で、読んだ記事を
-   * 1 つずつ戻らずに一覧に戻る）。閉じるときは、一覧から開いていたなら履歴を戻る
+   * 1 つずつ戻らずに一覧に戻る）。閉じるときは、一覧から開いていたなら履歴を戻る。
+   * 一覧から開いていない（通知から開いた、記事の URL を開いた）なら、いまの項目を一覧に置き換える。
+   * 一覧を足すと、そのあとの「戻る」（iPhone の左端からのスワイプなど）が、閉じた記事に戻るため
    */
   openArticle(id: string | null): void {
     const next = new URL(this.url);
@@ -214,7 +228,7 @@ class Router {
     if (id === null) {
       if (this.articleId === null) return;
       if (opened) history.back();
-      else this.navigate(next.href);
+      else this.#replaceWith(next);
     } else if (this.articleId !== null) {
       history.replaceState(history.state, "", next);
       this.url = next;
