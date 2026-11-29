@@ -33,14 +33,14 @@ test("候補を除外し、タグにすると、候補から消えてタグに�
   await expect(main.locator(".candidates li").first()).toContainText("40 articles");
 
   // 除外すると一覧から消え、開き直しても出ない
-  await main.getByRole("button", { name: "Exclude Share" }).click();
+  await main.getByRole("button", { name: "Exclude: Share" }).click();
   await expect(candidates).toHaveText(["NVIDIA", "Rust"]);
   expect([...server.tagRejections]).toEqual(["share"]);
   await page.reload();
   await expect(candidates).toHaveText(["NVIDIA", "Rust"]);
 
   // タグにすると、候補から消えてタグに出る
-  await main.getByRole("button", { name: "Add NVIDIA as a tag" }).click();
+  await main.getByRole("button", { name: "Add as tag: NVIDIA" }).click();
   await expect(candidates).toHaveText(["Rust"]);
   await expect(tags).toHaveText(["セキュリティ", "NVIDIA"]);
 
@@ -91,7 +91,7 @@ test("タグの上限で断られたら、その文を出し、候補に残す",
   await signIn(page);
   await page.getByRole("link", { name: "Manage semantic tags" }).click();
   const main = page.locator("main.manage-tags");
-  await main.getByRole("button", { name: "Add Rust as a tag" }).click();
+  await main.getByRole("button", { name: "Add as tag: Rust" }).click();
   await expect(main.getByRole("alert")).toHaveText("タグは 100 個まで作れます。");
   await expect(main.locator(".candidates li .label")).toHaveText(["Rust"]);
 });

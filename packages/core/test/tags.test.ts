@@ -5,6 +5,8 @@ import { TAGS_BACKFILL_KEY, TAGS_BACKFILL_PROGRESS_KEY } from "../src/db/tags";
 import { FakeSendo } from "./fake-sendo";
 import { DAY, openMemoryDb, setup } from "./helpers";
 
+const USER_B = { id: "user-b", email: "b@example.com" };
+
 /** 購読を 1 つ持ち、同期し終えた端末。tags が false なら、相手はタグに対応する前の sendo */
 async function subscribed(options: { tags?: boolean } = {}) {
   const context = await setup();
@@ -1036,7 +1038,7 @@ describe("Manage semantic tags（候補とタグを作る）", () => {
     expect(await core.countPending()).toBe(0);
   });
 
-  test("候補からタグを作ると、同期を待たずに手元のタグに出て、候補から外れる。付いた記事のタグは同期で届く", async () => {
+  test("候補からタグを作ると候補から外れ、作ったタグと付いた記事のタグは同期で届く", async () => {
     const { server, core, feed } = await subscribed();
     const article = server.deliver(feed.id);
     await core.sync();
@@ -1046,13 +1048,13 @@ describe("Manage semantic tags（候補とタグを作る）", () => {
 
     const tag = await core.createTag("AI");
     expect(tag).toMatchObject({ name: "AI", description: "" });
-    expect((await core.listTags()).map((t) => t.name)).toEqual(["AI"]);
-    expect(changes).toContainEqual(["tags"]);
     expect(await core.listTagCandidates()).toEqual([]);
-
-    // sendo の自動のタグ付けが付けた記事のタグは、同期で届く
+    // 作ったタグも、自動で付いた記事のタグも、同期で手元に入る（Web では、すぐ同期を頼む）
+    expect(await core.listTags()).toEqual([]);
     server.setArticleTag(article.id, tag.id, { kind: "auto", on: true });
     await core.sync();
+    expect((await core.listTags()).map((t) => t.name)).toEqual(["AI"]);
+    expect(changes).toContainEqual(["tags"]);
     expect(await tagNames(core, article.id)).toEqual(["AI"]);
     expect((await core.listTags()).map((t) => t.id)).toEqual([tag.id]);
   });
@@ -1063,6 +1065,7 @@ describe("Manage semantic tags（候補とタグを作る）", () => {
     await core.sync();
     const tag = await core.createTag("ai");
     expect(tag.id).toBe(existing.id);
+    await core.sync();
     expect(await core.listTags()).toHaveLength(1);
   });
 
@@ -1096,6 +1099,49 @@ describe("Manage semantic tags（候補とタグを作る）", () => {
     server.failNext(null, "network");
     await expect(core.createTag("AI")).rejects.toMatchObject({ kind: "network" });
     expect(await core.listTags()).toEqual([]);
+  });
+
+  test("タグを作った応答を失っても、やり直せば同じタグが返り、タグは 1 つだけ", async () => {
+    const server = new FakeSendo();
+    server.subscribe({ url: "https://blog.example/feed.xml" });
+    let lose = 1;
+    const db = await openMemoryDb();
+    const core = await ReaderCore.open({
+      db,
+      baseUrl: "https://sendo.test/api/v1",
+      fetch: async (input, init) => {
+        const request = new Request(input, init);
+        const response = await server.fetch(request);
+        if (
+          request.method === "POST" &&
+          new URL(request.url).pathname.endsWith("/tags") &&
+          lose > 0
+        ) {
+          lose -= 1;
+          throw new TypeError("fetch failed");
+        }
+        return response;
+      },
+    });
+    server.signInAs();
+    await core.restoreSession();
+    await expect(core.createTag("AI")).rejects.toMatchObject({ kind: "network" });
+    const tag = await core.createTag("AI");
+    expect([...server.tags.values()].map((t) => t.id)).toEqual([tag.id]);
+    await core.sync();
+    expect((await core.listTags()).map((t) => t.id)).toEqual([tag.id]);
+  });
+
+  test.each([
+    ["除外", (core: Context["core"]) => core.rejectTagCandidate("ai")],
+    ["タグを作る", (core: Context["core"]) => core.createTag("AI")],
+  ])("別のユーザーに替わっていたら、%sを送らない", async (_, run) => {
+    const { server, core } = await subscribed();
+    server.tagCandidates = [{ key: "ai", label: "AI", count: 1 }];
+    server.signInAs(USER_B);
+    await expect(run(core)).rejects.toMatchObject({ kind: "unauthorized" });
+    expect([...server.tagRejections]).toEqual([]);
+    expect([...server.tags.values()]).toEqual([]);
   });
 
   test("候補の応答の形が違えば server として失敗する", async () => {

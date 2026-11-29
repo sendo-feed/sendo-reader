@@ -102,7 +102,14 @@
   <section aria-labelledby="candidates-heading" aria-busy={loading}>
     <div class="section-header">
       <h2 id="candidates-heading">Candidates</h2>
-      <button type="button" class="link" disabled={loading} onclick={loadCandidates}>Reload</button>
+      <button
+        type="button"
+        class="link"
+        disabled={loading || busy !== null}
+        onclick={loadCandidates}
+      >
+        Reload
+      </button>
     </div>
     {#if loadError !== null}
       <p class="error" role="alert">候補を読めませんでした。{loadError}</p>
@@ -121,7 +128,7 @@
                 type="button"
                 class="primary"
                 disabled={busy !== null}
-                aria-label={`Add ${candidate.label} as a tag`}
+                aria-label={`Add as tag: ${candidate.label}`}
                 onclick={() => promote(candidate)}
               >
                 Add as tag
@@ -129,7 +136,7 @@
               <button
                 type="button"
                 disabled={busy !== null}
-                aria-label={`Exclude ${candidate.label}`}
+                aria-label={`Exclude: ${candidate.label}`}
                 onclick={() => exclude(candidate)}
               >
                 Exclude
@@ -142,7 +149,8 @@
     {#if actionError !== null}
       <p class="error" role="alert">{actionError}</p>
     {/if}
-    <p class="notice" role="status">{notice}</p>
+    <!-- 押してから sendo の答えが来るまで（送っていない操作や同期を先に済ませるので、待つことがある） -->
+    <p class="notice" role="status">{busy !== null ? "処理しています…" : notice}</p>
   </section>
 </main>
 

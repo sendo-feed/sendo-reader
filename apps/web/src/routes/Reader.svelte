@@ -805,6 +805,12 @@
         {#key reader.user?.id}
           {#await import("./ManageTags.svelte") then { default: ManageTags }}
             <ManageTags />
+          {:catch}
+            <!-- 新しい版に替わって古い版のファイルがなくなった、など。読み込み直せば開ける -->
+            <div class="load-failed" role="alert">
+              <p>この画面を読み込めませんでした。読み込み直してください。</p>
+              <button type="button" onclick={() => location.reload()}>Reload</button>
+            </div>
           {/await}
         {/key}
       {:else if router.view.kind === "add"}
@@ -962,6 +968,17 @@
   .page > :global(main) {
     flex: 1;
     min-height: 0;
+  }
+
+  .load-failed {
+    display: grid;
+    gap: 0.75rem;
+    justify-items: start;
+    padding: 2rem 2.5rem;
+  }
+
+  .load-failed p {
+    margin: 0;
   }
 
   .tabs,

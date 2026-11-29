@@ -61,7 +61,6 @@ import {
   listArticleTagViews,
   listTags,
   putArticleTag,
-  putTag,
   setTagBackfillProgress,
   type TagBackfillProgress,
 } from "./db/tags";
@@ -1509,31 +1508,23 @@ export class ReaderCore {
   }
 
   /**
-   * 候補を除外する（sendo の却下）。sendo に届いてから返る。断られるか届かなければ ApiError
-   * （上限は conflict と code の tag_rejection_limit_reached）
+   * 候補を除外する（sendo の却下）。sendo に届いてから返る。ほかの書き込みと同じく、送る前に
+   * sendo のセッションのユーザーを確かめる。断られるか届かなければ ApiError（上限は conflict と
+   * code の tag_rejection_limit_reached）
    */
   async rejectTagCandidate(key: string): Promise<void> {
     this.#requireSignedIn();
-    await rejectTagCandidate(this.#api, key, this.#session.signal);
+    await this.#online((signal) => rejectTagCandidate(this.#api, key, signal));
   }
 
   /**
-   * 候補の見出しでタグを作る。sendo に届いてから返り、返ったタグを手元にも置く（作ったタグは、
-   * 同期を待たずに一覧に出る。自動で付いた記事のタグは同期で届く。docs/decisions/tags.md の 4）。
-   * 断られるか届かなければ ApiError（上限は conflict と code の tag_limit_reached）
+   * 候補の見出しでタグを作る。sendo に届いてから返る。作ったタグと、自動で付いた記事のタグは、
+   * 同期で手元に入る（Web ではすぐに同期を頼む。docs/decisions/tags.md の 4）。断られるか届かなければ
+   * ApiError（上限は conflict と code の tag_limit_reached）
    */
-  async createTag(name: string): Promise<Tag> {
+  createTag(name: string): Promise<Tag> {
     this.#requireSignedIn();
-    const tag = await this.#online(async (signal) => {
-      const created = await createTag(this.#api, name, signal);
-      await this.#db.transaction(async (tx) => {
-        throwIfSessionEnded(signal);
-        await putTag(tx, created);
-      });
-      return created;
-    });
-    this.#emit(new Set<Table>(["tags"]));
-    return tag;
+    return this.#online((signal) => createTag(this.#api, name, signal));
   }
 
   /**
