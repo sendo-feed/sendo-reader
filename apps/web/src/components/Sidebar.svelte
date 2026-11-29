@@ -1,7 +1,7 @@
 <script lang="ts">
   import { type Feed, feedName } from "@sendo-reader/core";
   import { account } from "../lib/account";
-  import { AdminEntry } from "../lib/admin-entry.svelte";
+  import { AdminEntry, showsAdminEntry } from "../lib/admin-entry.svelte";
   import { useReader } from "../lib/context";
   import type { ListProgress } from "../lib/list.svelte";
   import { prefs } from "../lib/prefs.svelte";
@@ -32,10 +32,9 @@
   // 手元のユーザーの ID が替わったときだけ聞き直す（同期の様子が届くたびに、ユーザーの値は置き直される）
   const userId = $derived(reader.user?.id ?? null);
   // sendo のセッションのユーザーが手元のユーザーと違えば（別のタブでログインし直したなど）、出さない
-  const adminEntry = new AdminEntry(async (signal) => {
-    const { user, isAdmin } = await account.meAdmin(signal);
-    return isAdmin && user.id === userId;
-  });
+  const adminEntry = new AdminEntry(async (signal) =>
+    showsAdminEntry(await account.meAdmin(signal), userId),
+  );
   $effect(() => {
     if (userId === null) return;
     return adminEntry.start();
@@ -312,7 +311,8 @@
 
   <footer>
     <SyncStatus compact={prefs.value.sidebarCollapsed} />
-    <div class="links">
+    <!-- data-admin-entry：管理者かを聞いている途中か、答えを受け取ったか（入口を出さないことを確かめるのに使う） -->
+    <div class="links" data-admin-entry={adminEntry.status}>
       {@render item({ kind: "manage" }, "Manage feeds", 0, "rss")}
       {@render item({ kind: "manageTags" }, "Manage semantic tags", 0, "tag")}
       {#if adminEntry.visible}

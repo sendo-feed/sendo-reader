@@ -1,6 +1,6 @@
 import { ApiError } from "@sendo-reader/core";
-import { describe, expect, test, vi } from "vitest";
-import { AdminEntry, type WakeEvents } from "../src/lib/admin-entry.svelte";
+import { describe, expect, test } from "vitest";
+import { AdminEntry, showsAdminEntry, type WakeEvents } from "../src/lib/admin-entry.svelte";
 
 class FakeWake {
   #handlers: { online: () => void; visible: () => void } | null = null;
@@ -97,26 +97,32 @@ describe("System の画面の入口", () => {
     stop();
   });
 
-  test("ユーザーが替わったら（start し直す）、前の答えを捨てて聞き直し、遅れた前の答えは使わない", async () => {
-    const online = new FakeWake();
+  test("ユーザーが替わったら（start し直す）、入口をすぐ消して聞き直し、遅れた前の答えは使わない", async () => {
+    const wake = new FakeWake();
     const { ask, calls } = controllableAsk();
-    const entry = new AdminEntry(ask, online.events);
+    const entry = new AdminEntry(ask, wake.events);
     const stopFirst = entry.start();
     calls[0]?.resolve(true);
     await settle();
     expect(entry.visible).toBe(true);
-
-    // 前のユーザーの 2 回目の問い合わせが遅れている間に、ユーザーが替わる
+    // 前のユーザーで、前に出たときの問い合わせが途中のまま、ユーザーが替わる
+    wake.front();
+    expect(calls).toHaveLength(2);
     stopFirst();
     expect(entry.visible).toBe(false);
     const stopSecond = entry.start();
-    expect(calls).toHaveLength(2);
-    expect(entry.visible).toBe(false);
-    calls[1]?.resolve(false);
+    expect(calls).toHaveLength(3);
+    // 遅れた前のユーザーの答え（true）が、切り替えのあとに届いても使わない
+    calls[1]?.resolve(true);
     await settle();
     expect(entry.visible).toBe(false);
+    expect(entry.status).toBe("asking");
+    calls[2]?.resolve(false);
+    await settle();
+    expect(entry.visible).toBe(false);
+    expect(entry.status).toBe("answered");
     stopSecond();
-    expect(online.listeners).toBe(0);
+    expect(wake.listeners).toBe(0);
   });
 
   test("止めたら、聞いている途中の問い合わせを中断し、あとから届いた答えも使わない", async () => {
@@ -134,21 +140,29 @@ describe("System の画面の入口", () => {
   });
 
   test("中断された問い合わせの失敗では、聞き直しの印を付けない", async () => {
-    const online = new FakeWake();
-    const ask = vi.fn(
-      (signal: AbortSignal) =>
-        new Promise<boolean>((_, reject) =>
-          signal.addEventListener("abort", () => reject(new ApiError("network", "中断した"))),
-        ),
-    );
-    const entry = new AdminEntry(ask, online.events);
+    const wake = new FakeWake();
+    const { ask, calls } = controllableAsk();
+    const entry = new AdminEntry(ask, wake.events);
     const stopFirst = entry.start();
     stopFirst();
-    await settle();
     const stopSecond = entry.start();
-    expect(ask).toHaveBeenCalledTimes(2);
-    online.fire();
-    expect(ask).toHaveBeenCalledTimes(2);
+    calls[1]?.resolve(false);
+    await settle();
+    // 中断した前の問い合わせが、あとから失敗する
+    calls[0]?.reject(new ApiError("network", "中断した"));
+    await settle();
+    expect(entry.status).toBe("answered");
+    wake.fire();
+    expect(calls).toHaveLength(2);
     stopSecond();
+  });
+
+  test("管理者で、セッションのユーザーが手元のユーザーと同じときだけ出す", () => {
+    const me = (id: string, isAdmin: boolean) => ({ user: { id }, isAdmin });
+    expect(showsAdminEntry(me("u1", true), "u1")).toBe(true);
+    expect(showsAdminEntry(me("u1", false), "u1")).toBe(false);
+    // 別のタブで別のユーザーにログインし直している
+    expect(showsAdminEntry(me("u2", true), "u1")).toBe(false);
+    expect(showsAdminEntry(me("u1", true), null)).toBe(false);
   });
 });

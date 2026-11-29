@@ -125,11 +125,10 @@ test("管理者でなければ入口を出さず、直接開いても中身を�
   await page.goto("/");
   await signIn(page);
   await expect(page.getByRole("link", { name: "Manage semantic tags" })).toBeVisible();
-  // 起動したときに入口を出すかを聞く（GET /me）。読み込み直して、その答えを待ってから確かめる
-  const me = page.waitForResponse((response) => response.url().endsWith("/api/v1/me"));
+  // 起動したときに入口を出すかを聞く（GET /me）。読み込み直して、サイドバーが答えを受け取ってから確かめる
+  // （ワーカーも同期の前に /me を送るので、/me の応答では、サイドバーの答えかが分からない）
   await page.reload();
-  await me;
-  await expect(page.getByRole("link", { name: "Manage semantic tags" })).toBeVisible();
+  await expect(page.locator("[data-admin-entry]")).toHaveAttribute("data-admin-entry", "answered");
   await expect(page.getByRole("link", { name: /^System/ })).toHaveCount(0);
 
   await page.goto("/system");
@@ -149,11 +148,10 @@ test("管理者の API のない古い sendo では入口を出さず、直接�
   await page.goto("/");
   await signIn(page);
   await expect(page.getByRole("link", { name: "Manage semantic tags" })).toBeVisible();
-  // 起動したときに入口を出すかを聞く（GET /me）。読み込み直して、その答えを待ってから確かめる
-  const me = page.waitForResponse((response) => response.url().endsWith("/api/v1/me"));
+  // 起動したときに入口を出すかを聞く（GET /me）。読み込み直して、サイドバーが答えを受け取ってから確かめる
+  // （ワーカーも同期の前に /me を送るので、/me の応答では、サイドバーの答えかが分からない）
   await page.reload();
-  await me;
-  await expect(page.getByRole("link", { name: "Manage semantic tags" })).toBeVisible();
+  await expect(page.locator("[data-admin-entry]")).toHaveAttribute("data-admin-entry", "answered");
   await expect(page.getByRole("link", { name: /^System/ })).toHaveCount(0);
 
   await page.goto("/system");
@@ -188,10 +186,8 @@ test("開いている間に管理者になったら、画面が前に出たと�
   await page.goto("/");
   await signIn(page);
   await expect(page.getByRole("link", { name: "Manage semantic tags" })).toBeVisible();
-  const me = page.waitForResponse((response) => response.url().endsWith("/api/v1/me"));
-  await page.reload();
-  await me;
-  await expect(page.getByRole("link", { name: "Manage semantic tags" })).toBeVisible();
+  // 最初の答え（管理者でない）を受け取ってから、管理者にする
+  await expect(page.locator("[data-admin-entry]")).toHaveAttribute("data-admin-entry", "answered");
   await expect(page.getByRole("link", { name: /^System/ })).toHaveCount(0);
 
   server.adminEmails.add(USER.email);

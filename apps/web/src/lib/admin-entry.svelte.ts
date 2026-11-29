@@ -17,6 +17,17 @@ export const browserWakeEvents: WakeEvents = ({ online, visible }) => {
 };
 
 /**
+ * GET /me の答えから、入口を出すかを決める。管理者で、sendo のセッションのユーザーが手元のユーザーと同じ
+ * ときだけ（別のタブで別のユーザーにログインし直していたら、出さない。system.md の 1）
+ */
+export function showsAdminEntry(
+  me: { user: { id: string }; isAdmin: boolean },
+  localUserId: string | null,
+): boolean {
+  return me.isAdmin && localUserId !== null && me.user.id === localUserId;
+}
+
+/**
  * System の画面の入口を出すか（docs/decisions/system.md の 1）。サイドバーは常に出ているので、起動したとき、
  * 手元のユーザーが替わったとき（start を呼び直す）、画面が前に出たときに聞く。
  *
@@ -27,6 +38,8 @@ export const browserWakeEvents: WakeEvents = ({ online, visible }) => {
  */
 export class AdminEntry {
   visible = $state(false);
+  /** 聞いている途中（asking）か、答えを受け取ったか（answered）、聞けなかったか（failed） */
+  status = $state<"asking" | "answered" | "failed">("asking");
 
   readonly #ask: (signal: AbortSignal) => Promise<boolean>;
   readonly #wake: WakeEvents;
@@ -67,14 +80,17 @@ export class AdminEntry {
     const controller = new AbortController();
     this.#controller = controller;
     this.#failed = false;
+    this.status = "asking";
     try {
       const admin = await this.#ask(controller.signal);
       if (controller.signal.aborted) return;
       this.visible = admin;
+      this.status = "answered";
     } catch {
       if (controller.signal.aborted) return;
       this.visible = false;
       this.#failed = true;
+      this.status = "failed";
     } finally {
       if (this.#controller === controller) this.#controller = null;
     }
