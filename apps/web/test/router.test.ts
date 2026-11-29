@@ -85,7 +85,9 @@ async function open(url: string) {
   });
   vi.resetModules();
   const { router, positionOf } = await import("../src/lib/router.svelte");
-  return { router, history, positionOf };
+  // ルーターと同じモジュールの覚え（読み込み直したので、ルーターのあとに読む）
+  const notified = await import("../src/lib/notification-open");
+  return { router, history, positionOf, notified };
 }
 
 /** popstate が届くまで待つ */
@@ -109,6 +111,22 @@ describe("openNotified：通知から記事を開く", () => {
     await settle();
     expect(router.articleId).toBeNull();
     expect(history.index).toBe(0);
+  });
+
+  it("通知から開こうとした記事として覚える。もう出している記事は、覚え直さない", async () => {
+    const { router, notified } = await open("/");
+    router.openNotified("a1");
+    // 範囲の中の記事を出したら、画面（Reader.svelte）が覚えを終える
+    expect(notified.takeNotificationOpen("a1")).toBe(true);
+
+    // 遅れて届いた 2 回目。URL が変わらず画面は覚えを終えないので、覚え直すと、あとで範囲を狭めた
+    // ときに、出していた記事を範囲の外の通知の記事として知らせてしまう
+    router.openNotified("a1");
+    expect(notified.takeNotificationOpen("a1")).toBe(false);
+
+    // 別の記事なら、今までどおり覚える
+    router.openNotified("a2");
+    expect(notified.takeNotificationOpen("a2")).toBe(true);
   });
 
   it("同じ記事を 2 回開いたあとに閉じて戻っても、同じ記事に戻らない", async () => {
