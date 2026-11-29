@@ -49,6 +49,8 @@ export class ReaderState {
   defaultWorkspaceId = $state<string | null>(null);
   defaultWorkspaceOnSubscribe = $state(false);
   workspacesAvailable = $state(false);
+  /** 購読ごとに、自動のタグを付けないを選べる sendo か（sendo の auto-tagging.md の 9） */
+  autoTaggingAvailable = $state(false);
   workspaceIds = $state.raw<readonly string[] | undefined>([]);
   workspaceDataReady = $state(false);
   workspaceScopeComplete = $state(false);
@@ -271,6 +273,7 @@ export class ReaderState {
       this.workspaceScopeComplete = false;
       this.workspaceReadCursor = null;
       this.workspacesAvailable = false;
+      this.autoTaggingAvailable = false;
       this.workspaces = [];
       this.defaultWorkspaceId = null;
       this.defaultWorkspaceOnSubscribe = false;
@@ -364,6 +367,7 @@ export class ReaderState {
       defaultWorkspaceId,
       defaultWorkspaceOnSubscribe,
       feeds,
+      autoTaggingAvailable,
       folders,
       complete,
     } = await this.client.workspaceData();
@@ -374,6 +378,7 @@ export class ReaderState {
     this.defaultWorkspaceId = defaultWorkspaceId;
     this.defaultWorkspaceOnSubscribe = defaultWorkspaceOnSubscribe;
     this.workspacesAvailable = available;
+    this.autoTaggingAvailable = autoTaggingAvailable;
     this.allFeeds = feeds;
     this.#folders = folders;
     this.workspaceScopeComplete = complete;

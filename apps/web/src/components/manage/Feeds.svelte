@@ -179,6 +179,22 @@
     }
   }
 
+  /**
+   * 購読に自動のタグを付けないを切り替える（sendo の docs/decisions/auto-tagging.md の 9）。手元に
+   * すぐ反映し、sendo へは同期で送る。記事のタグは sendo が外す・付け直し、同期で届く。積めなければ
+   * チェックを戻す
+   */
+  async function setAutoTagging(feed: Feed, field: HTMLInputElement) {
+    const skip = field.checked;
+    message = null;
+    try {
+      await reader.client.setFeedAutoTagging(feed.id, !skip);
+    } catch (error) {
+      field.checked = !skip;
+      message = describeError(error);
+    }
+  }
+
   /** Enter で入力から抜けて、言葉を決める（change が届く） */
   function onWordsKeydown(event: KeyboardEvent & { currentTarget: HTMLInputElement }) {
     if (event.isComposing || event.key !== "Enter") return;
@@ -528,6 +544,23 @@
           {/if}
         {/if}
       </section>
+      {#if reader.autoTaggingAvailable}
+        <section class="settings-section" aria-labelledby="feed-tags">
+          <h3 id="feed-tags">Tags</h3>
+          <label class="notify">
+            <input
+              type="checkbox"
+              checked={feed.autoTagging === false}
+              aria-describedby="feed-auto-tagging-note"
+              onchange={(event) => setAutoTagging(feed, event.currentTarget)}
+            >
+            Skip auto-tagging
+          </label>
+          <p id="feed-auto-tagging-note" class="words-note">
+            オンにすると、このフィードの記事には自動でタグを付けず、自動で付いたタグも外します。手で付けたタグは残ります。
+          </p>
+        </section>
+      {/if}
       <div class="unsubscribe">
         <button
           type="button"
@@ -699,7 +732,8 @@
     font-size: 0.875rem;
   }
 
-  .notifications {
+  .notifications,
+  .settings-section {
     display: grid;
     gap: 0.5rem;
     border-top: 1px solid var(--border);
@@ -707,12 +741,14 @@
     padding-top: 1rem;
   }
 
-  .notifications h3 {
+  .notifications h3,
+  .settings-section h3 {
     margin: 0;
     font-size: 0.9375rem;
   }
 
-  .notifications label {
+  .notifications label,
+  .settings-section label {
     font-size: 0.875rem;
   }
 

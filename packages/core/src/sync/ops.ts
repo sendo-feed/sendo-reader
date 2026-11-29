@@ -2,6 +2,7 @@ import { ApiError, errorFromBody, type SendoApi } from "../api/client";
 import { toArticleTag, toBell, toSavedPage } from "../api/sync-contract";
 import type { BellTarget } from "../bells";
 import type { Executor } from "../db/database";
+import { setAutoTaggingAvailable } from "../db/feeds";
 import { getSetting, setSetting } from "../db/settings";
 import { requestResync } from "../db/synced";
 import { putSyncedSetting, removeSyncedSetting } from "../db/synced-settings";
@@ -60,6 +61,11 @@ export type Operation =
   | { kind: "deleteFolder"; folderId: string }
   | { kind: "moveFeed"; feedId: string; folderId: string | null }
   | { kind: "renameFeed"; feedId: string; displayName: string | null }
+  /**
+   * 購読の、自動のタグを付けるかを切り替える（sendo の docs/decisions/auto-tagging.md の 9）。
+   * 記事のタグは手元では変えない（sendo が外す・付け直し、同期で届く）
+   */
+  | { kind: "setFeedAutoTagging"; feedId: string; autoTagging: boolean }
   | WorkspaceOperation
   | { kind: "unsubscribe"; feedId: string }
   | { kind: "setSavedPage"; id: string; page: SavedPage | null }
@@ -174,6 +180,7 @@ export function keyOf(op: Operation): string {
     case "moveFeed":
     case "moveFeedToWorkspace":
     case "renameFeed":
+    case "setFeedAutoTagging":
     case "unsubscribe":
       return op.feedId;
     case "setBell":
@@ -208,7 +215,8 @@ export function merge(previous: Operation, next: Operation): Operation | null {
   }
   if (
     (previous.kind === "moveFeed" && next.kind === "moveFeed") ||
-    (previous.kind === "renameFeed" && next.kind === "renameFeed")
+    (previous.kind === "renameFeed" && next.kind === "renameFeed") ||
+    (previous.kind === "setFeedAutoTagging" && next.kind === "setFeedAutoTagging")
   ) {
     return previous.feedId === next.feedId ? next : null;
   }
@@ -310,6 +318,12 @@ export async function applyLocally(tx: Executor, op: Operation, pendingId?: numb
       return;
     case "renameFeed":
       await tx.run("update feeds set display_name = ? where id = ?", [op.displayName, op.feedId]);
+      return;
+    case "setFeedAutoTagging":
+      await tx.run("update feeds set auto_tagging = ? where id = ?", [
+        op.autoTagging ? 1 : 0,
+        op.feedId,
+      ]);
       return;
     case "createWorkspace":
       await tx.run(
@@ -512,6 +526,26 @@ export async function send(api: SendoApi, op: Operation, signal: AbortSignal): P
         }),
       );
       return {};
+    case "setFeedAutoTagging": {
+      // 今と同じ値なら、sendo は変更番号を進めない（何度送っても同じ）
+      const data = check(
+        await client.PATCH("/feeds/{id}", {
+          params: { path: { id: op.feedId } },
+          body: { autoTagging: op.autoTagging },
+        }),
+      );
+      // 対応する前の sendo は、知らない項目を読まずに受けることがある。値が返らなければ断られた
+      // ものとして戻す（undo が、選べないことを手元に置く）
+      if (typeof (data?.feed as { autoTagging?: unknown } | undefined)?.autoTagging !== "boolean") {
+        throw new ApiError(
+          "invalid",
+          "接続先の Sendo は、自動のタグを付けない設定に対応していません",
+          400,
+          "auto_tagging_unavailable",
+        );
+      }
+      return {};
+    }
     case "createWorkspace":
       check(await client.POST("/workspaces", { body: { id: op.workspaceId, name: op.name } }));
       return {};
@@ -675,10 +709,10 @@ export async function undo(
       return;
     }
     case "moveFeed":
-    case "renameFeed": {
-      const feed = check(await api.client(signal).GET("/feeds")).items.find(
-        (item) => item.id === op.feedId,
-      );
+    case "renameFeed":
+    case "setFeedAutoTagging": {
+      const { items } = check(await api.client(signal).GET("/feeds"));
+      const feed = items.find((item) => item.id === op.feedId);
       await write(async (tx) => {
         if (feed === undefined) {
           // sendo でもう購読をやめている。記事は消さない（受信箱から消えた記事は、記事ごとの
@@ -686,6 +720,15 @@ export async function undo(
           await tx.run("delete from feeds where id = ?", [op.feedId]);
         } else if (op.kind === "moveFeed") {
           await tx.run("update feeds set folder_id = ? where id = ?", [feed.folderId, feed.id]);
+        } else if (op.kind === "setFeedAutoTagging") {
+          // 対応する前の sendo は配らない（生成した型では必ずある）。なければ、付けるとして扱い、
+          // 切り替えを出さない
+          const value: unknown = (feed as { autoTagging?: unknown }).autoTagging;
+          await tx.run("update feeds set auto_tagging = ? where id = ?", [
+            typeof value === "boolean" ? (value ? 1 : 0) : null,
+            feed.id,
+          ]);
+          if (typeof value !== "boolean") await setAutoTaggingAvailable(tx, false);
         } else {
           await tx.run("update feeds set display_name = ? where id = ?", [
             feed.displayName ?? null,

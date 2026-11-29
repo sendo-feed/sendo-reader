@@ -32,6 +32,7 @@ import {
 } from "./db/content";
 import type { Database, Executor } from "./db/database";
 import { getStoredFeedFetchTimes, putStoredFeedFetchTimes } from "./db/feed-fetch-times";
+import { autoTaggingAvailable } from "./db/feeds";
 import {
   type ArticleQuery,
   type ArticleScope,
@@ -135,7 +136,7 @@ import {
   scopeCondition,
   type WorkspaceOperation,
 } from "./sync/ops";
-import { getCompleteCursor, type PullResult, pull } from "./sync/pull";
+import { confirmAutoTagging, getCompleteCursor, type PullResult, pull } from "./sync/pull";
 import {
   countPending,
   enqueue,
@@ -340,6 +341,8 @@ export class ReaderCore {
   #translationTimer: ReturnType<typeof setTimeout> | undefined;
   /** これまでに始めた同期の数（頼んだあとに始めた同期かを見分ける） */
   #startedSyncs = 0;
+  /** 自動のタグを付けるかを sendo に確かめ終えたセッション（の中断の合図） */
+  #autoTaggingConfirmed: AbortSignal | null = null;
 
   private constructor(options: ReaderCoreOptions) {
     this.#db = options.db;
@@ -607,6 +610,18 @@ export class ReaderCore {
       pushed.sent += again.sent;
       pushed.rejected.push(...again.rejected);
       pushed.remapped.push(...again.remapped);
+    }
+    // 自動のタグを付けるかを受け取っていない購読があれば、sendo に確かめる（セッションに 1 回。
+    // 届かなくても同期は失敗にせず、次の同期でやり直す）
+    if (this.#autoTaggingConfirmed !== signal) {
+      try {
+        if (await confirmAutoTagging(this.#db, this.#api, signal)) {
+          this.#emit(new Set<Table>(["feeds"]));
+        }
+        this.#autoTaggingConfirmed = signal;
+      } catch (error) {
+        if (signal.aborted) throw error;
+      }
     }
     // 頼んだあとに始めた同期が終わったら、頼んだ印を外し、訳せなかったかを決める
     if (
@@ -1051,6 +1066,29 @@ export class ReaderCore {
   }
 
   /**
+   * 購読に自動のタグを付けるか（true）／付けないか（false）を切り替える（sendo の
+   * docs/decisions/auto-tagging.md の 9）。接続先の sendo が選べないときは ApiError（invalid、
+   * auto_tagging_unavailable）。記事のタグは手元では変えない（sendo が変え、同期で届く）
+   */
+  async setFeedAutoTagging(feedId: string, autoTagging: boolean): Promise<void> {
+    this.#requireSignedIn();
+    const session = this.#session.signal;
+    await this.#db.transaction(async (tx) => {
+      throwIfSessionEnded(session);
+      if (!(await autoTaggingAvailable(tx))) {
+        throw new ApiError(
+          "invalid",
+          "接続先の Sendo は、自動のタグを付けない設定に対応していません",
+          400,
+          "auto_tagging_unavailable",
+        );
+      }
+      await this.#enqueue(tx, { kind: "setFeedAutoTagging", feedId, autoTagging });
+    });
+    this.#emit(new Set<Table>(["feeds"]));
+  }
+
+  /**
    * 購読のベルを付ける（true）／外す（false）。決まりは bells.ts の feedBellChange。すでにその状態
    * なら何もしない（代表のタブが替わって同じ頼みを送り直しても、2 回付けない）
    */
@@ -1443,22 +1481,33 @@ export class ReaderCore {
   workspaceData() {
     return this.#db.transaction(async (tx) => {
       const defaultWorkspaceId = await effectiveWorkspaceDefault(tx);
-      const [workspaces, available, useDefaultOnSubscribe, feeds, folders, cursor, completeCursor] =
-        await Promise.all([
-          listWorkspaces(tx, defaultWorkspaceId),
-          workspacesAvailable(tx),
-          defaultWorkspaceOnSubscribe(tx),
-          listFeeds(tx),
-          listFolders(tx),
-          getSetting(tx, CURSOR_KEY),
-          getCompleteCursor(tx),
-        ]);
+      const [
+        workspaces,
+        available,
+        useDefaultOnSubscribe,
+        feeds,
+        autoTagging,
+        folders,
+        cursor,
+        completeCursor,
+      ] = await Promise.all([
+        listWorkspaces(tx, defaultWorkspaceId),
+        workspacesAvailable(tx),
+        defaultWorkspaceOnSubscribe(tx),
+        listFeeds(tx),
+        autoTaggingAvailable(tx),
+        listFolders(tx),
+        getSetting(tx, CURSOR_KEY),
+        getCompleteCursor(tx),
+      ]);
       return {
         workspaces,
         defaultWorkspaceId,
         defaultWorkspaceOnSubscribe: useDefaultOnSubscribe,
         available,
         feeds,
+        /** 購読ごとに、自動のタグを付けないを選べるか */
+        autoTaggingAvailable: autoTagging,
         folders,
         complete: cursor !== null && cursor === completeCursor,
       };
