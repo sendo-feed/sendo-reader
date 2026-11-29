@@ -205,17 +205,16 @@ test.describe("サイドバーのタグの箱", () => {
     await expect(list.locator(".row").filter({ hasText: "天気" })).toHaveCount(1);
   });
 
-  test("どのタグも未読がなければ見出しと Unread tags only だけを出し、開いているタグと同期した設定は当てる", async ({
+  test("読み進めてどのタグも未読がなくなっても開いているタグは出し、ほかへ移ると見出しと Unread tags only だけになる", async ({
     page,
     context,
   }) => {
     const server = new FakeSendo();
     const feed = server.subscribe({ url: "https://blog.example/feed.xml", title: "Blog" });
-    const read = server.deliver(feed.id, { title: "読んだ記事" });
-    server.setArticleState(read.id, { read: true });
+    const tagged = server.deliver(feed.id, { title: "AI の記事" });
     server.deliver(feed.id, { title: "タグのない記事" });
     const ai = server.addTag("AI");
-    server.setArticleTag(read.id, ai.id, { kind: "auto", on: true });
+    server.setArticleTag(tagged.id, ai.id, { kind: "auto", on: true });
     await routeFakeSendo(context, server);
     await page.goto("/");
     await signIn(page);
@@ -224,19 +223,26 @@ test.describe("サイドバーのタグの箱", () => {
     const aiBox = sidebar.locator(`a[href="/tags/${ai.id}"]`);
     const unreadTagsOnly = sidebar.getByRole("button", { name: "Unread tags only" });
     const empty = sidebar.getByText("未読のあるタグはありません。");
-    await expect(sidebar.getByRole("link", { name: /Blog/ })).toBeVisible();
-    await expect(unreadTagsOnly).toBeVisible();
-    await expect(aiBox).toHaveCount(0);
-    await expect(empty).toBeVisible();
+    await expect(aiBox).toContainText("1");
+    await expect(empty).toHaveCount(0);
 
-    // 開いているタグは、未読がなくても出す（空のときの文は出さない）
-    await page.goto(`/tags/${ai.id}`);
-    await expect(page.locator(".article-list h2")).toContainText("AI");
+    // タグの箱を押して読むと未読がなくなるが、開いているタグは出したまま（空のときの文は出さない）
+    await aiBox.click();
+    const list = page.locator(".article-list");
+    await expect(list.locator("h2")).toContainText("AI");
+    await list.locator(".row .item").first().click();
+    await expect(page.locator(".article-view").getByRole("heading", { level: 1 })).toHaveText(
+      "AI の記事",
+    );
+    await expect(aiBox.locator(".count")).toHaveCount(0);
     await expect(aiBox).toBeVisible();
     await expect(aiBox).toHaveAttribute("aria-current", "page");
     await expect(empty).toHaveCount(0);
+
+    // ほかの一覧へ移ると隠れ、見出しと切り替えは残る
     await sidebar.getByRole("link", { name: /^All/ }).click();
     await expect(aiBox).toHaveCount(0);
+    await expect(unreadTagsOnly).toBeVisible();
     await expect(empty).toBeVisible();
 
     // 同じ種類の端末で切った値が届くと、未読のないタグも出す
@@ -272,6 +278,9 @@ test.describe("サイドバーのタグの箱", () => {
     server.workspacesSupported = true;
     const work = server.createWorkspace("Work");
     const home = server.createWorkspace("Home");
+    const misc = server.createWorkspace("Misc");
+    const miscFeed = server.subscribe({ url: "https://misc.example/feed", workspaceId: misc.id });
+    server.deliver(miscFeed.id, { title: "タグのない記事" });
     const workFeed = server.subscribe({ url: "https://work.example/feed", workspaceId: work.id });
     const homeFeed = server.subscribe({ url: "https://home.example/feed", workspaceId: home.id });
     const workArticle = server.deliver(workFeed.id, { title: "仕事の記事" });
@@ -298,6 +307,10 @@ test.describe("サイドバーのタグの箱", () => {
     };
     await expect(aiBox).toContainText("2");
     await expect(animeBox).toContainText("1");
+    // 未読で隠すのとは別に、範囲で絞ることを確かめるため、Unread tags only を切る
+    const unreadTagsOnly = sidebar.getByRole("button", { name: "Unread tags only" });
+    await unreadTagsOnly.click();
+    await expect(unreadTagsOnly).toHaveAttribute("aria-pressed", "false");
 
     await select("Only Work");
     await expect(aiBox).toContainText("1");
@@ -328,6 +341,14 @@ test.describe("サイドバーのタグの箱", () => {
     await expect(list.locator("h2")).not.toContainText("アニメ");
     await expect(page).not.toHaveTitle(/アニメ/);
     await expect(list.locator(".row")).toHaveCount(0);
+
+    // 範囲の内の記事に付いたタグがなければ、見出しごと出さない（空のときの文も出さない）
+    await select("Only Misc");
+    await expect(sidebar.getByRole("link", { name: /^All/ })).toContainText("1");
+    await expect(aiBox).toHaveCount(0);
+    await expect(sidebar.locator(".heading", { hasText: "Tags" })).toHaveCount(0);
+    await expect(unreadTagsOnly).toHaveCount(0);
+    await expect(sidebar.getByText("未読のあるタグはありません。")).toHaveCount(0);
   });
 
   test("同期の最後のほうのページでタグが届いても、タグの一覧を開いたまま待って出す", async ({
