@@ -1,10 +1,15 @@
 import { describe, expect, test } from "vitest";
 import {
+  type AdminJobRun,
+  type AdminJobRunResult,
   type ApiError,
+  compareJobRuns,
   createAccountApi,
   createAdminApi,
+  FailedJobRuns,
   isAdminRequired,
   isAdminUnavailable,
+  jobAttempts,
 } from "../src";
 import { FakeSendo, USER } from "./fake-sendo";
 
@@ -239,5 +244,236 @@ describe("標本（GET /admin/samples）", () => {
     const old = setup();
     old.server.adminSupported = false;
     expect(isAdminUnavailable(await old.admin.samples(range).catch((e: unknown) => e))).toBe(true);
+  });
+});
+
+describe("実行の記録（GET /admin/job-runs と /summary）", () => {
+  const MINUTE = 60_000;
+
+  test("1 ページを、時刻をミリ秒にして新しい順に返し、続きの位置で次のページを読む", async () => {
+    const { server, admin } = setup();
+    for (let i = 1; i <= 3; i++) {
+      server.addJobRun({
+        jobId: "job-a",
+        type: "fetch-feed",
+        attempt: i,
+        result: i < 3 ? "retrying" : "gave_up",
+        finishedAt: server.now - (10 - i) * MINUTE,
+        durationMs: 2_000,
+      });
+    }
+    const first = await admin.jobRuns({ jobId: "job-a", limit: 2 });
+    expect(first.runs.map((run) => run.attempt)).toEqual([3, 2]);
+    expect(first.runs[0]).toMatchObject({
+      jobId: "job-a",
+      type: "fetch-feed",
+      result: "gave_up",
+      errorKind: "ECONNRESET",
+      finishedAt: server.now - 7 * MINUTE,
+      startedAt: server.now - 7 * MINUTE - 2_000,
+    });
+    expect(first.nextCursor).not.toBeNull();
+    const second = await admin.jobRuns({
+      jobId: "job-a",
+      limit: 2,
+      cursor: first.nextCursor ?? undefined,
+    });
+    expect(second.runs.map((run) => run.attempt)).toEqual([1]);
+    expect(second.nextCursor).toBeNull();
+  });
+
+  test("知らない結果は server（画面が意味で分ける値なので、厳しく確かめる）", async () => {
+    const { server, admin } = setup();
+    server.addJobRun({ jobId: "j", type: "t", attempt: 1, result: "retrying", finishedAt: 0 });
+    const row = server.adminJobRuns[0];
+    if (row !== undefined) row.result = "paused";
+    expect(((await admin.jobRuns({}).catch((e: unknown) => e)) as ApiError).kind).toBe("server");
+  });
+
+  test("種類ごとに、区切りをまたいで合計する。期間の外の記録は数えない", async () => {
+    const { server, admin } = setup();
+    const day = 86_400_000;
+    const until = Date.parse("2026-11-01T00:00:00.000Z");
+    const since = until - 2 * day;
+    const add = (
+      type: string,
+      result: "succeeded" | "retrying" | "gave_up",
+      at: number,
+      ms: number,
+    ) =>
+      server.addJobRun({
+        jobId: `${type}-${at}`,
+        type,
+        attempt: 1,
+        result,
+        finishedAt: at,
+        durationMs: ms,
+      });
+    add("fetch-feed", "succeeded", since + MINUTE, 1_000);
+    add("fetch-feed", "succeeded", since + day + MINUTE, 3_000);
+    add("fetch-feed", "retrying", since + day + 2 * MINUTE, 500);
+    add("translate", "gave_up", until - MINUTE, 9_000);
+    add("translate", "gave_up", until, 9_000);
+    add("translate", "gave_up", since - 1, 9_000);
+    const totals = await admin.jobRunTotals({ since, until });
+    expect(server.requests.at(-1)).toContain("bucket=1d");
+    expect(totals).toEqual(
+      expect.arrayContaining([
+        {
+          type: "fetch-feed",
+          succeeded: 2,
+          retrying: 1,
+          gaveUp: 0,
+          totalDurationMs: 4_500,
+          maxDurationMs: 3_000,
+        },
+        {
+          type: "translate",
+          succeeded: 0,
+          retrying: 0,
+          gaveUp: 1,
+          totalDurationMs: 9_000,
+          maxDurationMs: 9_000,
+        },
+      ]),
+    );
+    expect(totals).toHaveLength(2);
+  });
+});
+
+describe("失敗した実行の一覧（retrying と gave_up を混ぜる）", () => {
+  function run(id: string, finishedAt: number, result: "retrying" | "gave_up"): AdminJobRun {
+    return {
+      id,
+      jobId: `job-${id}`,
+      type: "t",
+      attempt: 1,
+      result,
+      errorKind: "E",
+      startedAt: finishedAt,
+      finishedAt,
+    };
+  }
+
+  /** 結果ごとの行（新しい順）を、決めた大きさのページで返す偽の取り方。取った回数も数える */
+  function pager(rows: Record<"retrying" | "gave_up", AdminJobRun[]>, size: number) {
+    const calls: string[] = [];
+    const fetch = async (result: AdminJobRunResult, cursor: string | undefined) => {
+      calls.push(`${result}:${cursor ?? ""}`);
+      const list = [...rows[result as "retrying" | "gave_up"]].sort(compareJobRuns);
+      const start = cursor === undefined ? 0 : Number(cursor);
+      const runs = list.slice(start, start + size);
+      return { runs, nextCursor: start + size < list.length ? String(start + size) : null };
+    };
+    return { fetch, calls };
+  }
+
+  async function readAll(list: FailedJobRuns): Promise<AdminJobRun[][]> {
+    const pages = [await list.first()];
+    for (let guard = 0; list.hasMore && guard < 1000; guard++) pages.push(await list.more());
+    return pages;
+  }
+
+  test("続きのある一覧の最後の行より古い行は、次の More まで出さない", async () => {
+    // retrying は 10, 8, 6, 4 分。gave_up は 9, 1 分。2 行ずつのページ
+    const rows = {
+      retrying: [
+        run("r10", 10, "retrying"),
+        run("r8", 8, "retrying"),
+        run("r6", 6, "retrying"),
+        run("r4", 4, "retrying"),
+      ],
+      gave_up: [run("g9", 9, "gave_up"), run("g1", 1, "gave_up")],
+    };
+    const { fetch, calls } = pager(rows, 2);
+    const list = new FailedJobRuns(fetch);
+    // retrying の 1 ページ目の最後は 8 分。gave_up は続きがない。8 分より古い g1 はまだ出さない
+    expect((await list.first()).map((r) => r.id)).toEqual(["r10", "g9", "r8"]);
+    expect(list.hasMore).toBe(true);
+    // More では、区切りを決めた retrying の続きだけを取る
+    expect((await list.more()).map((r) => r.id)).toEqual(["r6", "r4", "g1"]);
+    expect(calls).toEqual(["retrying:", "gave_up:", "retrying:2"]);
+    expect(list.hasMore).toBe(false);
+  });
+
+  test("片方が空でも、両方が空でも出せる", async () => {
+    const one = new FailedJobRuns(
+      pager({ retrying: [], gave_up: [run("g", 1, "gave_up")] }, 2).fetch,
+    );
+    expect((await one.first()).map((r) => r.id)).toEqual(["g"]);
+    expect(one.hasMore).toBe(false);
+    const none = new FailedJobRuns(pager({ retrying: [], gave_up: [] }, 2).fetch);
+    expect(await none.first()).toEqual([]);
+    expect(none.hasMore).toBe(false);
+  });
+
+  test("片方が取れなければ投げ、取れたほうの行も出さない。More が失敗しても、やり直せば同じところから続く", async () => {
+    const rows = {
+      retrying: [run("r3", 3, "retrying"), run("r2", 2, "retrying"), run("r1", 1, "retrying")],
+      gave_up: [run("g5", 5, "gave_up")],
+    };
+    const { fetch } = pager(rows, 1);
+    let failNext: AdminJobRunResult | null = "gave_up";
+    const flaky = async (result: AdminJobRunResult, cursor: string | undefined) => {
+      if (failNext === result) {
+        failNext = null;
+        throw new Error("届かない");
+      }
+      return fetch(result, cursor);
+    };
+    const first = new FailedJobRuns(flaky);
+    await expect(first.first()).rejects.toThrow("届かない");
+
+    const list = new FailedJobRuns(flaky);
+    expect((await list.first()).map((r) => r.id)).toEqual(["g5", "r3"]);
+    failNext = "retrying";
+    await expect(list.more()).rejects.toThrow("届かない");
+    expect((await list.more()).map((r) => r.id)).toEqual(["r2"]);
+    expect((await list.more()).map((r) => r.id)).toEqual(["r1"]);
+    expect(list.hasMore).toBe(false);
+  });
+
+  test("ページの大きさと行の並びによらず、出した行をつなぐと、抜けも重なりもない新しい順になる", async () => {
+    let seed = 7;
+    const random = () => {
+      seed = (seed * 1_103_515_245 + 12_345) % 2 ** 31;
+      return seed / 2 ** 31;
+    };
+    for (let trial = 0; trial < 200; trial++) {
+      const make = (result: "retrying" | "gave_up", count: number) =>
+        Array.from({ length: count }, (_, i) =>
+          // 同じ時刻の行もわざと作る
+          run(`${result}-${trial}-${i}`, Math.floor(random() * 20), result),
+        );
+      const rows = {
+        retrying: make("retrying", Math.floor(random() * 15)),
+        gave_up: make("gave_up", Math.floor(random() * 15)),
+      };
+      const size = 1 + Math.floor(random() * 4);
+      const pages = await readAll(new FailedJobRuns(pager(rows, size).fetch));
+      const shown = pages.flat();
+      const expected = [...rows.retrying, ...rows.gave_up].sort(compareJobRuns);
+      expect(shown.map((r) => r.id)).toEqual(expected.map((r) => r.id));
+    }
+  });
+});
+
+describe("同じ仕事の回", () => {
+  const base = { jobId: "j", type: "t", errorKind: null, startedAt: 0 };
+
+  test("1 回目から、いちばん大きい回まで並べ、記録のない回は空にする。同じ回の重なりも残す", () => {
+    const attempts = jobAttempts([
+      { ...base, id: "c", attempt: 4, result: "gave_up", finishedAt: 40 },
+      { ...base, id: "a", attempt: 1, result: "retrying", finishedAt: 10 },
+      { ...base, id: "b2", attempt: 2, result: "succeeded", finishedAt: 25 },
+      { ...base, id: "b1", attempt: 2, result: "succeeded", finishedAt: 20 },
+    ]);
+    expect(attempts.map((item) => [item.attempt, item.runs.map((r) => r.id)])).toEqual([
+      [1, ["a"]],
+      [2, ["b1", "b2"]],
+      [3, []],
+      [4, ["c"]],
+    ]);
+    expect(jobAttempts([])).toEqual([]);
   });
 });

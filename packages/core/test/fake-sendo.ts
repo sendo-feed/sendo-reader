@@ -267,6 +267,10 @@ export class FakeSendo {
   adminStatus: Record<string, unknown> | null = null;
   /** 取った標本（JSON の形のまま。takenAt は ISO の時刻）。GET /admin/samples が期間で絞って返す */
   readonly adminSamples: Record<string, unknown>[] = [];
+  /** 仕事の実行の記録（JSON の形のまま。時刻は ISO）。GET /admin/job-runs と /summary が返す */
+  readonly adminJobRuns: Record<string, unknown>[] = [];
+  /** 次の GET /admin/job-runs を、結果（result の引数。絞らなければ "all"）ごとに、この状態コードで失敗させる */
+  readonly adminJobRunsFailures = new Map<string, { status: number; count: number }>();
   /** 次の GET /admin/samples を、この状態コードで失敗させる（数だけ） */
   adminSamplesFailures: { status: number; count: number } = { status: 500, count: 0 };
   /** 次の GET /admin/status を、この状態コードで失敗させる（数だけ。0 なら失敗させない） */
@@ -432,6 +436,18 @@ export class FakeSendo {
       }
       return json(200, this.adminStatus ?? this.defaultAdminStatus());
     }
+    if (request.method === "GET" && path === "/admin/job-runs") {
+      const params = new URL(request.url).searchParams;
+      const failure = this.adminJobRunsFailures.get(params.get("result") ?? "all");
+      if (failure !== undefined && failure.count > 0) {
+        failure.count--;
+        return error(failure.status, "internal", "failed");
+      }
+      return this.#adminJobRuns(params);
+    }
+    if (request.method === "GET" && path === "/admin/job-runs/summary") {
+      return this.#adminJobRunSummary(new URL(request.url).searchParams);
+    }
     if (request.method === "GET" && path === "/admin/samples") {
       if (this.adminSamplesFailures.count > 0) {
         this.adminSamplesFailures.count--;
@@ -473,6 +489,104 @@ export class FakeSendo {
       until: new Date(until).toISOString(),
       stepMinutes,
       samples: [...picked.values()],
+    });
+  }
+
+  /**
+   * 実行の記録を、新しい順（終えた時刻の降順、同じ時刻は ID の降順）にページで返す（sendo と同じ決まり）。
+   * 続きの位置は、最後の行の（終えた時刻、ID）
+   */
+  #adminJobRuns(params: URLSearchParams): Response {
+    const limit = Number(params.get("limit") ?? "50");
+    const since = params.has("since") ? Date.parse(params.get("since") ?? "") : null;
+    const until = params.has("until") ? Date.parse(params.get("until") ?? "") : null;
+    const cursor = params.get("cursor");
+    const after = cursor === null ? null : (JSON.parse(atob(cursor)) as [number, string]);
+    const key = (run: Record<string, unknown>): [number, string] => [
+      Date.parse(String(run.finishedAt)),
+      String(run.id),
+    ];
+    const older = (a: [number, string], b: [number, string]) =>
+      a[0] < b[0] || (a[0] === b[0] && a[1] < b[1]);
+    const runs = this.adminJobRuns
+      .filter((run) => {
+        const [at] = key(run);
+        return (
+          (!params.has("type") || run.type === params.get("type")) &&
+          (!params.has("result") || run.result === params.get("result")) &&
+          (!params.has("jobId") || run.jobId === params.get("jobId")) &&
+          (since === null || at >= since) &&
+          (until === null || at < until) &&
+          (after === null || older(key(run), after))
+        );
+      })
+      .sort((a, b) => (older(key(a), key(b)) ? 1 : older(key(b), key(a)) ? -1 : 0));
+    const page = runs.slice(0, limit);
+    const last = page.at(-1);
+    return json(200, {
+      runs: page,
+      nextCursor:
+        runs.length > limit && last !== undefined ? btoa(JSON.stringify(key(last))) : null,
+    });
+  }
+
+  /** 区切り（UNIX 時間の 0 から）× 種類ごとの、結果ごとの数と、かかった時間の合計と最大 */
+  #adminJobRunSummary(params: URLSearchParams): Response {
+    const until = params.has("until") ? Date.parse(params.get("until") ?? "") : this.now;
+    const since = params.has("since") ? Date.parse(params.get("since") ?? "") : until - 86_400_000;
+    const bucket = params.get("bucket") ?? "1h";
+    const size = bucket === "10m" ? 600_000 : bucket === "1d" ? 86_400_000 : 3_600_000;
+    const rows = new Map<string, Record<string, unknown> & { start: string; type: string }>();
+    for (const run of this.adminJobRuns) {
+      const finished = Date.parse(String(run.finishedAt));
+      if (finished < since || finished >= until) continue;
+      const start = new Date(Math.floor(finished / size) * size).toISOString();
+      const type = String(run.type);
+      const id = `${start} ${type}`;
+      const row = rows.get(id) ?? {
+        start,
+        type,
+        succeeded: 0,
+        retrying: 0,
+        gaveUp: 0,
+        totalDurationMs: 0,
+        maxDurationMs: 0,
+      };
+      const field = run.result === "gave_up" ? "gaveUp" : String(run.result);
+      row[field] = Number(row[field]) + 1;
+      const duration = finished - Date.parse(String(run.startedAt));
+      row.totalDurationMs = Number(row.totalDurationMs) + duration;
+      row.maxDurationMs = Math.max(Number(row.maxDurationMs), duration);
+      rows.set(id, row);
+    }
+    return json(200, {
+      since: new Date(since).toISOString(),
+      until: new Date(until).toISOString(),
+      bucket,
+      buckets: [...rows.values()],
+    });
+  }
+
+  /** 実行の記録を 1 行足す */
+  addJobRun(run: {
+    id?: string;
+    jobId: string;
+    type: string;
+    attempt: number;
+    result: "succeeded" | "retrying" | "gave_up";
+    errorKind?: string | null;
+    finishedAt: number;
+    durationMs?: number;
+  }): void {
+    this.adminJobRuns.push({
+      id: run.id ?? this.#id("run"),
+      jobId: run.jobId,
+      type: run.type,
+      attempt: run.attempt,
+      result: run.result,
+      errorKind: run.errorKind ?? (run.result === "succeeded" ? null : "ECONNRESET"),
+      startedAt: new Date(run.finishedAt - (run.durationMs ?? 1_000)).toISOString(),
+      finishedAt: new Date(run.finishedAt).toISOString(),
     });
   }
 
