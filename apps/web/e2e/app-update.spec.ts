@@ -1,5 +1,5 @@
 import { type ChildProcess, spawn } from "node:child_process";
-import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -108,6 +108,15 @@ async function copyDist(
   await writeFile(versionFile, JSON.stringify({ ...built, builtAt }));
   await writeFile(path.join(target, asset), script.replaceAll(built.builtAt, builtAt));
   await rm(path.join(target, entry));
+  // 開いたときに読み込む画面のファイルは、入口の JS を名前で import する。名前を替えたほうを指す
+  const assets = path.join(target, "assets");
+  for (const name of await readdir(assets)) {
+    if (!name.endsWith(".js") || `assets/${name}` === asset) continue;
+    const file = path.join(assets, name);
+    const text = await readFile(file, "utf8");
+    const renamed = text.replaceAll(path.basename(entry), path.basename(asset));
+    if (renamed !== text) await writeFile(file, renamed);
+  }
   manifest = manifest.replaceAll(entry, asset);
   await writeFile(sw, manifest);
   await writeFile(
@@ -361,6 +370,40 @@ test("記事の画面のタグの窓を開いている間は知らせず、閉�
   // 閉じたら、同じ画面のまま出る（読み込み直してはいない）
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
+  await expect(updateNotice(page)).toBeVisible();
+  expect(loads()).toBe(before);
+});
+
+test("Manage semantic tags で答えを待っている間は知らせず、答えが来たら知らせる", async ({
+  page,
+  context,
+}) => {
+  const server = new FakeSendo();
+  server.subscribe({ url: "https://blog.example/feed.xml", title: "Blog" });
+  server.tagCandidates = [{ key: "rust", label: "Rust", count: 3 }];
+  await routeFakeSendo(context, server);
+  let release = () => {};
+  await context.route("**/api/v1/tags", async (route) => {
+    if (route.request().method() === "POST") {
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+    }
+    await route.fallback();
+  });
+  const loads = await openVersionA(page, READER, true);
+  await page.getByRole("link", { name: "Manage semantic tags" }).click();
+  const main = page.locator("main.manage-tags");
+  await main.getByRole("button", { name: "Add as tag: Rust" }).click();
+  await expect(main.getByRole("status")).toHaveText("処理しています…");
+  const before = loads();
+  await switchToVersionB(page);
+  await page.waitForTimeout(500);
+  await expect(updateNotice(page)).toHaveCount(0);
+  expect(loads()).toBe(before);
+  // 答えが来たら、同じ画面のまま知らせる（読み込み直してはいない）
+  release();
+  await expect(main.getByRole("status")).toContainText("をタグにしました");
   await expect(updateNotice(page)).toBeVisible();
   expect(loads()).toBe(before);
 });

@@ -2,6 +2,7 @@
   import type { Tag, TagCandidate } from "@sendo-reader/core";
   import { useReader } from "../lib/context";
   import { describeError } from "../lib/errors";
+  import { reloadGuard } from "../lib/reload-guard.svelte";
 
   /**
    * Manage semantic tags（docs/decisions/tags.md の 4・8）。sendo の候補を記事の数の多い順に出し、
@@ -18,16 +19,23 @@
   let actionError = $state<string | null>(null);
   let notice = $state("");
   let tags = $state<Tag[]>([]);
+  /** 候補の読み直しの番号（重なった読み直しの、古い答えで上書きしない） */
+  let candidateRead = 0;
+
+  // 答えを待っている間は、新しい版への切り替えや通知で読み込み直さない（docs/decisions/ui.md の 5）
+  $effect(() => (busy !== null ? reloadGuard.hold() : undefined));
 
   async function loadCandidates() {
+    const read = ++candidateRead;
     loading = true;
     loadError = null;
     try {
-      candidates = await reader.client.listTagCandidates();
+      const items = await reader.client.listTagCandidates();
+      if (read === candidateRead) candidates = items;
     } catch (error) {
-      loadError = describeError(error);
+      if (read === candidateRead) loadError = describeError(error);
     } finally {
-      loading = false;
+      if (read === candidateRead) loading = false;
     }
   }
 
@@ -127,7 +135,7 @@
               <button
                 type="button"
                 class="primary"
-                disabled={busy !== null}
+                disabled={busy !== null || loading}
                 aria-label={`Add as tag: ${candidate.label}`}
                 onclick={() => promote(candidate)}
               >
@@ -135,7 +143,7 @@
               </button>
               <button
                 type="button"
-                disabled={busy !== null}
+                disabled={busy !== null || loading}
                 aria-label={`Exclude: ${candidate.label}`}
                 onclick={() => exclude(candidate)}
               >

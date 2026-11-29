@@ -95,3 +95,36 @@ test("タグの上限で断られたら、その文を出し、候補に残す",
   await expect(main.getByRole("alert")).toHaveText("タグは 100 個まで作れます。");
   await expect(main.locator(".candidates li .label")).toHaveText(["Rust"]);
 });
+
+test("候補を読み直している間は、除外とタグにするを押せない", async ({ page, context }) => {
+  const server = new FakeSendo();
+  server.subscribe({ url: "https://blog.example/feed.xml", title: "Blog" });
+  server.tagCandidates = [{ key: "rust", label: "Rust", count: 3 }];
+  await routeFakeSendo(context, server);
+  let release = () => {};
+  let holding = false;
+  await context.route("**/api/v1/tags/candidates", async (route) => {
+    if (holding) {
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+    }
+    await route.fallback();
+  });
+  await page.goto("/");
+  await signIn(page);
+  await page.getByRole("link", { name: "Manage semantic tags" }).click();
+  const main = page.locator("main.manage-tags");
+  const add = main.getByRole("button", { name: "Add as tag: Rust" });
+  const exclude = main.getByRole("button", { name: "Exclude: Rust" });
+  await expect(add).toBeEnabled();
+
+  holding = true;
+  await main.getByRole("button", { name: "Reload" }).click();
+  await expect(add).toBeDisabled();
+  await expect(exclude).toBeDisabled();
+  holding = false;
+  release();
+  await expect(add).toBeEnabled();
+  await expect(exclude).toBeEnabled();
+});
