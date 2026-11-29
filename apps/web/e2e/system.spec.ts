@@ -2,14 +2,14 @@ import { expect, test } from "@playwright/test";
 import { FakeSendo, routeFakeSendo, signIn, USER } from "./fake-sendo";
 
 /**
- * System の画面（docs/decisions/system.md）。管理者にだけ Settings の下に入口を出し、sendo の今の状態を、
+ * System の画面（docs/decisions/system.md）。管理者にだけサイドバーの Manage semantic tags の下に入口を出し、sendo の今の状態を、
  * 見えている間だけ 15 秒ごとに読み直して出す。管理者でない（403）か古い sendo（404）なら中身を出さない
  */
 function statusRequests(server: FakeSendo): number {
   return server.requests.filter((request) => request === "GET /admin/status").length;
 }
 
-test("管理者は Settings の下の入口から開き、今の状態を 15 秒ごとに読み直し、離れたら読まない", async ({
+test("管理者はサイドバーの入口から開き、今の状態を 15 秒ごとに読み直し、離れたら読まない", async ({
   page,
   context,
 }) => {
@@ -22,16 +22,30 @@ test("管理者は Settings の下の入口から開き、今の状態を 15 秒
     if (request.url().endsWith("/api/v1/admin/status")) sent.push(page.url());
   });
   await page.clock.install();
-  await page.goto("/settings");
+  await page.goto("/");
   await signIn(page);
 
-  const entry = page.getByRole("link", { name: "System", exact: true });
-  await expect(entry).toBeVisible();
+  // Manage semantic tags の下、Settings の上に、Admin のラベル付きで出す
+  const links = page.locator("nav footer .links a");
+  await expect(links).toHaveText([
+    "Manage feeds",
+    "Manage semantic tags",
+    /System\s*Admin/,
+    "Settings",
+  ]);
+  const entry = page.getByRole("link", { name: "System Admin" });
+  await expect(entry).toHaveAttribute("title", /Sendo の管理者だけに出ています/);
+  // Settings の画面の中には出さない
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
+  await expect(page.locator("main.settings")).toBeVisible();
+  await expect(page.locator("main.settings").getByRole("link", { name: /System/ })).toHaveCount(0);
   await entry.click();
   await expect(page).toHaveURL(/\/system$/);
 
   const main = page.locator("main.system");
   await expect(main.getByRole("heading", { level: 1 })).toHaveText("System");
+  await expect(main.locator(".lead")).toContainText("セルフホストした Sendo の管理者");
+  await expect(entry).toHaveAttribute("aria-current", "page");
   const backlogs = main.getByRole("table").first();
   await expect(backlogs.locator("tbody tr")).toHaveCount(2);
   await expect(backlogs.locator("tbody tr").first()).toContainText("feed-fetch");
@@ -110,12 +124,13 @@ test("管理者でなければ入口を出さず、直接開いても中身を�
   await routeFakeSendo(context, server);
   await page.goto("/");
   await signIn(page);
-  // Settings を開いたときに入口を出すかを聞く（GET /me）。その答えを待ってから確かめる
+  await expect(page.getByRole("link", { name: "Manage semantic tags" })).toBeVisible();
+  // 起動したときに入口を出すかを聞く（GET /me）。読み込み直して、その答えを待ってから確かめる
   const me = page.waitForResponse((response) => response.url().endsWith("/api/v1/me"));
-  await page.getByRole("link", { name: "Settings" }).first().click();
+  await page.reload();
   await me;
-  await expect(page.locator(".version")).toBeVisible();
-  await expect(page.getByRole("link", { name: "System", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Manage semantic tags" })).toBeVisible();
+  await expect(page.getByRole("link", { name: /^System/ })).toHaveCount(0);
 
   await page.goto("/system");
   const main = page.locator("main.system");
@@ -133,12 +148,13 @@ test("管理者の API のない古い sendo では入口を出さず、直接�
   await routeFakeSendo(context, server);
   await page.goto("/");
   await signIn(page);
-  // Settings を開いたときに入口を出すかを聞く（GET /me）。その答えを待ってから確かめる
+  await expect(page.getByRole("link", { name: "Manage semantic tags" })).toBeVisible();
+  // 起動したときに入口を出すかを聞く（GET /me）。読み込み直して、その答えを待ってから確かめる
   const me = page.waitForResponse((response) => response.url().endsWith("/api/v1/me"));
-  await page.getByRole("link", { name: "Settings" }).first().click();
+  await page.reload();
   await me;
-  await expect(page.locator(".version")).toBeVisible();
-  await expect(page.getByRole("link", { name: "System", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Manage semantic tags" })).toBeVisible();
+  await expect(page.getByRole("link", { name: /^System/ })).toHaveCount(0);
 
   await page.goto("/system");
   const main = page.locator("main.system");
@@ -146,4 +162,39 @@ test("管理者の API のない古い sendo では入口を出さず、直接�
     "この sendo は System の画面に対応していません。",
   );
   await expect(main.getByRole("table")).toHaveCount(0);
+});
+
+test("狭い画面では、メニューの中の同じ場所に入口を出す", async ({ page, context }) => {
+  const server = new FakeSendo();
+  server.adminEmails.add(USER.email);
+  await routeFakeSendo(context, server);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  await signIn(page);
+  await page.getByRole("button", { name: "Menu" }).click();
+  const entry = page.getByRole("link", { name: "System Admin" });
+  await expect(entry).toBeVisible();
+  await entry.click();
+  await expect(page).toHaveURL(/\/system$/);
+  await expect(page.locator("main.system").getByRole("heading", { level: 1 })).toHaveText("System");
+});
+
+test("開いている間に管理者になったら、画面が前に出たときに聞き直して入口を出す", async ({
+  page,
+  context,
+}) => {
+  const server = new FakeSendo();
+  await routeFakeSendo(context, server);
+  await page.goto("/");
+  await signIn(page);
+  await expect(page.getByRole("link", { name: "Manage semantic tags" })).toBeVisible();
+  const me = page.waitForResponse((response) => response.url().endsWith("/api/v1/me"));
+  await page.reload();
+  await me;
+  await expect(page.getByRole("link", { name: "Manage semantic tags" })).toBeVisible();
+  await expect(page.getByRole("link", { name: /^System/ })).toHaveCount(0);
+
+  server.adminEmails.add(USER.email);
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await expect(page.getByRole("link", { name: "System Admin" })).toBeVisible();
 });

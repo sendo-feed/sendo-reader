@@ -220,7 +220,7 @@ export function createSendoApi(options: SendoApiOptions) {
  * /me の応答を確かめてからユーザーにする。手元のユーザーと比べて、手元の行を消すかを決めるので、
  * 形が違えば使わない
  */
-function toUser(body: unknown): User {
+export function toUser(body: unknown): User {
   const user = (body as { user?: { id?: unknown; email?: unknown } } | null)?.user;
   if (typeof user?.id !== "string" || user.id === "" || typeof user.email !== "string") {
     throw new ApiError("server", "sendo の /me の応答の形が違う");

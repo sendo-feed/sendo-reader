@@ -1,5 +1,7 @@
 <script lang="ts">
   import { type Feed, feedName } from "@sendo-reader/core";
+  import { account } from "../lib/account";
+  import { AdminEntry } from "../lib/admin-entry.svelte";
   import { useReader } from "../lib/context";
   import type { ListProgress } from "../lib/list.svelte";
   import { prefs } from "../lib/prefs.svelte";
@@ -22,6 +24,22 @@
 
   const reader = useReader();
   let nav = $state<HTMLElement>();
+
+  /**
+   * System の画面の入口（docs/decisions/system.md の 1）。起動したとき、手元のユーザーが替わったとき、画面が
+   * 前に出たときに、sendo に管理者かを聞き、管理者にだけ出す。サイドバーは答えを待たずに出す
+   */
+  // 手元のユーザーの ID が替わったときだけ聞き直す（同期の様子が届くたびに、ユーザーの値は置き直される）
+  const userId = $derived(reader.user?.id ?? null);
+  // sendo のセッションのユーザーが手元のユーザーと違えば（別のタブでログインし直したなど）、出さない
+  const adminEntry = new AdminEntry(async (signal) => {
+    const { user, isAdmin } = await account.meAdmin(signal);
+    return isAdmin && user.id === userId;
+  });
+  $effect(() => {
+    if (userId === null) return;
+    return adminEntry.start();
+  });
 
   export async function focusAfterOpening(isOpen: () => boolean) {
     const element = nav;
@@ -297,6 +315,20 @@
     <div class="links">
       {@render item({ kind: "manage" }, "Manage feeds", 0, "rss")}
       {@render item({ kind: "manageTags" }, "Manage semantic tags", 0, "tag")}
+      {#if adminEntry.visible}
+        <!-- セルフホストした Sendo の管理者だけに出す入口。Admin のラベルで、ほかの入口と見分ける -->
+        <a
+          href="/system"
+          class="admin"
+          title="System（Sendo の管理者だけに出ています）"
+          aria-current={currentHref === "/system" ? "page" : undefined}
+          onclick={(e) => handleLink(e, "/system")}
+        >
+          <Icon name="layers" />
+          <span class="name">System</span>
+          <span class="badge">Admin</span>
+        </a>
+      {/if}
       {@render item({ kind: "settings" }, "Settings", 0, "sliders")}
     </div>
     <div class="account">
@@ -551,6 +583,18 @@
     white-space: nowrap;
   }
 
+  /* 管理者だけの入口の印。失敗や知らせではないので、控えめな枠にする */
+  .badge {
+    flex: none;
+    padding: 0 0.375rem;
+    border: 1px solid var(--border-strong);
+    border-radius: 999px;
+    color: var(--muted);
+    font-size: 0.6875rem;
+    font-weight: 500;
+    line-height: 1.4;
+  }
+
   .count {
     flex: none;
     color: var(--muted);
@@ -614,6 +658,7 @@
 
     /* 名前と件数は、アイコンだけのときも読み上げられるように残す */
     .compact .name,
+    .compact .badge,
     .compact .count,
     .compact .numbers {
       position: absolute;
