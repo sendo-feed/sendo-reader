@@ -64,7 +64,12 @@ class FakeHistory {
 /** url を開いたタブで、ルーターを作る（モジュールごとに 1 つなので、読み込み直す） */
 async function open(url: string) {
   const listeners: (() => void)[] = [];
-  const history = new FakeHistory(url, listeners);
+  return boot(new FakeHistory(url, listeners), listeners);
+}
+
+/** いまの履歴の項目で、文書を読み込む（ルーターを作り直す。前の文書の popstate の聞き手は外す） */
+async function boot(history: FakeHistory, listeners: (() => void)[]) {
+  listeners.length = 0;
   const location = {
     get href() {
       return history.current.url;
@@ -78,16 +83,42 @@ async function open(url: string) {
   };
   vi.stubGlobal("history", history);
   vi.stubGlobal("location", location);
+  const pageshow: ((event: { persisted: boolean }) => void)[] = [];
   vi.stubGlobal("window", {
-    addEventListener: (type: string, listener: () => void) => {
-      if (type === "popstate") listeners.push(listener);
+    addEventListener: (type: string, listener: (event: { persisted: boolean }) => void) => {
+      if (type === "popstate") listeners.push(() => listener({ persisted: false }));
+      if (type === "pageshow") pageshow.push(listener);
     },
   });
   vi.resetModules();
   const { router, positionOf } = await import("../src/lib/router.svelte");
   // ルーターと同じモジュールの覚え（読み込み直したので、ルーターのあとに読む）
   const notified = await import("../src/lib/notification-open");
-  return { router, history, positionOf, notified };
+  /** bfcache から戻った（文書は読み込み直さず、pageshow だけが届く） */
+  const restore = () => {
+    for (const listener of pageshow) listener({ persisted: true });
+  };
+  return { router, history, positionOf, notified, listeners, restore };
+}
+
+/** sessionStorage と Navigation API の代わりを置く（項目の鍵は、履歴の中の位置で決める） */
+function stubNavigation(history: FakeHistory, navigationApi = true) {
+  const stored = new Map<string, string>();
+  vi.stubGlobal("sessionStorage", {
+    getItem: (name: string) => stored.get(name) ?? null,
+    setItem: (name: string, value: string) => void stored.set(name, value),
+    removeItem: (name: string) => void stored.delete(name),
+  });
+  if (navigationApi) {
+    vi.stubGlobal("navigation", {
+      get currentEntry() {
+        return { key: `entry-${history.index}`, index: history.index };
+      },
+      // ほかの文書の項目の URL は読めない（Referrer-Policy が no-referrer）
+      entries: () => history.entries.map((_, i) => ({ key: `entry-${i}`, url: null })),
+    });
+  }
+  return stored;
 }
 
 /** popstate が届くまで待つ */
@@ -127,9 +158,10 @@ describe("openNotified：通知から記事を開く", () => {
     expect(router.notified).toBeGreaterThan(opened);
     expect(notified.takeNotificationOpen("a1")).toBe(true);
 
-    // 別の記事なら、今までどおり覚えて移る
+    // 別の記事なら、覚えて移る（項目は置き換える）
     router.openNotified("a2");
-    expect(history.length).toBe(3);
+    expect(history.length).toBe(2);
+    expect(router.articleId).toBe("a2");
     expect(notified.takeNotificationOpen("a2")).toBe(true);
   });
 
@@ -153,12 +185,110 @@ describe("openNotified：通知から記事を開く", () => {
     expect(history.index).toBe(0);
   });
 
-  it("別の記事を出しているときは、今までどおり項目を足す", async () => {
+  it("記事を出していないときは、今までどおり項目を 1 つ足す", async () => {
+    const { router, history } = await open("/manage");
+    router.openNotified("a1");
+    expect(history.length).toBe(2);
+    expect(router.url.href).toBe(`${ORIGIN}/?article=a1`);
+
+    history.back();
+    await settle();
+    expect(router.view).toEqual({ kind: "manage" });
+  });
+
+  it("通知の記事を出しているときに別の記事を開くと、項目を置き換え、戻る 1 回で一覧に戻る", async () => {
     const { router, history } = await open("/");
     router.openNotified("a1");
     router.openNotified("a2");
-    expect(history.length).toBe(3);
+    expect(history.length).toBe(2);
     expect(router.articleId).toBe("a2");
+
+    history.back();
+    await settle();
+    expect(router.articleId).toBeNull();
+    expect(history.index).toBe(0);
+  });
+
+  it("一覧から開いた記事を出しているときに別の記事を開くと、項目を置き換え、戻る 1 回で元の一覧に戻る", async () => {
+    const { router, history } = await open("/feeds/f1");
+    router.openArticle("a1");
+    router.openNotified("a2");
+    expect(history.length).toBe(2);
+    expect(router.url.href).toBe(`${ORIGIN}/?article=a2`);
+
+    // 左端からの OS の「戻る」
+    history.back();
+    await settle();
+    expect(router.url.href).toBe(`${ORIGIN}/feeds/f1`);
+    expect(history.index).toBe(0);
+  });
+
+  it("一覧から開いた記事を置き換えた通知の記事は、閉じると履歴を戻って元の一覧に戻る", async () => {
+    const { router, history } = await open("/feeds/f1");
+    router.openArticle("a1");
+    router.openNotified("a2");
+
+    router.openArticle(null);
+    await settle();
+    expect(router.url.href).toBe(`${ORIGIN}/feeds/f1`);
+    expect(history.index).toBe(0);
+    expect(history.length).toBe(2);
+  });
+
+  it("置き換えた項目に、前の記事の位置を残さない", async () => {
+    const { router, history, positionOf } = await open("/");
+    router.openArticle("a1");
+    router.remember({ article: { id: "a1", top: 320 } });
+    router.beforeLeave = () => ({ article: { id: "a1", top: 640 } });
+
+    router.openNotified("a2");
+    expect(positionOf(history.state).article).toBeUndefined();
+    expect(router.takeArticle("a1")).toBeNull();
+    expect(router.takeArticle("a2")).toBeNull();
+  });
+
+  it("一覧から開いた項目を置き換えても、一覧の位置は引き継ぎ、読み込み直しても戻る", async () => {
+    const first = await open("/");
+    const { history, listeners } = first;
+    const list = { key: "all", anchor: { id: "a9", publishedAt: 100, offset: 12 } };
+    // 一覧を動かしてから記事を開く（Reader.svelte が、離れる前に一覧の位置を書く）
+    first.router.remember({ list });
+    first.router.openArticle("a1");
+    first.router.remember({ article: { id: "a1", top: 320 } });
+
+    first.router.openNotified("a2");
+    expect(first.positionOf(history.state)).toEqual({ list });
+
+    const reloaded = await boot(history, listeners);
+    expect(reloaded.router.articleId).toBe("a2");
+    expect(reloaded.router.takeList("all")).toEqual(list.anchor);
+    // 違う一覧には当てない
+    expect((await boot(history, listeners)).router.takeList("starred")).toBeNull();
+  });
+
+  it("一覧を動かした直後で、まだ項目に書いていない位置も引き継ぐ（記事の位置は引き継がない）", async () => {
+    const { router, history, positionOf } = await open("/");
+    const written = { key: "all", anchor: { id: "a9", publishedAt: 100, offset: 12 } };
+    const live = { key: "all", anchor: { id: "a5", publishedAt: 60, offset: 4 } };
+    router.remember({ list: written });
+    router.openArticle("a1");
+    // 広い画面：一覧を動かしたが、書く前（Reader.svelte は、動かし終えて少ししてから書く）
+    router.beforeLeave = () => ({ list: live, article: { id: "a1", top: 640 } });
+
+    router.openNotified("a2");
+    expect(positionOf(history.state)).toEqual({ list: live });
+    expect(router.takeArticle("a1")).toBeNull();
+  });
+
+  it("画面が一覧の位置を返さないとき（狭い画面）は、項目に書いてある一覧の位置を引き継ぐ", async () => {
+    const { router, history, positionOf } = await open("/");
+    const written = { key: "all", anchor: { id: "a9", publishedAt: 100, offset: 12 } };
+    router.remember({ list: written });
+    router.openArticle("a1");
+    router.beforeLeave = () => ({ article: { id: "a1", top: 640 } });
+
+    router.openNotified("a2");
+    expect(positionOf(history.state)).toEqual({ list: written });
   });
 
   it("一覧から開いた記事を出しているときに同じ記事を開いても、項目を足さず、閉じると履歴を戻る", async () => {
@@ -171,6 +301,154 @@ describe("openNotified：通知から記事を開く", () => {
     await settle();
     expect(router.articleId).toBeNull();
     expect(history.index).toBe(0);
+  });
+});
+
+describe("通知の URL で読み込んだ文書（iPhone のホーム画面のアプリで、前に出ているときに押した通知）", () => {
+  /** OS が、通知の navigate の URL を同じ窓で読み込む */
+  async function loadNotified(history: FakeHistory, listeners: (() => void)[], id: string) {
+    history.pushState(null, "", `/?article=${id}&from=notification`);
+    return boot(history, listeners);
+  }
+
+  /** 左端からの OS の「戻る」で、前の文書の項目に来る（文書を読み込み直す） */
+  async function backToPreviousDocument(history: FakeHistory, listeners: (() => void)[]) {
+    history.index -= 1;
+    return boot(history, listeners);
+  }
+
+  it("一覧から開いた記事の上に読み込んだあと、戻る 1 回で元の一覧に戻る", async () => {
+    const first = await open("/feeds/f1");
+    const { history, listeners } = first;
+    stubNavigation(history);
+    first.router.openArticle("a1");
+
+    const notified = await loadNotified(history, listeners, "a2");
+    expect(notified.router.url.href).toBe(`${ORIGIN}/?article=a2`);
+    expect(history.length).toBe(3);
+
+    const back = await backToPreviousDocument(history, listeners);
+    await settle();
+    expect(back.router.url.href).toBe(`${ORIGIN}/feeds/f1`);
+    expect(history.index).toBe(0);
+  });
+
+  it("記事の URL を開いただけの項目の上に読み込んだあと、戻ると、その項目が一覧に置き換わる", async () => {
+    const first = await open("/?article=a1");
+    const { history, listeners } = first;
+    stubNavigation(history);
+    await loadNotified(history, listeners, "a2");
+
+    const back = await backToPreviousDocument(history, listeners);
+    expect(back.router.articleId).toBeNull();
+    expect(history.index).toBe(0);
+    expect(history.current.url).toBe(`${ORIGIN}/`);
+
+    // 一覧にした項目を読み込み直しても、何もしない
+    const again = await boot(history, listeners);
+    expect(again.router.url.href).toBe(`${ORIGIN}/`);
+  });
+
+  it("前の文書が bfcache から戻ったときも、記事を閉じて元の一覧に戻る", async () => {
+    const first = await open("/feeds/f1");
+    const { history, listeners } = first;
+    stubNavigation(history);
+    first.router.openArticle("a1");
+    const kept = [...listeners];
+    await loadNotified(history, listeners, "a2");
+
+    // 前の文書のルーターは作り直されず、pageshow だけが届く
+    history.index -= 1;
+    listeners.length = 0;
+    listeners.push(...kept);
+    first.restore();
+    await settle();
+    expect(first.router.url.href).toBe(`${ORIGIN}/feeds/f1`);
+    expect(history.index).toBe(0);
+  });
+
+  it("戻って一覧にしたあとに開いた記事は、bfcache から戻っても閉じない", async () => {
+    const first = await open("/feeds/f1");
+    const { history, listeners } = first;
+    stubNavigation(history);
+    first.router.openArticle("a1");
+    await loadNotified(history, listeners, "a2");
+    const back = await backToPreviousDocument(history, listeners);
+    await settle();
+    // 一覧に戻ったあと、もう一度記事を開く。覚えは消えているので、bfcache から戻っても閉じない
+    back.router.openArticle("a3");
+    back.restore();
+    await settle();
+    expect(back.router.articleId).toBe("a3");
+  });
+
+  it("戻って閉じたあと、進むで前の記事に戻って読み込み直しても、記事は閉じない", async () => {
+    const first = await open("/feeds/f1");
+    const { history, listeners } = first;
+    stubNavigation(history);
+    first.router.openArticle("a1");
+    await loadNotified(history, listeners, "a2");
+    const back = await backToPreviousDocument(history, listeners);
+    await settle();
+    expect(history.index).toBe(0);
+
+    // 同じ文書の中の「進む」で、前の記事の項目に戻る
+    history.forward();
+    await settle();
+    expect(back.router.articleId).toBe("a1");
+
+    // 新しい版への切り替えなどで、その項目を読み込み直す
+    const reloaded = await boot(history, listeners);
+    await settle();
+    expect(reloaded.router.articleId).toBe("a1");
+    expect(history.index).toBe(1);
+  });
+
+  it("通知の文書そのものを読み込み直しても、記事は閉じない", async () => {
+    const first = await open("/");
+    const { history, listeners } = first;
+    stubNavigation(history);
+    first.router.openArticle("a1");
+    await loadNotified(history, listeners, "a2");
+
+    const reloaded = await boot(history, listeners);
+    expect(reloaded.router.articleId).toBe("a2");
+    expect(history.index).toBe(2);
+  });
+
+  it("1 つ前の項目が記事でなければ、戻るとそのままその画面に戻る", async () => {
+    const first = await open("/starred");
+    const { history, listeners } = first;
+    stubNavigation(history);
+    await loadNotified(history, listeners, "a2");
+
+    const back = await backToPreviousDocument(history, listeners);
+    expect(back.router.view).toEqual({ kind: "starred" });
+    expect(history.length).toBe(2);
+  });
+
+  it("印のない記事の URL を読み込んだだけでは、1 つ前の記事を覚えない", async () => {
+    const first = await open("/?article=a1");
+    const { history, listeners } = first;
+    const stored = stubNavigation(history);
+    history.pushState(null, "", "/?article=a2");
+    await boot(history, listeners);
+    expect(stored.size).toBe(0);
+
+    const back = await backToPreviousDocument(history, listeners);
+    expect(back.router.articleId).toBe("a1");
+  });
+
+  it("Navigation API のないブラウザーでは、今までどおり前の記事に戻る", async () => {
+    const first = await open("/");
+    const { history, listeners } = first;
+    stubNavigation(history, false);
+    first.router.openArticle("a1");
+    await loadNotified(history, listeners, "a2");
+
+    const back = await backToPreviousDocument(history, listeners);
+    await settle();
+    expect(back.router.articleId).toBe("a1");
   });
 });
 
@@ -195,17 +473,16 @@ describe("openArticle(null)：記事を閉じる", () => {
     expect(history.index).toBe(0);
   });
 
-  it("通知の記事の上に通知の記事を開いても、閉じたあとの戻るで同じ記事に戻らない", async () => {
+  it("記事の URL を開いた項目の上に通知の記事を開いて閉じると、どちらの記事にも戻らない", async () => {
     const { router, history } = await open("/?article=a1");
     router.openNotified("a2");
-    router.openArticle(null);
-    expect(history.length).toBe(2);
-    expect(router.articleId).toBeNull();
+    expect(history.length).toBe(1);
+    expect(router.articleId).toBe("a2");
 
-    // 1 つ前は、前に開いた別の記事（置き換えた記事 a2 ではない）
-    history.back();
-    await settle();
-    expect(router.articleId).toBe("a1");
+    router.openArticle(null);
+    expect(history.length).toBe(1);
+    expect(history.current.url).toBe(`${ORIGIN}/`);
+    expect(router.articleId).toBeNull();
   });
 
   it("記事の URL を開いただけの項目は、その項目を一覧に置き換える", async () => {

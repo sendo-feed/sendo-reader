@@ -690,6 +690,77 @@ test.describe("通知を押したとき", () => {
     await expect(page).not.toHaveURL(/article=/);
   });
 
+  test("記事を出しているときに別の記事の通知を押すと、押した記事に替わり、戻る 1 回で一覧に戻る", async ({
+    page,
+    context,
+  }) => {
+    const server = new FakeSendo();
+    const feed = server.subscribe({
+      url: "https://www.publickey1.jp/atom.xml",
+      title: "Publickey",
+    });
+    const first = server.deliver(feed.id, { title: "Azure の東日本リージョンで障害" });
+    server.deliver(feed.id, { title: "Rust 1.92 が出た" });
+    await routeFakeSendo(context, server);
+    await page.goto("/");
+    await signIn(page);
+    // 一覧から、別の記事を開いておく
+    await page.locator(".article-list").getByText("Rust 1.92 が出た").click();
+    await expect(
+      page.getByRole("heading", { name: "Rust 1.92 が出た", exact: true }),
+    ).toBeVisible();
+
+    await deliverPush(
+      context,
+      page,
+      bellPush(first.id, "Publickey", "Azure の東日本リージョンで障害"),
+    );
+    await expect.poll(async () => (await shownNotifications(page)).length).toBe(1);
+    await clickNotification(context, `bell:bell-1:${first.id}`);
+    await expect(page).toHaveURL(new RegExp(`\\?article=${first.id}$`));
+    await expect(
+      page.getByRole("heading", { name: "Azure の東日本リージョンで障害", exact: true }),
+    ).toBeVisible();
+
+    // 前の記事の項目を置き換えたので、最初の「戻る」で一覧に戻る（前の記事は出ない）
+    await page.goBack();
+    await expect(page).not.toHaveURL(/article=/);
+    await expect(page.getByRole("heading", { name: "Rust 1.92 が出た", exact: true })).toBeHidden();
+  });
+
+  test("記事を出しているときに、通知の URL を同じ窓で読み込んだあと、戻る 1 回で一覧に戻る", async ({
+    page,
+    context,
+  }) => {
+    const server = new FakeSendo();
+    const feed = server.subscribe({
+      url: "https://www.publickey1.jp/atom.xml",
+      title: "Publickey",
+    });
+    const first = server.deliver(feed.id, { title: "Azure の東日本リージョンで障害" });
+    server.deliver(feed.id, { title: "Rust 1.92 が出た" });
+    await routeFakeSendo(context, server);
+    await page.goto("/");
+    await signIn(page);
+    await page.locator(".article-list").getByText("Rust 1.92 が出た").click();
+    await expect(
+      page.getByRole("heading", { name: "Rust 1.92 が出た", exact: true }),
+    ).toBeVisible();
+
+    // iPhone のホーム画面のアプリで、前に出ているときに通知を押すと、OS が通知の navigate の URL を
+    // 同じ窓で読み込む（Service Worker が組み立てる URL と同じ形）
+    await page.goto(`/?article=${first.id}&from=notification`);
+    await expect(page).toHaveURL(new RegExp(`\\?article=${first.id}$`));
+    await expect(
+      page.getByRole("heading", { name: "Azure の東日本リージョンで障害", exact: true }),
+    ).toBeVisible();
+
+    // 前の文書の記事の項目に戻ったら、記事を閉じて一覧にする
+    await page.goBack();
+    await expect(page).not.toHaveURL(/article=/);
+    await expect(page.getByRole("heading", { name: "Rust 1.92 が出た", exact: true })).toBeHidden();
+  });
+
   test("読み込み直すと消えるものを出している画面（Settings）では、記事へ移らない", async ({
     page,
     context,
