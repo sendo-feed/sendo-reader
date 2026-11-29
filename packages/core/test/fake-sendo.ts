@@ -122,6 +122,8 @@ interface FeedRow {
   folderId: string | null;
   workspaceId: string | null;
   subscriptionId: string;
+  /** 自動のタグを付けるか（sendo の docs/decisions/auto-tagging.md の 9）。購読したときは true */
+  autoTagging: boolean;
   iconUrl: string | null;
   lastFetchedAt: number | null;
   lastSuccessfulFetchAt: number | null;
@@ -277,6 +279,11 @@ export class FakeSendo {
   adminStatusFailures: { status: number; count: number } = { status: 500, count: 0 };
 
   workspacesSupported = false;
+  /**
+   * 購読ごとの自動のタグを付けないに対応する前の版の sendo のふりをする（false なら、購読の応答と
+   * 同期の購読の項目に autoTagging がなく、PATCH /feeds/{id} は autoTagging を読まない）
+   */
+  autoTaggingSupported = true;
   defaultWorkspaceOnSubscribe = false;
   workspaceDefaultId: string | null = null;
   readonly workspaces = new Map<string, FolderRow>();
@@ -714,6 +721,7 @@ export class FakeSendo {
       folderId: input.folderId ?? null,
       workspaceId: input.workspaceId ?? null,
       subscriptionId: crypto.randomUUID(),
+      autoTagging: true,
       iconUrl: input.iconUrl ?? null,
       lastFetchedAt: null,
       lastSuccessfulFetchAt: null,
@@ -734,6 +742,13 @@ export class FakeSendo {
   renameFeed(feedId: string, displayName: string | null): void {
     const feed = this.#mustGet(this.feeds, feedId);
     feed.displayName = displayName;
+    feed.seq = this.#bump("feeds");
+  }
+
+  /** ほかの端末で、購読に自動のタグを付けるかを切り替えたことにする */
+  setFeedAutoTagging(feedId: string, autoTagging: boolean): void {
+    const feed = this.#mustGet(this.feeds, feedId);
+    feed.autoTagging = autoTagging;
     feed.seq = this.#bump("feeds");
   }
 
@@ -1454,12 +1469,19 @@ export class FakeSendo {
           return error(400, "workspace_not_found", "workspace does not exist");
         }
         const displayName = body.displayName;
+        const autoTagging = this.autoTaggingSupported ? body.autoTagging : undefined;
+        if (autoTagging !== undefined && typeof autoTagging !== "boolean") {
+          return error(400, "invalid_request", "invalid subscription update");
+        }
         if (typeof folderId === "string" && this.folders.get(folderId)?.deletedAt !== null) {
           return error(400, "folder_not_found", "folder does not exist");
         }
         const name = typeof displayName === "string" ? displayName.trim() : displayName;
         if (
-          (folderId === undefined && name === undefined && workspaceId === undefined) ||
+          (folderId === undefined &&
+            name === undefined &&
+            workspaceId === undefined &&
+            autoTagging === undefined) ||
           (name !== undefined &&
             name !== null &&
             (typeof name !== "string" || name.length === 0 || name.length > 200))
@@ -1469,7 +1491,14 @@ export class FakeSendo {
         if (folderId !== undefined) feed.folderId = folderId;
         if (workspaceId !== undefined) feed.workspaceId = workspaceId;
         if (name !== undefined) feed.displayName = name;
-        feed.seq = this.#bump("feeds");
+        // autoTagging だけを今と同じ値で送ったときは、変更番号を振らない（auto-tagging.md の 9）
+        const unchanged =
+          folderId === undefined &&
+          name === undefined &&
+          workspaceId === undefined &&
+          autoTagging === feed.autoTagging;
+        if (autoTagging !== undefined) feed.autoTagging = autoTagging;
+        if (!unchanged) feed.seq = this.#bump("feeds");
         return json(200, { feed: this.#feedJson(feed) });
       }
       if (request.method === "DELETE") {
@@ -1900,6 +1929,7 @@ export class FakeSendo {
         workspaceId: feed.workspaceId,
         subscriptionId: feed.subscriptionId,
       }),
+      ...(this.autoTaggingSupported && { autoTagging: feed.autoTagging }),
     };
   }
 
@@ -2192,6 +2222,7 @@ export class FakeSendo {
             workspaceId: row.workspaceId,
             subscriptionId: row.subscriptionId,
           }),
+        ...(this.autoTaggingSupported && { autoTagging: row.autoTagging }),
         iconUrl: row.iconUrl,
         createdAt: iso(row.createdAt),
         deleted: row.deletedAt !== null,

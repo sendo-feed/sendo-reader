@@ -32,6 +32,7 @@ import {
 } from "./db/content";
 import type { Database, Executor } from "./db/database";
 import { getStoredFeedFetchTimes, putStoredFeedFetchTimes } from "./db/feed-fetch-times";
+import { autoTaggingAvailable } from "./db/feeds";
 import {
   type ArticleQuery,
   type ArticleScope,
@@ -1051,6 +1052,29 @@ export class ReaderCore {
   }
 
   /**
+   * 購読に自動のタグを付けるか（true）／付けないか（false）を切り替える（sendo の
+   * docs/decisions/auto-tagging.md の 9）。接続先の sendo が選べないときは ApiError（invalid、
+   * auto_tagging_unavailable）。記事のタグは手元では変えない（sendo が変え、同期で届く）
+   */
+  async setFeedAutoTagging(feedId: string, autoTagging: boolean): Promise<void> {
+    this.#requireSignedIn();
+    const session = this.#session.signal;
+    await this.#db.transaction(async (tx) => {
+      throwIfSessionEnded(session);
+      if (!(await autoTaggingAvailable(tx))) {
+        throw new ApiError(
+          "invalid",
+          "接続先の Sendo は、自動のタグを付けない設定に対応していません",
+          400,
+          "auto_tagging_unavailable",
+        );
+      }
+      await this.#enqueue(tx, { kind: "setFeedAutoTagging", feedId, autoTagging });
+    });
+    this.#emit(new Set<Table>(["feeds"]));
+  }
+
+  /**
    * 購読のベルを付ける（true）／外す（false）。決まりは bells.ts の feedBellChange。すでにその状態
    * なら何もしない（代表のタブが替わって同じ頼みを送り直しても、2 回付けない）
    */
@@ -1443,22 +1467,33 @@ export class ReaderCore {
   workspaceData() {
     return this.#db.transaction(async (tx) => {
       const defaultWorkspaceId = await effectiveWorkspaceDefault(tx);
-      const [workspaces, available, useDefaultOnSubscribe, feeds, folders, cursor, completeCursor] =
-        await Promise.all([
-          listWorkspaces(tx, defaultWorkspaceId),
-          workspacesAvailable(tx),
-          defaultWorkspaceOnSubscribe(tx),
-          listFeeds(tx),
-          listFolders(tx),
-          getSetting(tx, CURSOR_KEY),
-          getCompleteCursor(tx),
-        ]);
+      const [
+        workspaces,
+        available,
+        useDefaultOnSubscribe,
+        feeds,
+        autoTagging,
+        folders,
+        cursor,
+        completeCursor,
+      ] = await Promise.all([
+        listWorkspaces(tx, defaultWorkspaceId),
+        workspacesAvailable(tx),
+        defaultWorkspaceOnSubscribe(tx),
+        listFeeds(tx),
+        autoTaggingAvailable(tx),
+        listFolders(tx),
+        getSetting(tx, CURSOR_KEY),
+        getCompleteCursor(tx),
+      ]);
       return {
         workspaces,
         defaultWorkspaceId,
         defaultWorkspaceOnSubscribe: useDefaultOnSubscribe,
         available,
         feeds,
+        /** 購読ごとに、自動のタグを付けないを選べるか */
+        autoTaggingAvailable: autoTagging,
         folders,
         complete: cursor !== null && cursor === completeCursor,
       };

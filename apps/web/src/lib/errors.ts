@@ -82,6 +82,8 @@ export function describeError(error: unknown): string {
         return "そのワークスペースはもうありません。";
       case "workspaces_unavailable":
         return "接続先の Sendo はワークスペースに対応していません。";
+      case "auto_tagging_unavailable":
+        return "接続先の Sendo は、自動のタグを付けない設定に対応していません。";
       case "folder_not_found":
         return "そのフォルダはもうありません。";
       case "tag_limit_reached":

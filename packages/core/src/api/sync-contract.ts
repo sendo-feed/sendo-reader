@@ -36,7 +36,11 @@ import type { components } from "./schema.gen";
 type Schemas = components["schemas"];
 export type SyncChanges = Schemas["SyncChanges"];
 // フィードの取得状態はまだ使わないので、同期に必要な項目だけを検証する。
-type ParsedSyncFeed = Omit<Schemas["SyncFeed"], "status" | "lastErrorCode" | "relocationCandidate">;
+// autoTagging はあとから足された項目で、対応する前の sendo は配らない（sendo の auto-tagging.md の 9）。
+type ParsedSyncFeed = Omit<
+  Schemas["SyncFeed"],
+  "status" | "lastErrorCode" | "relocationCandidate" | "autoTagging"
+> & { autoTagging?: boolean };
 /** 確かめた記事。翻訳は、訳せなかった理由の知らない値も持つ形（ParsedTranslation） */
 type ParsedSyncArticle =
   | Extract<Schemas["SyncArticle"], { deleted: true }>
@@ -109,6 +113,7 @@ export function toSyncPage(body: unknown): SyncPage {
         workspaceId: feed.workspaceId ?? null,
         subscriptionId: feed.subscriptionId,
       }),
+      ...(feed.autoTagging !== undefined && { autoTagging: feed.autoTagging }),
       iconUrl: toSameOriginUrl(feed.iconUrl),
       createdAt: Date.parse(feed.createdAt),
       deleted: feed.deleted,
@@ -272,6 +277,10 @@ function parseSyncChanges(body: unknown): Omit<
             workspaceId: nullableString(row.workspaceId, at("workspaceId")),
             subscriptionId: string(row.subscriptionId, at("subscriptionId")),
           }),
+        // 対応する前の sendo は配らない。ないことは、切り替えを出さない印に使う
+        ...(row.autoTagging !== undefined && {
+          autoTagging: boolean(row.autoTagging, at("autoTagging")),
+        }),
         iconUrl: optionalString(row.iconUrl, at("iconUrl")),
         createdAt: time(row.createdAt, at("createdAt")),
         deleted,

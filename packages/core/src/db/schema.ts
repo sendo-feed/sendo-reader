@@ -389,6 +389,12 @@ const migrations: readonly (readonly string[])[] = [
     // 見えている記事のタグ。docs/decisions/tags.md の 3）
     "create index pending_article_tags_idx on pending_ops (key, id) where kind = 'setArticleTag'",
   ],
+  [
+    // 購読ごとの、自動のタグを付けるか（sendo の docs/decisions/auto-tagging.md の 9。1 は付ける、
+    // 0 は付けない）。null は sendo から受け取っていない（付けるとして扱う）。すでに手元にある行は
+    // null のまま（その購読がもう一度届くまで）
+    "alter table feeds add column auto_tagging integer",
+  ],
 ];
 
 export const SCHEMA_VERSION = migrations.length;

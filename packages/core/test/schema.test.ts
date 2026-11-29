@@ -286,4 +286,16 @@ describe("手元の DB のスキーマ", () => {
       { id: "a1", title: "old", thumbnail_url: null },
     ]);
   });
+
+  test("自動のタグを付けるかの列を足しても、すでにある購読は残り、受け取っていない印の null になる", async () => {
+    const db = await openMemoryDb();
+    await migrate(db, SCHEMA_VERSION - 1);
+    await db.run(
+      "insert into feeds (id, url, created_at) values ('feed-1', 'https://a.example/', 1)",
+    );
+    await migrate(db);
+    expect(await db.all("select id, auto_tagging from feeds")).toEqual([
+      { id: "feed-1", auto_tagging: null },
+    ]);
+  });
 });

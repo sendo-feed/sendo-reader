@@ -2,7 +2,7 @@ import { ApiError, errorFromBody, type SendoApi } from "./api/client";
 import type { ApiErrorKind } from "./api/errors";
 import { toTag } from "./api/sync-contract";
 import type { Database, Executor } from "./db/database";
-import { putFeed } from "./db/feeds";
+import { putFeed, setAutoTaggingAvailable } from "./db/feeds";
 import { listFeeds } from "./db/queries";
 import type { Feed, FeedFetchTimes, Tag } from "./models";
 import { reapplyPending } from "./sync/queue";
@@ -99,6 +99,8 @@ export async function subscribe(
   });
   if (data === undefined) throw errorFromBody(response.status, error);
   const { feed } = data;
+  // 対応する前の sendo は配らない（生成した型では必ずある。sendo の auto-tagging.md の 9）
+  const autoTagging: unknown = (feed as { autoTagging?: unknown }).autoTagging;
   const received: Feed = {
     id: feed.id,
     url: feed.url,
@@ -110,6 +112,7 @@ export async function subscribe(
       subscriptionId: feed.subscriptionId,
       workspaceId: feed.workspaceId ?? null,
     }),
+    ...(typeof autoTagging === "boolean" && { autoTagging }),
     // 購読したばかりのフィードには、まだアイコンがないことが多い（あとから、同期で届く）
     iconUrl: toSameOriginUrl(feed.iconUrl),
     createdAt: Date.parse(feed.createdAt),
@@ -117,6 +120,7 @@ export async function subscribe(
   return db.transaction(async (tx) => {
     signal.throwIfAborted();
     await putFeed(tx, received);
+    await setAutoTaggingAvailable(tx, typeof autoTagging === "boolean");
     await afterWrite(tx, received);
     const workspacesChanged = await reapplyPending(tx);
     const feed = (await listFeeds(tx)).find((local) => local.id === received.id) ?? null;

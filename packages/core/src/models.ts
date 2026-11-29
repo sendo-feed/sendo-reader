@@ -37,6 +37,11 @@ export interface Feed {
   /** 購読をやめて、購読し直すと変わる ID。 */
   subscriptionId?: string;
   /**
+   * 自動のタグを付けるか（sendo の docs/decisions/auto-tagging.md の 9）。sendo から受け取って
+   * いなければ省く（付けるとして扱う）
+   */
+  autoTagging?: boolean;
+  /**
    * アイコンの画像の URL。sendo が中継する、同じオリジンの URL（docs/decisions/images.md）。
    * 受け取ったものをそのまま <img src> に入れる（組み立てない、書き換えない、中身を読まない）
    */

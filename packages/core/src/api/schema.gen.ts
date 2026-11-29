@@ -3734,6 +3734,8 @@ export interface components {
             workspaceId: string | null;
             /** @description 購読の ID。購読し直すと変わる */
             subscriptionId: string;
+            /** @description 自動のタグを付けるか。購読し直すと、既定の true に戻る */
+            autoTagging: boolean;
             /**
              * Format: date-time
              * @description 最後に取得を試した時刻
@@ -3792,7 +3794,9 @@ export interface components {
             subscriptionId?: string;
             /** @description 前後の空白を除いた購読の表示名。null なら配信元の名前に戻す */
             displayName?: string | null;
-        } | unknown | (unknown | unknown);
+            /** @description 自動のタグを付けるか。false なら、この購読の記事に自動ではタグを付けず、自動で付いたタグを外す（手で付けたタグは残す） */
+            autoTagging?: boolean;
+        } | unknown | (unknown | unknown | unknown);
         ArticleContent: {
             /** @description サニタイズした HTML */
             html: string;
@@ -4114,6 +4118,8 @@ export interface components {
              */
             iconUrl: string | null;
             folderId: string | null;
+            /** @description 自動のタグを付けるか */
+            autoTagging: boolean;
             /** @description includeWorkspaces=true の有効な購読に付く。未割り当てなら null */
             workspaceId?: string | null;
             /** @description includeWorkspaces=true の有効な購読に付く。購読し直すと変わる */

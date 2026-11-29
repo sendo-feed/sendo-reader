@@ -1,7 +1,7 @@
 import { ApiError, type SendoApi } from "../api/client";
 import { clearBells, putBell, removeBell } from "../db/bells";
 import type { Database, Executor, SqlValue } from "../db/database";
-import { putFeed } from "../db/feeds";
+import { putFeed, setAutoTaggingAvailable } from "../db/feeds";
 import { clearSavedPages, putSavedPage, removeSavedPage } from "../db/saved-pages";
 import { deleteSetting, getSetting, setSetting } from "../db/settings";
 import {
@@ -236,6 +236,15 @@ async function applyPage(tx: Executor, page: SyncPage): Promise<Set<Table>> {
     changed.add("workspaces");
   }
   for (const feed of page.feeds) await applyFeed(tx, feed);
+  // 購読の項目に autoTagging があれば、自動のタグを付けないを選べる sendo（auto-tagging.md の 9）。
+  // 有効な購読が届かなかったページでは決めない（購読が変わらなければ、同期では届かない）
+  const liveFeeds = page.feeds.filter((feed) => !feed.deleted);
+  if (liveFeeds.length > 0) {
+    await setAutoTaggingAvailable(
+      tx,
+      liveFeeds.some((feed) => feed.autoTagging !== undefined),
+    );
+  }
   if (page.feeds.length > 0) {
     changed.add("feeds");
     // 見えるベルは購読の行にもよる。ベルが先のページに届き、購読があとのページに届くことがある

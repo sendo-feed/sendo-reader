@@ -1,0 +1,182 @@
+import { describe, expect, test } from "vitest";
+import type { ApiError, ReaderCore } from "../src";
+import { createSendoApi } from "../src/api/client";
+import { pull } from "../src/sync/pull";
+import { listPending } from "../src/sync/queue";
+import { setup } from "./helpers";
+
+// 購読ごとの、自動のタグを付けない（sendo の docs/decisions/auto-tagging.md の 9）
+
+/** 送らずに、差分の取り込みだけをする（送り終えていない操作が残ったまま取り込む場面） */
+async function pullOnly(context: Awaited<ReturnType<typeof setup>>) {
+  const api = createSendoApi({ baseUrl: "https://sendo.test/api/v1", fetch: context.server.fetch });
+  return pull(context.db, api, {});
+}
+
+async function available(core: ReaderCore): Promise<boolean> {
+  return (await core.workspaceData()).autoTaggingAvailable;
+}
+
+describe("購読ごとの自動のタグを付けない", () => {
+  test("手元にすぐ反映して積み、同期で送る。続けて切り替えても 1 つにまとめる", async () => {
+    const { server, core, db } = await setup();
+    const feed = server.subscribe({ url: "https://example.com/feed" });
+    await core.sync();
+    expect(await available(core)).toBe(true);
+    expect(await core.listFeeds()).toMatchObject([{ id: feed.id, autoTagging: true }]);
+
+    await core.setFeedAutoTagging(feed.id, false);
+    expect(await core.listFeeds()).toMatchObject([{ autoTagging: false }]);
+    expect(feed.autoTagging).toBe(true);
+    await core.setFeedAutoTagging(feed.id, true);
+    await core.setFeedAutoTagging(feed.id, false);
+    expect((await listPending(db)).map(({ op }) => op)).toEqual([
+      { kind: "setFeedAutoTagging", feedId: feed.id, autoTagging: false },
+    ]);
+
+    const result = await core.sync();
+    expect(result.push.sent).toBe(1);
+    expect(feed.autoTagging).toBe(false);
+    expect(server.requests.filter((r) => r === `PATCH /feeds/${feed.id}`)).toHaveLength(1);
+    expect(await core.listFeeds()).toMatchObject([{ autoTagging: false }]);
+    expect(await core.countPending()).toBe(0);
+  });
+
+  test("今と同じ値を送り直しても、sendo の変更番号は進まず、同じ結果になる", async () => {
+    const { server, core } = await setup();
+    const feed = server.subscribe({ url: "https://example.com/feed" });
+    await core.sync();
+    await core.setFeedAutoTagging(feed.id, false);
+    await core.sync();
+    const seq = feed.seq;
+
+    // 応答を受け取れなかったなどで、同じ操作をもう一度送る
+    await core.setFeedAutoTagging(feed.id, false);
+    const result = await core.sync();
+    expect(result.push.sent).toBe(1);
+    expect(feed.seq).toBe(seq);
+    expect(feed.autoTagging).toBe(false);
+    expect(await core.listFeeds()).toMatchObject([{ autoTagging: false }]);
+  });
+
+  test("別の端末で切り替えた値が同期で届く。送り終えていない切り替えは、届いた値の上に重ねる", async () => {
+    const context = await setup();
+    const { server, core } = context;
+    const feed = server.subscribe({ url: "https://example.com/feed" });
+    await core.sync();
+
+    server.setFeedAutoTagging(feed.id, false);
+    await core.sync();
+    expect(await core.listFeeds()).toMatchObject([{ autoTagging: false }]);
+
+    await core.setFeedAutoTagging(feed.id, true);
+    // 送る前に、ほかの端末の変更（表示名）で購読の行が届く
+    server.renameFeed(feed.id, "別の端末");
+    await pullOnly(context);
+    expect(await core.listFeeds()).toMatchObject([{ displayName: "別の端末", autoTagging: true }]);
+    await core.sync();
+    expect(feed.autoTagging).toBe(true);
+    expect(await core.listFeeds()).toMatchObject([{ autoTagging: true }]);
+  });
+
+  test("sendo が断ったら、sendo の今の値に戻す", async () => {
+    const { server, core } = await setup();
+    const feed = server.subscribe({ url: "https://example.com/feed" });
+    server.setFeedAutoTagging(feed.id, false);
+    await core.sync();
+    await core.setFeedAutoTagging(feed.id, true);
+    server.onRequest = async (path) => {
+      if (path === `PATCH /feeds/${feed.id}`) server.failNext(400);
+    };
+    const result = await core.sync();
+    expect(result.push.rejected).toHaveLength(1);
+    expect(await core.listFeeds()).toMatchObject([{ autoTagging: false }]);
+    expect(await core.countPending()).toBe(0);
+  });
+
+  test("送る前に sendo で購読をやめていたら、手元からも購読を消す", async () => {
+    const { server, core } = await setup();
+    const feed = server.subscribe({ url: "https://example.com/feed" });
+    await core.sync();
+    await core.setFeedAutoTagging(feed.id, false);
+    server.unsubscribe(feed.id);
+    const result = await core.sync();
+    expect(result.push.rejected).toHaveLength(1);
+    expect(await core.listFeeds()).toEqual([]);
+  });
+
+  test("購読したときの応答に autoTagging があれば、購読が 1 つもなかった端末でも切り替えを出す", async () => {
+    const { server, core } = await setup();
+    await core.sync();
+    expect(await available(core)).toBe(false);
+
+    server.fetchable.set("https://example.com/feed", "例");
+    const feed = await core.subscribe("https://example.com/feed");
+    expect(feed).toMatchObject({ autoTagging: true });
+    expect(await available(core)).toBe(true);
+  });
+});
+
+describe("autoTagging に対応する前の sendo", () => {
+  test("同期の購読の項目に autoTagging がなければ切り替えを出さず、切り替えも積まない", async () => {
+    const { server, core } = await setup();
+    server.autoTaggingSupported = false;
+    const feed = server.subscribe({ url: "https://example.com/feed" });
+    await core.sync();
+    expect(await available(core)).toBe(false);
+    const [local] = await core.listFeeds();
+    expect(local).not.toHaveProperty("autoTagging");
+
+    await expect(core.setFeedAutoTagging(feed.id, false)).rejects.toMatchObject({
+      kind: "invalid",
+      code: "auto_tagging_unavailable",
+    } satisfies Partial<ApiError>);
+    expect(await core.countPending()).toBe(0);
+  });
+
+  test("sendo が対応した版に替わり、購読の項目に autoTagging が届くと、切り替えを出す", async () => {
+    const { server, core } = await setup();
+    server.autoTaggingSupported = false;
+    const feed = server.subscribe({ url: "https://example.com/feed" });
+    await core.sync();
+    expect(await available(core)).toBe(false);
+
+    server.autoTaggingSupported = true;
+    // 購読が変わらなければ届かない（同期し終えた端末で値を補うのは #407）
+    await core.sync();
+    expect(await available(core)).toBe(false);
+    server.setFeedAutoTagging(feed.id, false);
+    await core.sync();
+    expect(await available(core)).toBe(true);
+    expect(await core.listFeeds()).toMatchObject([{ autoTagging: false }]);
+  });
+
+  test("購読したときの応答に autoTagging がなければ、切り替えを出さなくなる", async () => {
+    const { server, core } = await setup();
+    server.subscribe({ url: "https://example.com/feed" });
+    await core.sync();
+    expect(await available(core)).toBe(true);
+
+    // 対応する前の sendo に戻った
+    server.autoTaggingSupported = false;
+    server.fetchable.set("https://example.com/other", "別");
+    const feed = await core.subscribe("https://example.com/other");
+    expect(feed).not.toHaveProperty("autoTagging");
+    expect(await available(core)).toBe(false);
+  });
+
+  test("切り替えを積んだあとで対応する前の sendo に戻ったら、戻して切り替えを出さない", async () => {
+    const { server, core } = await setup();
+    const feed = server.subscribe({ url: "https://example.com/feed" });
+    await core.sync();
+    await core.setFeedAutoTagging(feed.id, false);
+
+    server.autoTaggingSupported = false;
+    const result = await core.sync();
+    expect(result.push.rejected).toHaveLength(1);
+    expect(feed.autoTagging).toBe(true);
+    expect(await available(core)).toBe(false);
+    const [local] = await core.listFeeds();
+    expect(local).not.toHaveProperty("autoTagging");
+  });
+});
