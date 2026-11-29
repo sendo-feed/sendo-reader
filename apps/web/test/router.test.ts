@@ -83,16 +83,22 @@ async function boot(history: FakeHistory, listeners: (() => void)[]) {
   };
   vi.stubGlobal("history", history);
   vi.stubGlobal("location", location);
+  const pageshow: ((event: { persisted: boolean }) => void)[] = [];
   vi.stubGlobal("window", {
-    addEventListener: (type: string, listener: () => void) => {
-      if (type === "popstate") listeners.push(listener);
+    addEventListener: (type: string, listener: (event: { persisted: boolean }) => void) => {
+      if (type === "popstate") listeners.push(() => listener({ persisted: false }));
+      if (type === "pageshow") pageshow.push(listener);
     },
   });
   vi.resetModules();
   const { router, positionOf } = await import("../src/lib/router.svelte");
   // ルーターと同じモジュールの覚え（読み込み直したので、ルーターのあとに読む）
   const notified = await import("../src/lib/notification-open");
-  return { router, history, positionOf, notified, listeners };
+  /** bfcache から戻った（文書は読み込み直さず、pageshow だけが届く） */
+  const restore = () => {
+    for (const listener of pageshow) listener({ persisted: true });
+  };
+  return { router, history, positionOf, notified, listeners, restore };
 }
 
 /** sessionStorage と Navigation API の代わりを置く（項目の鍵は、履歴の中の位置で決める） */
@@ -297,6 +303,61 @@ describe("通知の URL で読み込んだ文書（iPhone のホーム画面の�
     // 一覧にした項目を読み込み直しても、何もしない
     const again = await boot(history, listeners);
     expect(again.router.url.href).toBe(`${ORIGIN}/`);
+  });
+
+  it("前の文書が bfcache から戻ったときも、記事を閉じて元の一覧に戻る", async () => {
+    const first = await open("/feeds/f1");
+    const { history, listeners } = first;
+    stubNavigation(history);
+    first.router.openArticle("a1");
+    const kept = [...listeners];
+    await loadNotified(history, listeners, "a2");
+
+    // 前の文書のルーターは作り直されず、pageshow だけが届く
+    history.index -= 1;
+    listeners.length = 0;
+    listeners.push(...kept);
+    first.restore();
+    await settle();
+    expect(first.router.url.href).toBe(`${ORIGIN}/feeds/f1`);
+    expect(history.index).toBe(0);
+  });
+
+  it("戻って一覧にしたあとに開いた記事は、bfcache から戻っても閉じない", async () => {
+    const first = await open("/feeds/f1");
+    const { history, listeners } = first;
+    stubNavigation(history);
+    first.router.openArticle("a1");
+    await loadNotified(history, listeners, "a2");
+    const back = await backToPreviousDocument(history, listeners);
+    await settle();
+    // 一覧に戻ったあと、もう一度記事を開く。覚えは消えているので、bfcache から戻っても閉じない
+    back.router.openArticle("a3");
+    back.restore();
+    await settle();
+    expect(back.router.articleId).toBe("a3");
+  });
+
+  it("戻って閉じたあと、進むで前の記事に戻って読み込み直しても、記事は閉じない", async () => {
+    const first = await open("/feeds/f1");
+    const { history, listeners } = first;
+    stubNavigation(history);
+    first.router.openArticle("a1");
+    await loadNotified(history, listeners, "a2");
+    const back = await backToPreviousDocument(history, listeners);
+    await settle();
+    expect(history.index).toBe(0);
+
+    // 同じ文書の中の「進む」で、前の記事の項目に戻る
+    history.forward();
+    await settle();
+    expect(back.router.articleId).toBe("a1");
+
+    // 新しい版への切り替えなどで、その項目を読み込み直す
+    const reloaded = await boot(history, listeners);
+    await settle();
+    expect(reloaded.router.articleId).toBe("a1");
+    expect(history.index).toBe(1);
   });
 
   it("通知の文書そのものを読み込み直しても、記事は閉じない", async () => {
