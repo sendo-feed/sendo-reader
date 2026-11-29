@@ -2,28 +2,48 @@
   import type { Tag, TagCandidate } from "@sendo-reader/core";
   import { useReader } from "../lib/context";
   import { describeError } from "../lib/errors";
-  import { reloadGuard } from "../lib/reload-guard.svelte";
+  import { tagCandidateQueue } from "../lib/tag-candidate-queue.svelte";
 
   /**
    * Manage semantic tags（docs/decisions/tags.md の 4・8）。sendo の候補を記事の数の多い順に出し、
    * タグにする・除外するを選ぶ。候補は sendo にしかないので、開くたびに sendo に聞き、待っている間と
-   * 失敗したとき（オフラインを含む）の表示を出す。今あるタグは手元から出す
+   * 失敗したとき（オフラインを含む）の表示を出す。押した候補は答えを待たずに一覧から消し、タブの
+   * メモリーの並びから裏で送る（lib/tag-candidate-queue.svelte.ts）。今あるタグは手元から出す
    */
   const reader = useReader();
+  const queue = tagCandidateQueue(reader.client);
 
   let candidates = $state<TagCandidate[] | null>(null);
   let loadError = $state<string | null>(null);
   let loading = $state(false);
-  /** 押して、sendo の答えを待っている候補の鍵 */
-  let busy = $state<string | null>(null);
-  let actionError = $state<string | null>(null);
-  let notice = $state("");
   let tags = $state<Tag[]>([]);
   /** 候補の読み直しの番号（重なった読み直しの、古い答えで上書きしない） */
   let candidateRead = 0;
 
-  // 答えを待っている間は、新しい版への切り替えや通知で読み込み直さない（docs/decisions/ui.md の 5）
-  $effect(() => (busy !== null ? reloadGuard.hold() : undefined));
+  /** 送れずに戻した候補の理由（鍵ごと） */
+  const reasons = $derived(
+    new Map(queue.returned.map((item) => [item.candidate.key, item.reason])),
+  );
+
+  /**
+   * 出す候補。読んだ一覧から、並んでいる・送っている・開いてから送り終えた候補を除き、送れずに
+   * 戻した候補を足して、記事の数の多い順（同じ数なら鍵の順）に並べる
+   */
+  const visible = $derived.by(() => {
+    if (candidates === null) return null;
+    const shown = candidates.filter((item) => !queue.hides(item.key));
+    const keys = new Set(shown.map((item) => item.key));
+    for (const { candidate } of queue.returned) {
+      if (!keys.has(candidate.key) && !queue.hides(candidate.key)) {
+        shown.push(candidate);
+        keys.add(candidate.key);
+      }
+    }
+    return shown.sort((a, b) => b.count - a.count || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+  });
+
+  // 開いている間だけ、開いてから送り終えた候補を覚え、戻した候補の理由を持つ
+  $effect(() => queue.open());
 
   async function loadCandidates() {
     const read = ++candidateRead;
@@ -31,7 +51,11 @@
     loadError = null;
     try {
       const items = await reader.client.listTagCandidates();
-      if (read === candidateRead) candidates = items;
+      if (read === candidateRead) {
+        candidates = items;
+        // 送れずに戻した候補は sendo に残っているので、読み直した一覧に出る。理由は捨てる
+        queue.dismissReturned();
+      }
     } catch (error) {
       if (read === candidateRead) loadError = describeError(error);
     } finally {
@@ -54,36 +78,6 @@
     void reader.tagsVersion;
     void loadTags();
   });
-
-  async function promote(candidate: TagCandidate) {
-    busy = candidate.key;
-    actionError = null;
-    notice = "";
-    try {
-      await reader.client.createTag(candidate.label);
-      candidates = candidates?.filter((item) => item.key !== candidate.key) ?? null;
-      notice = `「${candidate.label}」をタグにしました。同期すると Tags に出ます。`;
-    } catch (error) {
-      actionError = describeError(error);
-    } finally {
-      busy = null;
-    }
-  }
-
-  async function exclude(candidate: TagCandidate) {
-    busy = candidate.key;
-    actionError = null;
-    notice = "";
-    try {
-      await reader.client.rejectTagCandidate(candidate.key);
-      candidates = candidates?.filter((item) => item.key !== candidate.key) ?? null;
-      notice = `「${candidate.label}」を候補から除外しました。`;
-    } catch (error) {
-      actionError = describeError(error);
-    } finally {
-      busy = null;
-    }
-  }
 </script>
 
 <main class="manage-tags">
@@ -110,24 +104,18 @@
   <section aria-labelledby="candidates-heading" aria-busy={loading}>
     <div class="section-header">
       <h2 id="candidates-heading">Candidates</h2>
-      <button
-        type="button"
-        class="link"
-        disabled={loading || busy !== null}
-        onclick={loadCandidates}
-      >
-        Reload
-      </button>
+      <button type="button" class="link" disabled={loading} onclick={loadCandidates}>Reload</button>
     </div>
     {#if loadError !== null}
       <p class="error" role="alert">候補を読めませんでした。{loadError}</p>
-    {:else if candidates === null}
+    {:else if visible === null}
       <p class="empty" role="status">候補を読んでいます…</p>
-    {:else if candidates.length === 0}
+    {:else if visible.length === 0}
       <p class="empty">候補はいまありません。</p>
     {:else}
       <ul class="candidates">
-        {#each candidates as candidate (candidate.key)}
+        {#each visible as candidate (candidate.key)}
+          {@const reason = reasons.get(candidate.key)}
           <li>
             <span class="label">{candidate.label}</span>
             <span class="count">{candidate.count} articles</span>
@@ -135,30 +123,32 @@
               <button
                 type="button"
                 class="primary"
-                disabled={busy !== null || loading}
+                disabled={loading}
                 aria-label={`Add as tag: ${candidate.label}`}
-                onclick={() => promote(candidate)}
+                onclick={() => queue.push("promote", candidate)}
               >
                 Add as tag
               </button>
               <button
                 type="button"
-                disabled={busy !== null || loading}
+                disabled={loading}
                 aria-label={`Exclude: ${candidate.label}`}
-                onclick={() => exclude(candidate)}
+                onclick={() => queue.push("exclude", candidate)}
               >
                 Exclude
               </button>
             </span>
+            {#if reason !== undefined}
+              <p class="error reason" role="alert">{reason}</p>
+            {/if}
           </li>
         {/each}
       </ul>
     {/if}
-    {#if actionError !== null}
-      <p class="error" role="alert">{actionError}</p>
-    {/if}
-    <!-- 押してから sendo の答えが来るまで（送っていない操作や同期を先に済ませるので、待つことがある） -->
-    <p class="notice" role="status">{busy !== null ? "処理しています…" : notice}</p>
+    <!-- 押した分を裏で送っている間（離れても送り続ける） -->
+    <p class="notice" role="status">
+      {queue.remaining > 0 ? `送っています（残り ${queue.remaining}）` : ""}
+    </p>
   </section>
 </main>
 
@@ -264,6 +254,11 @@
   .error {
     margin: 0;
     color: var(--danger);
+  }
+
+  .reason {
+    flex-basis: 100%;
+    font-size: 0.875rem;
   }
 
   .notice {
