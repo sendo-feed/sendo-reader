@@ -683,7 +683,9 @@
     const pending = translatedBody
       ? translatedState === "checking" || translatedState === "loading"
       : contentState === "checking" || contentState === "loading" || pageLoading;
-    if (article === null || translationFor !== articleId || pending) return;
+    // 見出しの下のタグも高さに効くので、読み終えるまで待つ
+    if (article === null || translationFor !== articleId || tags?.articleId !== articleId) return;
+    if (pending) return;
     untrack(() => {
       const top = restoreTop;
       restoreTop = null;

@@ -9,13 +9,13 @@ import {
   ReaderCore,
   type Table,
 } from "../src";
-import { migrate, SCHEMA_VERSION } from "../src/db/schema";
-
-/** 言葉のベルの照合用の言葉を置く前の版（そのあとにタグの表を足した） */
-const BEFORE_BELL_MATCH_KEY = SCHEMA_VERSION - 2;
+import { migrate } from "../src/db/schema";
 
 import { FakeSendo, USER } from "./fake-sendo";
 import { openMemoryDb, setup } from "./helpers";
+
+/** 言葉のベルの照合用の言葉を置く前の版 */
+const BEFORE_BELL_MATCH_KEY = 24;
 
 /** 購読を 1 つ持ち、同期し終えた端末 */
 async function subscribed() {

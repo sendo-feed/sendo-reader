@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { ApiError, ReaderCore, type Table } from "../src";
 import { getSetting } from "../src/db/settings";
-import { TAGS_BACKFILL_KEY } from "../src/db/tags";
+import { TAGS_BACKFILL_KEY, TAGS_BACKFILL_PROGRESS_KEY } from "../src/db/tags";
 import { FakeSendo } from "./fake-sendo";
 import { DAY, openMemoryDb, setup } from "./helpers";
 
@@ -35,9 +35,16 @@ async function localArticleTagRows(db: Context["db"], articleId: string): Promis
  * たったもの。記事のタグの最初の同期の範囲の外）。sendo はまだタグに対応していない
  */
 async function oldDevice(count = 1) {
-  const context = await subscribed({ tags: false });
+  const context = await setup();
+  context.server.tagsSupported = false;
+  const feed = context.server.subscribe({ url: "https://blog.example/feed.xml", title: "Blog" });
+  // 端末が最初に同期する前から sendo にある、既読の古い記事。手元には来ない
+  const remote = context.server.deliver(feed.id, { title: "remote" });
+  context.server.setArticleState(remote.id, { read: true });
+  context.server.advance(31 * DAY);
+  await context.core.sync();
   const old = Array.from({ length: count }, (_, i) =>
-    context.server.deliver(context.feed.id, {
+    context.server.deliver(feed.id, {
       title: `old ${i}`,
       publishedAt: context.server.now - i,
     }),
@@ -47,7 +54,7 @@ async function oldDevice(count = 1) {
   context.server.advance(31 * DAY);
   await context.core.sync();
   await context.core.backfillArticleTags();
-  return { ...context, old };
+  return { ...context, feed, old, remote };
 }
 
 describe("タグと記事のタグを同期で受け取る", () => {
@@ -148,20 +155,24 @@ describe("タグと記事のタグを同期で受け取る", () => {
   });
 
   test("手元にない記事の記事のタグも置き、あとからその記事が届いたら出す", async () => {
-    const { server, core, db, feed } = await subscribed();
+    const server = new FakeSendo();
+    const feed = server.subscribe({ url: "https://blog.example/feed.xml" });
+    // 最初の同期の範囲の外（既読で古い）の記事。新しい端末には来ない
     const article = server.deliver(feed.id);
     server.setArticleState(article.id, { read: true });
     server.advance(31 * DAY);
     const ai = server.addTag("AI");
+    const { core, db } = await setupWith(server);
     await core.sync();
-    // 手元にない記事（ほかの端末で受け取った古い記事など）。記事のタグだけが差分で届く
-    await db.run("delete from articles where id = ?", [article.id]);
+    expect(await core.getArticle(article.id)).toBeNull();
+
+    // 記事のタグだけが差分で届く
     server.setArticleTag(article.id, ai.id, { kind: "manual", on: true });
     await core.sync();
     expect(await core.getArticle(article.id)).toBeNull();
     expect(await localArticleTagRows(db, article.id)).toBe(1);
 
-    // ほかの人が訳したなどで、記事が差分で届く
+    // ほかの端末でスターを付けたなどで、記事が差分で届く
     server.setArticleState(article.id, { starred: true });
     await core.sync();
     expect(await tagNames(core, article.id)).toEqual(["AI"]);
@@ -181,6 +192,7 @@ describe("タグと記事のタグを同期で受け取る", () => {
     const result = await core.sync();
     expect(result.pull.reset).toBe(true);
     expect(await tagNames(core, article.id)).toEqual(["NVIDIA"]);
+    expect(await localArticleTagRows(db, article.id)).toBe(1);
     const [row] = await db.all<{ n: number }>("select count(*) as n from tags");
     expect(row?.n).toBe(1);
   });
@@ -235,7 +247,7 @@ describe("タグと記事のタグを同期で受け取る", () => {
 
 describe("古い記事の記事のタグを補う", () => {
   test("タグに対応した sendo に前からのカーソルで同期すると、タグを最初から受け取り、手元の古い記事の分を補う", async () => {
-    const { server, core, db, feed, old } = await oldDevice();
+    const { server, core, db, feed, old, remote } = await oldDevice();
     const [oldArticle] = old;
     if (oldArticle === undefined) throw new Error("記事がない");
     expect(server.articleListRequests).toEqual([]);
@@ -246,8 +258,6 @@ describe("古い記事の記事のタグを補う", () => {
     server.setArticleTag(oldArticle.id, gpu.id, { kind: "manual", on: false });
     server.setArticleTag(recent.id, gpu.id, { kind: "auto", on: true });
     // 手元にない記事（sendo の受信箱にだけある古い記事）
-    const remote = server.deliver(feed.id);
-    server.setArticleState(remote.id, { read: true });
     server.setArticleTag(remote.id, ai.id, { kind: "auto", on: true });
     server.tagsSupported = true;
 
@@ -255,9 +265,6 @@ describe("古い記事の記事のタグを補う", () => {
     // 最初の同期の範囲の記事の分だけが、同期で届く
     expect(await tagNames(core, recent.id)).toEqual(["NVIDIA"]);
     expect(await tagNames(core, oldArticle.id)).toEqual([]);
-    // 補う前に、手元にない記事にする（この端末では片付けた、など）
-    await db.run("delete from articles where id = ?", [remote.id]);
-    await db.run("delete from article_tags where article_id = ?", [remote.id]);
 
     const changes: Table[][] = [];
     core.onChange((tables) => changes.push([...tables]));
@@ -416,6 +423,123 @@ describe("古い記事の記事のタグを補う", () => {
     expect(await getSetting(db, TAGS_BACKFILL_KEY)).toBe("done");
   });
 
+  test("読み直してもまたカーソルを断られたら、そのタグを飛ばして次のタグへ進む", async () => {
+    const { server, core, db, old } = await oldDevice(101);
+    const ai = server.addTag("AI");
+    const gpu = server.addTag("NVIDIA");
+    for (const article of old) server.setArticleTag(article.id, ai.id, { kind: "auto", on: true });
+    server.setArticleTag(old[0]?.id ?? "", gpu.id, { kind: "auto", on: true });
+    server.tagsSupported = true;
+    server.articleListFailures.push(null, 400, null, 400);
+
+    await core.sync();
+    await core.backfillArticleTags();
+    expect(server.articleListRequests).toEqual([
+      `/api/v1/articles?tagId=${ai.id}&limit=100`,
+      `/api/v1/articles?tagId=${ai.id}&limit=100&cursor=o100`,
+      `/api/v1/articles?tagId=${ai.id}&limit=100`,
+      `/api/v1/articles?tagId=${ai.id}&limit=100&cursor=o100`,
+      `/api/v1/articles?tagId=${gpu.id}&limit=100`,
+    ]);
+    expect(await tagNames(core, old[0]?.id ?? "")).toEqual(["AI", "NVIDIA"]);
+    expect(await getSetting(db, TAGS_BACKFILL_KEY)).toBe("done");
+  });
+
+  test.each([
+    ["400 で断られた", 400],
+    ["応答の形が違う", "shape"],
+  ] as const)(
+    "やり直しても変わらない失敗（%s）なら、そのタグを飛ばして次のタグへ進む",
+    async (_, failure) => {
+      const { server, core, db, old } = await oldDevice();
+      const ai = server.addTag("AI");
+      const gpu = server.addTag("NVIDIA");
+      server.setArticleTag(old[0]?.id ?? "", gpu.id, { kind: "auto", on: true });
+      server.tagsSupported = true;
+      if (failure === "shape") {
+        // 知らない付け方の記事のタグ（sendo が付け方を足した、など）
+        server.setArticleTag(old[0]?.id ?? "", ai.id, { kind: "auto", on: true });
+        const row = [...server.articleTags.values()].find((r) => r.tagId === ai.id);
+        if (row !== undefined) (row as { kind: string }).kind = "rule";
+      } else {
+        server.articleListFailures.push(failure);
+      }
+      // 同期で届く記事のタグの範囲の外なので、同期は止まらない
+      await core.sync();
+      await core.backfillArticleTags();
+      expect(server.articleListRequests).toEqual([
+        `/api/v1/articles?tagId=${ai.id}&limit=100`,
+        `/api/v1/articles?tagId=${gpu.id}&limit=100`,
+      ]);
+      expect(await getSetting(db, TAGS_BACKFILL_KEY)).toBe("done");
+    },
+  );
+
+  test("sendo の 5xx では飛ばさず、次の同期のあとに同じタグから読む", async () => {
+    const { server, core, db, old } = await oldDevice();
+    const ai = server.addTag("AI");
+    server.setArticleTag(old[0]?.id ?? "", ai.id, { kind: "auto", on: true });
+    server.tagsSupported = true;
+    server.articleListFailures.push(503);
+    await core.sync();
+    await expect(core.backfillArticleTags()).rejects.toMatchObject({ kind: "server" });
+    expect(await getSetting(db, TAGS_BACKFILL_KEY)).toBe("pending");
+
+    await core.sync();
+    await core.backfillArticleTags();
+    expect(await tagNames(core, old[0]?.id ?? "")).toEqual(["AI"]);
+  });
+
+  test("前から使う端末で、タグが 1 つもなければ、読まずに補い終える", async () => {
+    const { server, core, db } = await oldDevice();
+    server.tagsSupported = true;
+    await core.sync();
+    expect(await getSetting(db, TAGS_BACKFILL_KEY)).toBe("pending");
+    await core.backfillArticleTags();
+    expect(server.articleListRequests).toEqual([]);
+    expect(await getSetting(db, TAGS_BACKFILL_KEY)).toBe("done");
+  });
+
+  test("前から使う端末でも、タグが初めて載るのが最初からの取り直しなら、補わない", async () => {
+    const { server, core, db, old } = await oldDevice();
+    const ai = server.addTag("AI");
+    server.setArticleTag(old[0]?.id ?? "", ai.id, { kind: "auto", on: true });
+    server.tagsSupported = true;
+    // 消した記録が回収されて、カーソルが使えない
+    server.removeFromInbox(old[0]?.id ?? "");
+    server.purgeTombstones();
+    const result = await core.sync();
+    expect(result.pull.reset).toBe(true);
+    await core.backfillArticleTags();
+    expect(server.articleListRequests).toEqual([]);
+    expect(await getSetting(db, TAGS_BACKFILL_KEY)).toBe("done");
+  });
+
+  test("補う途中で最初から取り直しても、補う印と進み具合は残り、続きから読む", async () => {
+    const { server, core, db, old } = await oldDevice(101);
+    const ai = server.addTag("AI");
+    for (const article of old) server.setArticleTag(article.id, ai.id, { kind: "auto", on: true });
+    server.tagsSupported = true;
+    server.articleListFailures.push(null, "network");
+    await core.sync();
+    await expect(core.backfillArticleTags()).rejects.toMatchObject({ kind: "network" });
+    // 取り直しのあとも手元に残る記事（スターを付けたので、最初の同期の範囲に入る）
+    await core.setStarred(old[100]?.id ?? "", true);
+
+    // 消した記録が回収されて、最初から取り直す
+    server.removeFromInbox(old[1]?.id ?? "");
+    server.purgeTombstones();
+    const result = await core.sync();
+    expect(result.pull.reset).toBe(true);
+    expect(await getSetting(db, TAGS_BACKFILL_KEY)).toBe("pending");
+    await core.backfillArticleTags();
+    expect(server.articleListRequests.at(-1)).toBe(
+      `/api/v1/articles?tagId=${ai.id}&limit=100&cursor=o100`,
+    );
+    expect(await getSetting(db, TAGS_BACKFILL_KEY)).toBe("done");
+    expect(await tagNames(core, old[100]?.id ?? "")).toEqual(["AI"]);
+  });
+
   test("補う途中でタグが消えたら（404）、そのタグを飛ばして次のタグへ進む", async () => {
     const { server, core, db, old } = await oldDevice();
     const ai = server.addTag("AI");
@@ -426,8 +550,9 @@ describe("古い記事の記事のタグを補う", () => {
     await core.sync();
     await expect(core.backfillArticleTags()).rejects.toMatchObject({ kind: "network" });
 
-    // 消した印は、次の同期の前に届かないことにする（補う処理だけが 404 を受ける）
+    // 次の同期でタグの消した印が届いても、補う対象には残っているので、補う処理は 404 を受ける
     server.deleteTag(ai.id);
+    await core.sync();
     await core.backfillArticleTags();
     expect(server.articleListRequests).toEqual([
       `/api/v1/articles?tagId=${ai.id}&limit=100`,
@@ -479,6 +604,9 @@ describe("古い記事の記事のタグを補う", () => {
     await backfill;
     const [rows] = await db.all<{ n: number }>("select count(*) as n from article_tags");
     expect(rows?.n).toBe(0);
+    // 進み具合と印も、ログアウトのあとに書き戻さない
+    expect(await getSetting(db, TAGS_BACKFILL_KEY)).toBeNull();
+    expect(await getSetting(db, TAGS_BACKFILL_PROGRESS_KEY)).toBeNull();
   });
 });
 

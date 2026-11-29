@@ -1735,8 +1735,10 @@ export class ReaderCore {
   backfillArticleTags(): Promise<void> {
     if (this.#backfilling !== null) return this.#backfilling;
     const session = this.#session.signal;
+    // この回でカーソルを断られて 1 ページめから読み直したタグ（2 度めは飛ばす）
+    const restarted = new Set<string>();
     const running = (async () => {
-      while (await this.#exclusive(() => this.#backfillTagPage(session))) {
+      while (await this.#exclusive(() => this.#backfillTagPage(session, restarted))) {
         // 1 ページごとに列を明け渡す
       }
     })().finally(() => {
@@ -1746,8 +1748,12 @@ export class ReaderCore {
     return running;
   }
 
-  /** 補う 1 ページを読んで書く。続きがあれば true */
-  async #backfillTagPage(session: AbortSignal): Promise<boolean> {
+  /**
+   * 補う 1 ページを読んで書く。続きがあれば true。届かない・sendo の 5xx なら投げて、次の同期の
+   * あとに同じところから読む。やり直しても変わらない失敗（タグがない、400 などの断り、応答の形の
+   * 誤り）なら、そのタグを飛ばして残りのタグへ進む（1 つのタグで残りを止め続けない）
+   */
+  async #backfillTagPage(session: AbortSignal, restarted: Set<string>): Promise<boolean> {
     if (session.aborted || this.#user === null) return false;
     const progress = await getTagBackfillProgress(this.#db);
     if (progress === null) return false;
@@ -1770,9 +1776,23 @@ export class ReaderCore {
         await save({ tagIds: rest, cursor: null });
         return true;
       }
-      // 残したカーソルを断られたら（sendo の更新で形が変わった、など）、そのタグを最初から読む
-      if (error instanceof ApiError && error.status === 400 && progress.cursor !== null) {
+      // 残したカーソルを断られたら（sendo の更新で形が変わった、など）、そのタグを最初から読む。
+      // この回で読み直したのにまた断られたら、やり直しても変わらないので飛ばす
+      if (
+        error instanceof ApiError &&
+        error.status === 400 &&
+        progress.cursor !== null &&
+        !restarted.has(tagId)
+      ) {
+        restarted.add(tagId);
         await save({ tagIds: progress.tagIds, cursor: null });
+        return true;
+      }
+      if (
+        error instanceof ApiError &&
+        (error.kind === "invalid" || (error.kind === "server" && error.status === undefined))
+      ) {
+        await save({ tagIds: rest, cursor: null });
         return true;
       }
       throw error;
@@ -1786,6 +1806,9 @@ export class ReaderCore {
         if (local === undefined) continue;
         for (const row of item.tags) {
           if (row.articleId !== item.articleId) continue;
+          // ほかのタグの付いている行は、そのタグの回で書く（同じ行を何度も書かない）。付いて
+          // いない行（手で外した）は、ほかのタグの回でしか届かないので、ここで書く
+          if (row.tagId !== tagId && row.on) continue;
           await putArticleTag(tx, row);
           wrote = true;
         }
