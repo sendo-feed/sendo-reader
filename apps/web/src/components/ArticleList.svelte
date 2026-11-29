@@ -31,6 +31,7 @@
     title,
     kind,
     unread,
+    markAll = true,
     onmarkall,
     progress,
     onprogress,
@@ -43,12 +44,14 @@
     list: ArticleListState;
     title: string;
     /** 開いている一覧の種類。空のときの文と、出す操作を決める */
-    kind: "all" | "recentlyRead" | "starred" | "feed" | "folder" | "search";
+    kind: "all" | "recentlyRead" | "starred" | "feed" | "folder" | "tag" | "search";
     /** 検索の画面で探している言葉（検索でなければ null） */
     search: string | null;
     onsearch: (query: string) => void;
-    /** この一覧の範囲にある未読の数（まとめて既読にできないなら null） */
+    /** この一覧の範囲にある未読の数（数を出さない一覧は null） */
     unread: number | null;
+    /** まとめて既読にできる（タグの一覧は、まだできない。docs/decisions/tags.md の 6） */
+    markAll?: boolean;
     onmarkall: () => void;
     /** この一覧の進み具合（出さない一覧は null） */
     progress: ListProgress | null;
@@ -63,7 +66,9 @@
   const reader = useReader();
 
   /** 未読だけに絞れる一覧（スターと検索は、絞らない） */
-  const filterable = $derived(kind === "all" || kind === "feed" || kind === "folder");
+  const filterable = $derived(
+    kind === "all" || kind === "feed" || kind === "folder" || kind === "tag",
+  );
 
   /** 一覧の中で、いま開いている（開いていなければ、キーボードで選んでいる）記事 */
   const currentId = $derived(router.articleId ?? list.cursorId);
@@ -919,7 +924,7 @@
         <Icon name="filter" />
       </button>
     {/if}
-    {#if unread !== null}
+    {#if unread !== null && markAll}
       <button
         type="button"
         class="icon-button"

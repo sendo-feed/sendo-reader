@@ -277,6 +277,16 @@ export interface UnreadCounts {
   feeds: Map<string, number>;
   /** 未読のあるフォルダだけ */
   folders: Map<string, number>;
+  /**
+   * タグごとの、付いている記事の数と、そのうちの未読の数（docs/decisions/tags.md の 6・7）。範囲の
+   * 内に付いている記事のあるタグだけ
+   */
+  tags: Map<string, TagCount>;
+}
+
+export interface TagCount {
+  unread: number;
+  total: number;
 }
 
 /** 手元の DB の表。変わったことを画面に知らせるときに使う */

@@ -14,6 +14,8 @@ export function openListScope(view: View, searchQuery: string): ArticleScope | n
       return { feedId: view.id };
     case "folder":
       return { folderId: view.id };
+    case "tag":
+      return { tagId: view.id };
     case "starred":
       return { starred: true };
     case "search":

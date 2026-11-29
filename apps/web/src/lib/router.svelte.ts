@@ -12,6 +12,7 @@ import { parseXPostSizes, type XPostSize } from "./x-post-size";
  * - /search?q=<言葉> 検索（手元の記事を探す）
  * - /feeds/:id       フィード
  * - /folders/:id     フォルダ
+ * - /tags/:id        タグで絞った一覧（docs/decisions/tags.md の 6）
  * - /manage          購読の管理（追加、フォルダ、OPML の取り込み）
  * - /manage/tags     Manage semantic tags（タグの候補。docs/decisions/tags.md の 8）
  * - /add             ブックマークレットから渡されたページを追加
@@ -31,6 +32,7 @@ export type View =
   | { kind: "search" }
   | { kind: "feed"; id: string }
   | { kind: "folder"; id: string }
+  | { kind: "tag"; id: string }
   | { kind: "manage" }
   | { kind: "manageTags" }
   | { kind: "add" }
@@ -167,6 +169,8 @@ class Router {
     if (feed?.[1] !== undefined) return { kind: "feed", id: decodeURIComponent(feed[1]) };
     const folder = /^\/folders\/([^/]+)$/.exec(path);
     if (folder?.[1] !== undefined) return { kind: "folder", id: decodeURIComponent(folder[1]) };
+    const tag = /^\/tags\/([^/]+)$/.exec(path);
+    if (tag?.[1] !== undefined) return { kind: "tag", id: decodeURIComponent(tag[1]) };
     // 前にあった /all（既読も出す画面）も、ここに来る。未読だけにするかは、一覧の絞り込みで選ぶ
     return { kind: "all" };
   }
@@ -281,6 +285,8 @@ export function viewHref(view: View): string {
       return `/feeds/${encodeURIComponent(view.id)}`;
     case "folder":
       return `/folders/${encodeURIComponent(view.id)}`;
+    case "tag":
+      return `/tags/${encodeURIComponent(view.id)}`;
     case "manage":
       return "/manage";
     case "manageTags":

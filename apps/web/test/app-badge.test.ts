@@ -23,7 +23,8 @@ function setup() {
       countUnread: () =>
         new Promise<UnreadCounts>((resolve, reject) => {
           reads.push({
-            answer: (total) => resolve({ total, feeds: new Map(), folders: new Map() }),
+            answer: (total) =>
+              resolve({ total, feeds: new Map(), folders: new Map(), tags: new Map() }),
             fail: () => reject(new Error("版が合わない")),
           });
         }),

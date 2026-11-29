@@ -2203,6 +2203,7 @@ function normalizeOpenList(scope: ArticleScope | null): ArticleScope | null {
   if (
     !optionalString(scope.feedId) ||
     !optionalString(scope.folderId) ||
+    !optionalString(scope.tagId) ||
     !optionalString(scope.search) ||
     !(scope.starred === undefined || typeof scope.starred === "boolean") ||
     !(
@@ -2218,6 +2219,7 @@ function normalizeOpenList(scope: ArticleScope | null): ArticleScope | null {
   if (scope.workspaceIds !== undefined) normalized.workspaceIds = [...new Set(scope.workspaceIds)];
   if (scope.feedId !== undefined) normalized.feedId = scope.feedId;
   if (scope.folderId !== undefined) normalized.folderId = scope.folderId;
+  if (scope.tagId !== undefined) normalized.tagId = scope.tagId;
   if (scope.starred === true) normalized.starred = true;
   if (scope.search !== undefined) normalized.search = searchTerms(scope.search).join(" ");
   return normalized;

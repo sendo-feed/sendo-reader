@@ -122,3 +122,130 @@ test("タグが 1 つもなければ、タグのボタンも出さない", async
   await expect(view.getByRole("heading", { level: 1 })).toHaveText("記事");
   await expect(view.getByRole("button", { name: "Edit tags" })).toHaveCount(0);
 });
+
+/**
+ * サイドバーのタグの箱と、タグで絞った一覧（docs/decisions/tags.md の 6・7）
+ */
+test.describe("サイドバーのタグの箱", () => {
+  test("Feeds の上にタグの箱が並び、押すとそのタグの記事の一覧が出て、読むと数が減る", async ({
+    page,
+    context,
+  }) => {
+    const server = new FakeSendo();
+    const feed = server.subscribe({ url: "https://blog.example/feed.xml", title: "Blog" });
+    const now = Date.now();
+    const gpu = server.deliver(feed.id, { title: "GPU の新製品", publishedAt: now - 1000 });
+    const llm = server.deliver(feed.id, { title: "LLM の論文", publishedAt: now - 2000 });
+    const other = server.deliver(feed.id, { title: "天気", publishedAt: now - 3000 });
+    const ai = server.addTag("AI");
+    server.advance(1);
+    const security = server.addTag("セキュリティ");
+    server.setArticleTag(gpu.id, ai.id, { kind: "auto", on: true });
+    server.setArticleTag(llm.id, ai.id, { kind: "manual", on: true });
+    server.setArticleTag(other.id, security.id, { kind: "manual", on: false });
+    await routeFakeSendo(context, server);
+    await page.goto("/");
+    await signIn(page);
+
+    const sidebar = page.getByRole("navigation", { name: "Feeds" });
+    const aiBox = sidebar.locator(`a[href="/tags/${ai.id}"]`);
+    await expect(aiBox).toContainText("2");
+    // 付いている記事のないタグも、範囲を選んでいなければ箱を出す（未読なし）
+    const securityBox = sidebar.locator(`a[href="/tags/${security.id}"]`);
+    await expect(securityBox).toBeVisible();
+    await expect(securityBox.locator(".count")).toHaveCount(0);
+
+    await aiBox.click();
+    await expect(page).toHaveURL(new RegExp(`/tags/${ai.id}$`));
+    const list = page.locator(".article-list");
+    await expect(list.locator("h2")).toContainText("AI");
+    await expect(list.locator(".row")).toHaveCount(2);
+    await expect(list.locator(".row").first()).toContainText("GPU の新製品");
+    // まとめて既読はまだ置かない
+    await expect(list.getByRole("button", { name: "Mark all as read" })).toHaveCount(0);
+
+    // 開くと既読になり、数が減る
+    await list.locator(".row .item").first().click();
+    await expect(aiBox).toContainText("1");
+
+    // 読み込み直しても、戻る・進むでも、同じ一覧に戻る
+    await page.reload();
+    await expect(page).toHaveURL(new RegExp(`/tags/${ai.id}`));
+    await expect(list.locator("h2")).toContainText("AI");
+    await page.goBack();
+    await page.goForward();
+    await expect(list.locator("h2")).toContainText("AI");
+
+    // 未読のないタグは、Unread feeds only に合わせて隠す
+    await sidebar.getByRole("button", { name: "Unread feeds only" }).click();
+    await expect(securityBox).toHaveCount(0);
+    await expect(aiBox).toBeVisible();
+
+    // 同期で記事のタグが変わると、数と一覧が変わる
+    server.setArticleTag(other.id, ai.id, { kind: "auto", on: true });
+    await page.getByRole("button", { name: "Sync now" }).click();
+    await expect(aiBox).toContainText("2");
+    await expect(list.locator(".row").filter({ hasText: "天気" })).toHaveCount(1);
+  });
+
+  test("箱の数と一覧は今のワークスペースの記事だけ。範囲の内に記事のないタグの箱は出さない", async ({
+    page,
+    context,
+  }) => {
+    const server = new FakeSendo();
+    server.workspacesSupported = true;
+    const work = server.createWorkspace("Work");
+    const home = server.createWorkspace("Home");
+    const workFeed = server.subscribe({ url: "https://work.example/feed", workspaceId: work.id });
+    const homeFeed = server.subscribe({ url: "https://home.example/feed", workspaceId: home.id });
+    const workArticle = server.deliver(workFeed.id, { title: "仕事の記事" });
+    const homeArticle = server.deliver(homeFeed.id, { title: "家の記事" });
+    const ai = server.addTag("AI");
+    server.advance(1);
+    const anime = server.addTag("アニメ");
+    server.setArticleTag(workArticle.id, ai.id, { kind: "auto", on: true });
+    server.setArticleTag(homeArticle.id, ai.id, { kind: "auto", on: true });
+    server.setArticleTag(homeArticle.id, anime.id, { kind: "auto", on: true });
+    await routeFakeSendo(context, server);
+    await page.goto("/");
+    await signIn(page);
+
+    const sidebar = page.getByRole("navigation", { name: "Feeds" });
+    const aiBox = sidebar.locator(`a[href="/tags/${ai.id}"]`);
+    const animeBox = sidebar.locator(`a[href="/tags/${anime.id}"]`);
+    const switcher = page.getByRole("button", { name: /^Workspaces:/ });
+    const scope = page.getByRole("dialog", { name: "Workspaces", exact: true });
+    const select = async (name: string) => {
+      await switcher.click();
+      await scope.getByRole("button", { name, exact: true }).click();
+      await scope.getByRole("button", { name: "Close", exact: true }).click();
+    };
+    await expect(aiBox).toContainText("2");
+    await expect(animeBox).toContainText("1");
+
+    await select("Only Work");
+    await expect(aiBox).toContainText("1");
+    await expect(animeBox).toHaveCount(0);
+    await aiBox.click();
+    const list = page.locator(".article-list");
+    await expect(list.locator(".row")).toHaveCount(1);
+    await expect(list.locator(".row")).toContainText("仕事の記事");
+
+    await select("Only Home");
+    await expect(animeBox).toContainText("1");
+    await expect(list.locator(".row")).toHaveCount(1);
+    await expect(list.locator(".row")).toContainText("家の記事");
+  });
+
+  test("手元にないタグの一覧を開くと、同期を取り終えたあとに All に戻す", async ({
+    page,
+    context,
+  }) => {
+    const server = new FakeSendo();
+    server.subscribe({ url: "https://blog.example/feed.xml", title: "Blog" });
+    await routeFakeSendo(context, server);
+    await page.goto("/tags/tag-gone");
+    await signIn(page);
+    await expect(page).toHaveURL(/\/$/);
+  });
+});

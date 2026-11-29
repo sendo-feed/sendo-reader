@@ -7,6 +7,7 @@ import {
   type UnreadCounts,
 } from "../models";
 import type { Executor, SqlValue } from "./database";
+import { visibleArticleTagsSql } from "./tags";
 
 /** 画面のための読み出し。手元の DB だけを読み、ネットワークは待たない */
 
@@ -17,6 +18,8 @@ export interface ArticleQuery {
   feedId?: string;
   /** このフォルダのフィードの記事だけ */
   folderId?: string;
+  /** このタグが付いて見える記事だけ（docs/decisions/tags.md の 6） */
+  tagId?: string;
   /** unread なら未読だけ、read なら既読だけ、starred なら保存済みだけ */
   state?: "all" | "unread" | "read" | "starred";
   /**
@@ -93,6 +96,8 @@ export interface ArticleScope {
   feedId?: string | undefined;
   /** このフォルダのフィードの記事だけ */
   folderId?: string | undefined;
+  /** このタグが付いて見える記事だけ */
+  tagId?: string | undefined;
   /** スター付きの記事だけ */
   starred?: boolean | undefined;
   /** 探す言葉（ArticleQuery の search と同じ） */
@@ -109,6 +114,10 @@ export function addScopeConditions(scope: ArticleScope, where: string[], params:
   if (scope.folderId !== undefined) {
     where.push("a.feed_id in (select id from feeds where folder_id = ?)");
     params.push(scope.folderId);
+  }
+  if (scope.tagId !== undefined) {
+    where.push(`a.id in (select article_id from (${visibleArticleTagsSql(true)}))`);
+    params.push(scope.tagId, scope.tagId);
   }
   if (scope.starred === true) where.push("a.starred_at is not null");
   for (const term of searchTerms(scope.search)) {
@@ -149,6 +158,7 @@ export async function listArticles(db: Executor, query: ArticleQuery = {}): Prom
       workspaceIds: query.workspaceIds,
       feedId: query.feedId,
       folderId: query.folderId,
+      tagId: query.tagId,
       starred: query.state === "starred",
       search: query.search,
     },
@@ -305,7 +315,12 @@ export async function countUnread(
      group by a.feed_id`,
     params,
   );
-  const counts: UnreadCounts = { total: 0, feeds: new Map(), folders: new Map() };
+  const counts: UnreadCounts = {
+    total: 0,
+    feeds: new Map(),
+    folders: new Map(),
+    tags: await countTagArticles(db, workspaceIds),
+  };
   for (const row of rows) {
     counts.total += row.unread;
     counts.feeds.set(row.feed_id, row.unread);
@@ -314,6 +329,27 @@ export async function countUnread(
     }
   }
   return counts;
+}
+
+/**
+ * タグごとに、範囲の内の記事のうち付いて見える記事の数と、そのうちの未読の数（docs/decisions/tags.md
+ * の 6・7）。付いている記事のないタグは含まない
+ */
+async function countTagArticles(
+  db: Executor,
+  workspaceIds?: readonly string[],
+): Promise<UnreadCounts["tags"]> {
+  const where: string[] = [];
+  const params: SqlValue[] = [];
+  addWorkspaceCondition(workspaceIds, where, params);
+  const rows = await db.all<{ tag_id: string; total: number; unread: number }>(
+    `select v.tag_id, count(*) as total, sum(a.read_at is null) as unread
+     from (${visibleArticleTagsSql(false)}) v join articles a on a.id = v.article_id
+     ${where.length === 0 ? "" : `where ${where.join(" and ")}`}
+     group by v.tag_id`,
+    params,
+  );
+  return new Map(rows.map((row) => [row.tag_id, { unread: row.unread, total: row.total }]));
 }
 
 /** since（ミリ秒）からあとに既読にした記事の数。今日読んだ数を出すのに使う */

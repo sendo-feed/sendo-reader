@@ -69,6 +69,7 @@ export type {
   SettingsChange,
   Table,
   Tag,
+  TagCount,
   TranslatedContent,
   TranslationFailure,
   TranslationStatus,
