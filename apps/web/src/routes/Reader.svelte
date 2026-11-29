@@ -263,6 +263,7 @@
     const state: ArticleQuery = options.unreadOnly ? { state: "unread" } : {};
     switch (view.kind) {
       case "manage":
+      case "manageTags":
       case "add":
       case "settings":
         return null;
@@ -344,7 +345,9 @@
         ? "Add to Sendo"
         : router.view.kind === "manage"
           ? "Manage feeds"
-          : "Settings"),
+          : router.view.kind === "manageTags"
+            ? "Manage semantic tags"
+            : "Settings"),
   );
 
   // タブの名前に、未読の数を出す
@@ -796,6 +799,13 @@
       {#if router.view.kind === "manage"}
         {#key reader.user?.id}
           <Manage />
+        {/key}
+      {:else if router.view.kind === "manageTags"}
+        <!-- 開いたときだけ読み込む（画面のスレッドの JS の予算。docs/decisions/performance.md） -->
+        {#key reader.user?.id}
+          {#await import("./ManageTags.svelte") then { default: ManageTags }}
+            <ManageTags />
+          {/await}
         {/key}
       {:else if router.view.kind === "add"}
         {#key reader.user?.id}

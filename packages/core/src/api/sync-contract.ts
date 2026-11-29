@@ -452,6 +452,11 @@ function parseArticleTag(row: Record<string, unknown>, field: string): ArticleTa
   };
 }
 
+/** タグを作った応答（POST /tags）にも、同期と同じ検証を使う */
+export function toTag(body: unknown): Tag {
+  return parseTag(record(body, "tag"), "tag");
+}
+
 /** 記事のタグを付け外しした応答（PUT /articles/{id}/tags/{tagId}）にも、同期と同じ検証を使う */
 export function toArticleTag(body: unknown): ArticleTag {
   return parseArticleTag(record(body, "articleTag"), "articleTag");

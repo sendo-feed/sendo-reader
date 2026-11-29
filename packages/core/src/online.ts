@@ -1,8 +1,9 @@
-import { errorFromBody, type SendoApi } from "./api/client";
+import { ApiError, errorFromBody, type SendoApi } from "./api/client";
+import { toTag } from "./api/sync-contract";
 import type { Database, Executor } from "./db/database";
 import { putFeed } from "./db/feeds";
 import { listFeeds } from "./db/queries";
-import type { Feed, FeedFetchTimes } from "./models";
+import type { Feed, FeedFetchTimes, Tag } from "./models";
 import { reapplyPending } from "./sync/queue";
 import { toSameOriginUrl } from "./url";
 
@@ -143,4 +144,60 @@ export async function importOpml(
   });
   if (data === undefined) throw errorFromBody(response.status, error);
   return data;
+}
+
+/** タグの候補（sendo の docs/decisions/tags.md の 1）。key は却下に使う鍵、label は見出し */
+export interface TagCandidate {
+  key: string;
+  label: string;
+  count: number;
+}
+
+/**
+ * タグの候補の一覧（GET /tags/candidates）。記事の数の多い順。候補は差分同期に載らず sendo が
+ * 集計するので、sendo に届かないと読めない（docs/decisions/tags.md の 4）。形が違えば ApiError（server）
+ */
+export async function fetchTagCandidates(
+  api: SendoApi,
+  signal: AbortSignal,
+): Promise<TagCandidate[]> {
+  const { data, error, response } = await api
+    .client(signal)
+    .GET("/tags/candidates", { cache: "no-store" });
+  if (data === undefined) throw errorFromBody(response.status, error);
+  const items = (data as { items?: unknown }).items;
+  if (!Array.isArray(items)) throw new ApiError("server", "sendo のタグの候補の応答の形が違う");
+  return items.map((item: unknown) => {
+    const row = item as { key?: unknown; label?: unknown; count?: unknown } | null;
+    if (
+      typeof row?.key !== "string" ||
+      typeof row.label !== "string" ||
+      typeof row.count !== "number"
+    ) {
+      throw new ApiError("server", "sendo のタグの候補の応答の形が違う");
+    }
+    return { key: row.key, label: row.label, count: row.count };
+  });
+}
+
+/** 候補を除外する（POST /tags/rejections）。却下済みでも成功する */
+export async function rejectTagCandidate(
+  api: SendoApi,
+  key: string,
+  signal: AbortSignal,
+): Promise<void> {
+  const { data, error, response } = await api
+    .client(signal)
+    .POST("/tags/rejections", { body: { key } });
+  if (data === undefined) throw errorFromBody(response.status, error);
+}
+
+/**
+ * 候補の見出しでタグを作る（POST /tags）。同じ照合用の名前の有効なタグがあれば、そのタグが返る
+ * （sendo の docs/decisions/tags.md の 6）
+ */
+export async function createTag(api: SendoApi, name: string, signal: AbortSignal): Promise<Tag> {
+  const { data, error, response } = await api.client(signal).POST("/tags", { body: { name } });
+  if (data === undefined) throw errorFromBody(response.status, error);
+  return toTag(data.tag);
 }

@@ -13,6 +13,7 @@ import { parseXPostSizes, type XPostSize } from "./x-post-size";
  * - /feeds/:id       フィード
  * - /folders/:id     フォルダ
  * - /manage          購読の管理（追加、フォルダ、OPML の取り込み）
+ * - /manage/tags     Manage semantic tags（タグの候補。docs/decisions/tags.md の 8）
  * - /add             ブックマークレットから渡されたページを追加
  * - /settings        設定（アクセストークンと OAuth の許可。docs/decisions/account.md）
  * 開いている記事は ?article=<id> に持つ。
@@ -31,6 +32,7 @@ export type View =
   | { kind: "feed"; id: string }
   | { kind: "folder"; id: string }
   | { kind: "manage" }
+  | { kind: "manageTags" }
   | { kind: "add" }
   | { kind: "settings" };
 
@@ -152,6 +154,7 @@ class Router {
     if (path === "/starred") return { kind: "starred" };
     if (path === "/search") return { kind: "search" };
     if (path === "/manage") return { kind: "manage" };
+    if (path === "/manage/tags") return { kind: "manageTags" };
     if (path === CAPTURE_PATH) return { kind: "add" };
     // sendo は OAuth の state が無効だと、returnTo を使わず / に戻す。
     if (
@@ -280,6 +283,8 @@ export function viewHref(view: View): string {
       return `/folders/${encodeURIComponent(view.id)}`;
     case "manage":
       return "/manage";
+    case "manageTags":
+      return "/manage/tags";
     case "add":
       return CAPTURE_PATH;
     case "settings":

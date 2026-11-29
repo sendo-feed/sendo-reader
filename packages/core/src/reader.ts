@@ -59,7 +59,9 @@ import {
   clearTags,
   getTagBackfillProgress,
   listArticleTagViews,
+  listTags,
   putArticleTag,
+  putTag,
   setTagBackfillProgress,
   type TagBackfillProgress,
 } from "./db/tags";
@@ -93,19 +95,24 @@ import {
   type SettingsChange,
   TABLES,
   type Table,
+  type Tag,
   type TranslatedContent,
   type UnreadCounts,
   type User,
   type Workspace,
 } from "./models";
 import {
+  createTag,
   discoverFeeds,
   type FeedCandidate,
   fetchFeedTimes,
+  fetchTagCandidates,
   importOpml,
   type OpmlImportResult,
+  rejectTagCandidate,
   requestTranslation,
   subscribe,
+  type TagCandidate,
 } from "./online";
 import {
   normalizeSavedUrl,
@@ -1485,6 +1492,48 @@ export class ReaderCore {
    */
   listArticleTags(articleId: string): Promise<ArticleTagView[]> {
     return listArticleTagViews(this.#db, articleId);
+  }
+
+  /** 手元のタグを、作った順に返す（Manage semantic tags の今あるタグ。docs/decisions/tags.md の 8） */
+  listTags(): Promise<Tag[]> {
+    return listTags(this.#db);
+  }
+
+  /**
+   * タグの候補を、記事の数の多い順に sendo から読む（docs/decisions/tags.md の 4・8）。届かなければ
+   * ApiError（network）
+   */
+  listTagCandidates(): Promise<TagCandidate[]> {
+    this.#requireSignedIn();
+    return fetchTagCandidates(this.#api, this.#session.signal);
+  }
+
+  /**
+   * 候補を除外する（sendo の却下）。sendo に届いてから返る。断られるか届かなければ ApiError
+   * （上限は conflict と code の tag_rejection_limit_reached）
+   */
+  async rejectTagCandidate(key: string): Promise<void> {
+    this.#requireSignedIn();
+    await rejectTagCandidate(this.#api, key, this.#session.signal);
+  }
+
+  /**
+   * 候補の見出しでタグを作る。sendo に届いてから返り、返ったタグを手元にも置く（作ったタグは、
+   * 同期を待たずに一覧に出る。自動で付いた記事のタグは同期で届く。docs/decisions/tags.md の 4）。
+   * 断られるか届かなければ ApiError（上限は conflict と code の tag_limit_reached）
+   */
+  async createTag(name: string): Promise<Tag> {
+    this.#requireSignedIn();
+    const tag = await this.#online(async (signal) => {
+      const created = await createTag(this.#api, name, signal);
+      await this.#db.transaction(async (tx) => {
+        throwIfSessionEnded(signal);
+        await putTag(tx, created);
+      });
+      return created;
+    });
+    this.#emit(new Set<Table>(["tags"]));
+    return tag;
   }
 
   /**

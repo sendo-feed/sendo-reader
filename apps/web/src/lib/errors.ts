@@ -84,6 +84,12 @@ export function describeError(error: unknown): string {
         return "接続先の Sendo はワークスペースに対応していません。";
       case "folder_not_found":
         return "そのフォルダはもうありません。";
+      case "tag_limit_reached":
+        return "タグは 100 個まで作れます。";
+      case "tag_rejection_limit_reached":
+        return "除外できる語は 1,000 語までです。";
+      case "invalid_key":
+        return "この候補は除外できません。";
     }
     switch (error.kind) {
       case "network":
