@@ -290,6 +290,8 @@ export interface paths {
                     content: {
                         "application/json": {
                             user: components["schemas"]["User"];
+                            /** @description 管理者か（メールが ADMIN_EMAILS にある。docs/decisions/system-status.md の 5）。reader は、これで System の画面を出すかを決める */
+                            isAdmin: boolean;
                         };
                     };
                 };
@@ -3404,6 +3406,284 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 裏の仕事の今の状態（管理者だけ）
+         * @description 裏の仕組みの積み残し、ジョブの表の種類ごとの数（行のない種類は返さない）、今動いている仕事、保存容量、プロセスのメモリ。重い読み取りで集める値（積み残し、ジョブの表の数、DB ファイルの大きさ）は、集め終えてから 15 秒使い回し、collectedAt に数え始めた時刻を返す。今動いている仕事、保存容量の使用量と上限、メモリは求めのたびに読む。
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 今の状態 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** Format: date-time */
+                            collectedAt: string;
+                            backlogs: components["schemas"]["AdminBacklog"][];
+                            jobQueue: components["schemas"]["AdminJobQueueType"][];
+                            running: components["schemas"]["AdminRunningJob"][];
+                            storage: {
+                                /** @description 保存容量の見積もりの使用量（docs/decisions/retention.md の 2） */
+                                usedBytes: number;
+                                /** @description 保存容量の上限 */
+                                limitBytes: number;
+                                /** @description DB ファイルの大きさ（空きのページを含み、WAL は含まない） */
+                                databaseBytes: number;
+                            };
+                            memory: {
+                                rssBytes: number;
+                                heapUsedBytes: number;
+                            };
+                            /**
+                             * Format: date-time
+                             * @description 最後に取った標本の時刻。まだなければ null
+                             */
+                            lastSampleAt: string | null;
+                        };
+                    };
+                };
+                /** @description 管理者でない（ADMIN_EMAILS にメールがない） */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/samples": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 裏の仕組みの標本（管理者だけ）
+         * @description [since, until) に取った標本を古い順に返す。既定は直近 24 時間。標本は 10 分おきに取る。範囲にかかる区切りが 1,000 を超えるときは、間隔を 10 分の倍数に広げ、その間隔の区切り（UNIX 時間の 0、1970-01-01T00:00Z から数える。範囲の両端が区切りの途中なら、両端の区切りも 1 つと数える）ごとにいちばん早い標本を 1 つ返して間引き、使った間隔を stepMinutes で返す。返す標本は 1,000 まで。
+         */
+        get: {
+            parameters: {
+                query?: {
+                    since?: string;
+                    until?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 標本 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** Format: date-time */
+                            since: string;
+                            /** Format: date-time */
+                            until: string;
+                            stepMinutes: number;
+                            samples: components["schemas"]["AdminSample"][];
+                        };
+                    };
+                };
+                /** @description 入力が正しくない */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description 管理者でない（ADMIN_EMAILS にメールがない） */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/job-runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 仕事の実行の記録（管理者だけ）
+         * @description 新しい順（終えた時刻の降順）に返す。次のページがあれば nextCursor を返す。
+         */
+        get: {
+            parameters: {
+                query?: {
+                    type?: string;
+                    result?: "succeeded" | "retrying" | "gave_up";
+                    jobId?: string;
+                    /** @description この時刻以後に終えたもの */
+                    since?: string;
+                    /** @description この時刻より前に終えたもの */
+                    until?: string;
+                    /** @description 前の応答の nextCursor */
+                    cursor?: string;
+                    limit?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 実行の記録 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            runs: components["schemas"]["AdminJobRun"][];
+                            nextCursor: string | null;
+                        };
+                    };
+                };
+                /** @description 入力が正しくない */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description 管理者でない（ADMIN_EMAILS にメールがない） */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/job-runs/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 仕事の実行の記録の集計（管理者だけ）
+         * @description [since, until) に終えた記録を、区切り × 種類ごとに数える。区切りは UNIX 時間の 0（UTC の 0 時）にそろえ、範囲の両端が区切りの途中なら、両端の区切りは範囲の中の記録だけを数える。記録のない区切りと種類は返さない。既定は直近 24 時間を 1 時間ごと。範囲にかかる区切りの数は 2,016 まで。
+         */
+        get: {
+            parameters: {
+                query?: {
+                    since?: string;
+                    until?: string;
+                    bucket?: "10m" | "1h" | "1d";
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 集計 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** Format: date-time */
+                            since: string;
+                            /** Format: date-time */
+                            until: string;
+                            /** @enum {string} */
+                            bucket: "10m" | "1h" | "1d";
+                            buckets: components["schemas"]["AdminJobRunBucket"][];
+                        };
+                    };
+                };
+                /** @description 入力が正しくない */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description 管理者でない（ADMIN_EMAILS にメールがない） */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -4060,6 +4340,95 @@ export interface components {
              * @description 最後にトークンを出した時刻。アクセストークンは 1 時間なので、使っていてもおよそ 1 時間ごとにしか変わらない。まだなら null
              */
             lastUsedAt: string | null;
+        };
+        AdminBacklog: {
+            /**
+             * @description 裏の仕組みの名前
+             * @enum {string}
+             */
+            name: "feed-fetch" | "discord-fetch" | "article-language" | "article-search" | "article-analysis" | "article-analysis-backfill" | "translation" | "tag-judge" | "tag-rejudge" | "storage-measure";
+            /** @description 待っている数 */
+            pending: number;
+            /**
+             * Format: date-time
+             * @description いちばん古い待ちの時刻。待ちがないか、時刻が分からなければ null
+             */
+            oldestPendingAt: string | null;
+            /**
+             * Format: date-time
+             * @description 最後に進んだ時刻（待ちを 1 件以上減らした最後の時刻）。まだ進んでいなければ null
+             */
+            lastProgressAt: string | null;
+        };
+        AdminJobQueueType: {
+            /** @description 仕事の種類。中身の読めない行は invalid */
+            type: string;
+            /** @description 取り出したことのない行のうち、時期の来たもの */
+            unclaimedDue: number;
+            /**
+             * Format: date-time
+             * @description 取り出したことのない、時期の来た行のうち、いちばん古い時期
+             */
+            oldestUnclaimedDueAt: string | null;
+            /** @description 取り出したことのない行のうち、時期の来ていないもの（時刻を指定して積んだ仕事） */
+            unclaimedScheduled: number;
+            /** @description 一度取り出した行のうち、時期の来ていないもの（借りの途中か、やり直しを待つもの） */
+            claimedPending: number;
+            /** @description 一度取り出した行のうち、時期の来たもの（借りの期限が切れたか、やり直しの時期が来たもの） */
+            claimedDue: number;
+        };
+        AdminRunningJob: {
+            type: string;
+            /** @description 何回目か（取り出した回数） */
+            attempt: number;
+            /** Format: date-time */
+            startedAt: string;
+        };
+        AdminSample: {
+            /**
+             * Format: date-time
+             * @description 取った時刻（予定された 10 分の区切りの時刻）
+             */
+            takenAt: string;
+            backlogs: components["schemas"]["AdminBacklog"][];
+            jobQueue: components["schemas"]["AdminJobQueueType"][];
+            storage: {
+                usedBytes: number;
+                limitBytes: number;
+                databaseBytes: number;
+            };
+            memory: {
+                rssBytes: number;
+                heapUsedBytes: number;
+            };
+        };
+        AdminJobRun: {
+            id: string;
+            /** @description ジョブの表の行の ID（積んだときの乱数で、対象を表さない）。jobId で絞ると同じ仕事のすべての回が並び、記録のない回は途中で落ちたか、記録を書けなかった回 */
+            jobId: string;
+            type: string;
+            attempt: number;
+            /** @enum {string} */
+            result: "succeeded" | "retrying" | "gave_up";
+            /** @description 失敗の種類（例外の code か名前。分からなければ unknown）。成功なら null */
+            errorKind: string | null;
+            /** Format: date-time */
+            startedAt: string;
+            /** Format: date-time */
+            finishedAt: string;
+        };
+        AdminJobRunBucket: {
+            /**
+             * Format: date-time
+             * @description 区切りの始まり（UTC の 0 時から数える）
+             */
+            start: string;
+            type: string;
+            succeeded: number;
+            retrying: number;
+            gaveUp: number;
+            totalDurationMs: number;
+            maxDurationMs: number;
         };
     };
     responses: never;

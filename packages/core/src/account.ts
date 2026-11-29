@@ -119,6 +119,16 @@ export function createAccountApi(options: SendoApiOptions) {
       return api.me(signal);
     },
 
+    /**
+     * セッションのユーザーが sendo の管理者か（GET /me の isAdmin。docs/decisions/system.md の 1）。
+     * isAdmin のない古い sendo では false。ログインしていなければ ApiError（unauthorized）
+     */
+    async isAdmin(signal?: AbortSignal): Promise<boolean> {
+      const { data, error, response } = await api.client(signal).GET("/me");
+      if (data === undefined) throw errorFromBody(response.status, error);
+      return (data as { isAdmin?: unknown } | null)?.isAdmin === true;
+    },
+
     getDiscord(signal?: AbortSignal): Promise<DiscordIntegration> {
       return getDiscord(api, signal);
     },

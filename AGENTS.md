@@ -39,6 +39,7 @@ Sendo の公式リーダー。`packages/core`（同期エンジン）と `apps/w
   - `src/content/storage.ts`：手元に置く本文の量の上限（選べる値と既定。端末ごとの設定で、sendo に預けない）。同期のあとに未読の記事の全文（訳文のある記事は訳した本文）を先に取るのは `ReaderCore` の `prefetchArticleContents`（画面が `setOpenList` で知らせた、開いている一覧の、読んでいる位置のすぐ下から）、上限を超えたときに既読の分から消すのは `src/db/content.ts`（本文の大きさは、トリガーで `article_content_sizes` の表に写す）
   - `src/content/export.ts`：取得した全文（訳文を出していれば訳した本文）を、1 つのファイル（HTML か Markdown）に書き出す（`@sendo-reader/core/export`。画面は使うときだけ読み込む）。入力は `ContentNode` の木で、HTML の文字列は使わない。画像は sendo の中継から取って data: URI で埋め込む。書き出したファイルは画面に出さず、ダウンロードさせるだけ
   - `src/online.ts`：sendo に問い合わせないとできない操作（フィードの候補探し、購読、OPML の取り込み、タグの候補の一覧・却下・タグを作る）。手元にすぐ反映できないので、画面では待っている間の表示を出す。ただし、候補の却下とタグを作る操作は、画面が押したら候補の一覧から消してタブのメモリーに並べ、まとめて core に渡す。core は 1 件ごとに同じ人かを確かめてから順に送り、1 件ごとの結果を返す（`docs/decisions/tags.md` の 4）
+  - `src/admin.ts`：sendo の管理者だけが読める API（`createAdminApi`。System の画面、`docs/decisions/system.md`）。手元の DB に置かず、応答の形をここで確かめる。仕組みの名前と仕事の種類は、知らない値も文字のまま受ける。管理者かどうかは、account の窓口の `isAdmin`（`GET /me`）
   - `src/sync/`：差分同期（`pull.ts`）と操作キュー（`ops.ts` が操作ごとの「手元への反映・送り方・戻し方」、`queue.ts` が積む・まとめる・送る）。操作は手元への反映と同じトランザクションで積み、同期で届いた行の上に重ね直す。どの操作も冪等にする
   - `src/sync/scheduler.ts`：いつ同期するか（起動時、書き込みのあと、一定の間隔、sendo の通知を受けたとき、届かなければ間隔を延ばしてやり直す）
   - `src/sync/updates.ts`：sendo の通知（WebSocket の `/api/v1/sync/updates`）。代表のタブのワーカーだけがつなぎ、知らせを受けたら同期を頼む。閉じるコードごとの動きは sendo の `sync.md` の 9 と OpenAPI の説明に従う。つながらなくても定期同期で動く
@@ -66,7 +67,8 @@ Sendo の公式リーダー。`packages/core`（同期エンジン）と `apps/w
     - sendo が中継した画像（サムネイル、フィードのアイコン、本文の中の画像）は、`components/RemoteImage.svelte` で出す（ほかの場所で `<img>` を書かない）
     - 記事の本文は、`components/ArticleBody.svelte` で出す。core が作った木から要素を組み立て、HTML の文字列は扱わない。本文の見た目（CSS）もここで決める
     - `routes/`：画面（ログイン、読む画面、購読の管理）、`components/`：部品（`components/manage/` は購読の管理の部品）
-    - 最初の画面に要らない画面（購読の管理、設定、Manage semantic tags）は、`components/LazyPage.svelte` で開いたときに読み込む（`docs/decisions/performance.md` の 1）。読み込めなかったときの表示は `components/LoadFailed.svelte`（出している間は `reloadGuard` の印を付ける。`docs/decisions/ui.md` の 5）。開いたときや操作したときに読み込むもの（操作したときに読み込むのは、今は記事の書き出しだけ）を足すなら、先に決定を直す
+    - 最初の画面に要らない画面（購読の管理、設定、Manage semantic tags、System）は、`components/LazyPage.svelte` で開いたときに読み込む（`docs/decisions/performance.md` の 1）。読み込めなかったときの表示は `components/LoadFailed.svelte`（出している間は `reloadGuard` の印を付ける。`docs/decisions/ui.md` の 5）。開いたときや操作したときに読み込むもの（操作したときに読み込むのは、今は記事の書き出しだけ）を足すなら、先に決定を直す
+    - System の画面（`routes/System.svelte`。`docs/decisions/system.md`）：入口は Settings の下（`components/settings/SystemLink.svelte`。管理者にだけ出す）。今の状態の読み直し（見えている間だけ 15 秒ごと、403 と 404 で止める）は `lib/system-status.svelte.ts`、API の窓口は `lib/admin.ts`
     - `lib/errors.ts`：失敗（`ApiError` の `code` ／ `kind`）を、画面に出す文にする
     - 画面は `@sendo-reader/core/web` の窓口だけを使い、DB や sendo の API に直接触れない
   - `sw/sw.ts`：Service Worker（vite-plugin-pwa の injectManifest。`docs/decisions/push-receive.md` の 1）。アプリの外枠と SQLite の wasm をキャッシュし、ネットワークがなくても起動する。画像のキャッシュ（`docs/decisions/images.md` の 3・4）と新しい版への切り替え（`docs/decisions/ui.md` の 5）、push を受けて通知を出す処理（`docs/decisions/push-receive.md` の 2）もここ。通知の中身の読み方と tag の読み方は画面と分け合う（`src/lib/notification.ts`）。押された通知の記事を開かせる画面を選び、選べなければ新しい窓で開く処理は `src/lib/notification-click.ts`。出した通知の tag と時刻だけを IndexedDB に覚える（`src/lib/notification-store.ts`）。push の中で `setAppBadge` を呼ばない。Trusted Types の都合で、`importScripts` を使わず、Workbox の部品も含めて 1 つの `sw.js`（iife）にまとめる。Service Worker の型（webworker）は画面の型（dom）と混ぜられないので、`sw/tsconfig.json` で別に調べる。precache の一覧は injectManifest が差し込む JSON の形のまま入れ、コンテナはその形の `index.html` の版の印を書き換える（`x-embed-origin.ts`）

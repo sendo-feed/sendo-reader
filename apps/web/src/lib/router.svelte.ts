@@ -35,6 +35,7 @@ export type View =
   | { kind: "tag"; id: string }
   | { kind: "manage" }
   | { kind: "manageTags" }
+  | { kind: "system" }
   | { kind: "add" }
   | { kind: "settings" };
 
@@ -169,6 +170,7 @@ class Router {
     if (path === "/search") return { kind: "search" };
     if (path === "/manage") return { kind: "manage" };
     if (path === "/manage/tags") return { kind: "manageTags" };
+    if (path === "/system") return { kind: "system" };
     if (path === CAPTURE_PATH) return { kind: "add" };
     // sendo は OAuth の state が無効だと、returnTo を使わず / に戻す。
     if (
@@ -326,6 +328,8 @@ export function viewHref(view: View): string {
       return "/manage";
     case "manageTags":
       return "/manage/tags";
+    case "system":
+      return "/system";
     case "add":
       return CAPTURE_PATH;
     case "settings":
