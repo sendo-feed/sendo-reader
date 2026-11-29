@@ -9,7 +9,8 @@
     error,
     retry,
     retryLabel = "Reload",
-  }: { error: unknown; retry: () => void; retryLabel?: string } = $props();
+    busy = false,
+  }: { error: unknown; retry: () => void; retryLabel?: string; busy?: boolean } = $props();
 
   const reader = useReader();
   const unauthorized = $derived(error instanceof ApiError && error.kind === "unauthorized");
@@ -29,7 +30,7 @@
   {#if unauthorized}
     <button type="button" onclick={signInAgain}>Sign in again</button>
   {:else}
-    <button type="button" onclick={retry}>{retryLabel}</button>
+    <button type="button" disabled={busy} onclick={retry}>{retryLabel}</button>
   {/if}
 </div>
 

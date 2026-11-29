@@ -94,6 +94,24 @@ describe("今の状態（GET /admin/status）", () => {
     expect(status.jobQueue.map((item) => item.type)).toEqual(["invalid"]);
   });
 
+  test("空の文字の名前も受ける（画面は出すだけ）", async () => {
+    const { server, admin } = setup();
+    server.adminStatus = {
+      ...server.defaultAdminStatus(),
+      running: [{ type: "", attempt: 1, startedAt: "2026-11-01T00:00:00Z" }],
+    };
+    expect((await admin.status()).running.map((job) => job.type)).toEqual([""]);
+  });
+
+  test("ログインしていなければ unauthorized（画面全体は替えない）", async () => {
+    const { server, admin } = setup();
+    server.cookie = null;
+    const error = (await admin.status().catch((e: unknown) => e)) as ApiError;
+    expect(error.kind).toBe("unauthorized");
+    expect(isAdminRequired(error)).toBe(false);
+    expect(isAdminUnavailable(error)).toBe(false);
+  });
+
   test("空の一覧と、標本がまだないとき", async () => {
     const { server, admin } = setup();
     server.adminStatus = {
@@ -112,7 +130,7 @@ describe("今の状態（GET /admin/status）", () => {
     ["数が小数", { storage: { usedBytes: 1.5, limitBytes: 0, databaseBytes: 0 } }],
     ["時刻が読めない", { collectedAt: "yesterday" }],
     ["一覧でない", { backlogs: null }],
-    ["名前が空", { running: [{ type: "", attempt: 1, startedAt: "2026-11-01T00:00:00Z" }] }],
+    ["名前が文字でない", { running: [{ type: 1, attempt: 1, startedAt: "2026-11-01T00:00:00Z" }] }],
     ["何回目かが 0", { running: [{ type: "a", attempt: 0, startedAt: "2026-11-01T00:00:00Z" }] }],
   ])("形が違えば server（%s）", async (_, patch) => {
     const { server, admin } = setup();

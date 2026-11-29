@@ -16,6 +16,11 @@ test("管理者は Settings の下の入口から開き、今の状態を 15 秒
   const server = new FakeSendo();
   server.adminEmails.add(USER.email);
   await routeFakeSendo(context, server);
+  // 画面が出した求めを、出した順に数える（偽の sendo に届くのは、横取りの処理のあとで遅れるため）
+  const sent: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().endsWith("/api/v1/admin/status")) sent.push(page.url());
+  });
   await page.clock.install();
   await page.goto("/settings");
   await signIn(page);
@@ -45,17 +50,21 @@ test("管理者は Settings の下の入口から開き、今の状態を 15 秒
   ];
   server.adminStatus = body;
   await page.clock.runFor(14_000);
-  expect(statusRequests(server)).toBe(1);
   await page.clock.runFor(1_000);
   await expect(backlogs.locator("tbody tr")).toHaveCount(1);
   await expect(backlogs.locator("tbody tr")).toContainText("new-mechanism");
-  expect(statusRequests(server)).toBe(2);
 
-  // 画面を離れたら、読み直さない
+  // 画面を離れたら、読み直さない。戻ったときの求めより前に、離れている間の求めがないことで確かめる
   await page.getByRole("link", { name: "Settings" }).first().click();
   await expect(page).toHaveURL(/\/settings$/);
   await page.clock.runFor(60_000);
-  expect(statusRequests(server)).toBe(2);
+  const back = page.waitForRequest((request) => request.url().endsWith("/api/v1/admin/status"));
+  await page.goBack();
+  await back;
+  await expect(page).toHaveURL(/\/system$/);
+  // 開いたとき、15 秒あと（14 秒の時点では出さない）、戻ったときの 3 回だけ
+  expect(sent).toHaveLength(3);
+  await expect.poll(() => statusRequests(server)).toBe(3);
 });
 
 test("読めなかったら Retry を出し、一度出したあとで読めなければ前の値を残して読み直しを続ける", async ({
@@ -78,24 +87,34 @@ test("読めなかったら Retry を出し、一度出したあとで読めな�
 
   server.adminStatusFailures = { status: 500, count: 1 };
   await page.clock.runFor(15_000);
-  await expect(main.getByRole("alert")).toContainText(
+  await expect(main.locator(".stale")).toContainText(
     "読み直せませんでした。前の値を出しています。",
   );
+  await expect(main.getByRole("alert")).toContainText("sendo でうまくいきませんでした。");
   await expect(main.getByRole("region", { name: "Backlogs" })).toContainText("feed-fetch");
 
   // 読み直しは続き、届けば失敗の表示を消す
   await page.clock.runFor(15_000);
   await expect(main.getByRole("alert")).toHaveCount(0);
+
+  // ログインが切れたら、前の値を残したまま、ほかの画面と同じく Sign in again を出す
+  server.sessions.clear();
+  await page.clock.runFor(15_000);
+  await expect(main.getByRole("alert")).toContainText("ログインが切れました。");
+  await expect(main.getByRole("button", { name: "Sign in again" })).toBeVisible();
+  await expect(main.getByRole("region", { name: "Backlogs" })).toContainText("feed-fetch");
 });
 
 test("管理者でなければ入口を出さず、直接開いても中身を出さない", async ({ page, context }) => {
   const server = new FakeSendo();
   await routeFakeSendo(context, server);
-  await page.goto("/settings");
+  await page.goto("/");
   await signIn(page);
+  // Settings を開いたときに入口を出すかを聞く（GET /me）。その答えを待ってから確かめる
+  const me = page.waitForResponse((response) => response.url().endsWith("/api/v1/me"));
+  await page.getByRole("link", { name: "Settings" }).first().click();
+  await me;
   await expect(page.locator(".version")).toBeVisible();
-  // 入口を出すかを聞き終えるまで待つ
-  await page.waitForLoadState("networkidle");
   await expect(page.getByRole("link", { name: "System", exact: true })).toHaveCount(0);
 
   await page.goto("/system");
@@ -112,9 +131,13 @@ test("管理者の API のない古い sendo では入口を出さず、直接�
   server.adminEmails.add(USER.email);
   server.adminSupported = false;
   await routeFakeSendo(context, server);
-  await page.goto("/settings");
+  await page.goto("/");
   await signIn(page);
-  await page.waitForLoadState("networkidle");
+  // Settings を開いたときに入口を出すかを聞く（GET /me）。その答えを待ってから確かめる
+  const me = page.waitForResponse((response) => response.url().endsWith("/api/v1/me"));
+  await page.getByRole("link", { name: "Settings" }).first().click();
+  await me;
+  await expect(page.locator(".version")).toBeVisible();
   await expect(page.getByRole("link", { name: "System", exact: true })).toHaveCount(0);
 
   await page.goto("/system");

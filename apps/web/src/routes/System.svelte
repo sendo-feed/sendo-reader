@@ -2,7 +2,6 @@
   import Problem from "../components/settings/Problem.svelte";
   import { admin } from "../lib/admin";
   import { formatBytes } from "../lib/content-storage.svelte";
-  import { describeError } from "../lib/errors";
   import { formatDateTime, fromNow, truncate } from "../lib/format";
   import { StatusPoller } from "../lib/system-status.svelte";
 
@@ -36,10 +35,12 @@
 <main class="system">
   <header>
     <h1>System</h1>
-    <p class="lead">
-      Sendo の裏の仕事の今の状態です。開いている間、15
-      秒ごとに読み直します。インターネット接続が必要です。
-    </p>
+    {#if poller.fatal === null}
+      <p class="lead">
+        Sendo の裏の仕事の今の状態です。開いている間、15
+        秒ごとに読み直します。インターネット接続が必要です。
+      </p>
+    {/if}
   </header>
 
   {#if poller.fatal === "admin_required"}
@@ -47,7 +48,7 @@
   {:else if poller.fatal === "unavailable"}
     <p class="message" role="alert">この sendo は System の画面に対応していません。</p>
   {:else if status === null}
-    {#if poller.error !== null}
+    {#if poller.error !== null && !poller.loading}
       <Problem error={poller.error} retry={() => poller.retry()} retryLabel="Retry" />
     {:else}
       <p class="muted" role="status">読み込んでいます…</p>
@@ -57,11 +58,15 @@
       Collected {@render time(status.collectedAt)} · Last sample {@render time(status.lastSampleAt)}
     </p>
     {#if poller.error !== null}
-      <div class="stale" role="alert">
-        <p>読み直せませんでした。前の値を出しています。{describeError(poller.error)}</p>
-        <button type="button" disabled={poller.loading} onclick={() => poller.retry()}>
-          Retry
-        </button>
+      <!-- 前の値は残す。ログインが切れたときは、ほかの画面と同じく Sign in again を出す（system.md の 6） -->
+      <div class="stale">
+        <p>読み直せませんでした。前の値を出しています。</p>
+        <Problem
+          error={poller.error}
+          retry={() => poller.retry()}
+          retryLabel="Retry"
+          busy={poller.loading}
+        />
       </div>
     {/if}
 

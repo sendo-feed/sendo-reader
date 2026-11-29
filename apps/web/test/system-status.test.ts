@@ -212,6 +212,41 @@ describe("今の状態の読み直し", () => {
     stop();
   });
 
+  test("一度出したあとで 403 を受けても、読み直しを止め、画面全体を替える", async () => {
+    const visibility = new FakeVisibility();
+    const { load, calls } = controllableLoad();
+    const poller = new StatusPoller(load, visibility);
+    const stop = poller.start();
+    calls[0]?.resolve(status(1));
+    await settle();
+    await vi.advanceTimersByTimeAsync(STATUS_INTERVAL_MS);
+    calls[1]?.reject(new ApiError("invalid", "403", 403, "admin_required"));
+    await settle();
+    expect(poller.fatal).toBe("admin_required");
+    await vi.advanceTimersByTimeAsync(STATUS_INTERVAL_MS * 3);
+    expect(calls).toHaveLength(2);
+    stop();
+  });
+
+  test("ログインが切れた（401）ときは、画面全体を替えず、失敗を添えて読み直しを続ける", async () => {
+    const visibility = new FakeVisibility();
+    const { load, calls } = controllableLoad();
+    const poller = new StatusPoller(load, visibility);
+    const stop = poller.start();
+    calls[0]?.resolve(status(1));
+    await settle();
+    await vi.advanceTimersByTimeAsync(STATUS_INTERVAL_MS);
+    const failure = new ApiError("unauthorized", "401", 401, "unauthorized");
+    calls[1]?.reject(failure);
+    await settle();
+    expect(poller.fatal).toBeNull();
+    expect(poller.error).toBe(failure);
+    expect(poller.status?.collectedAt).toBe(1);
+    await vi.advanceTimersByTimeAsync(STATUS_INTERVAL_MS);
+    expect(calls).toHaveLength(3);
+    stop();
+  });
+
   test("ほかの 403 は、画面全体を替えず、読み直しを続ける", async () => {
     const visibility = new FakeVisibility();
     const { load, calls } = controllableLoad();

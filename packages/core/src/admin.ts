@@ -178,9 +178,9 @@ function list(value: unknown, what: string): unknown[] {
   return value;
 }
 
-/** 名前や種類。知らない値も受けるが、空の文字は受けない */
+/** 名前や種類。知らない値も、空の文字も受ける（画面は意味で分けず、出すだけ。system.md の 2） */
 function text(value: unknown, what: string): string {
-  if (typeof value !== "string" || value === "") throw new ShapeError(what);
+  if (typeof value !== "string") throw new ShapeError(what);
   return value;
 }
 
