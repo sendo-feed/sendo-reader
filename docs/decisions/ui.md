@@ -1,7 +1,7 @@
 # UI とツール
 
 - 状態：提案中
-- 関連：[ローカルファースト](local-first.md)、[記事の翻訳](translation.md)、[コンテナ版](container.md)、[速さの予算](performance.md)、[記事の中の X の投稿](embeds.md)、[通知](notifications.md)、[プッシュの受信と、押したとき](push-receive.md)、sendo の[テックスタック](https://github.com/sendo-feed/sendo/blob/main/docs/decisions/tech-stack.md)、[技術構成](https://github.com/sendo-feed/sendo/blob/main/docs/tech-deck.md)（4・7・8 の未決事項 1・6）
+- 関連：[ローカルファースト](local-first.md)、[記事の翻訳](translation.md)、[コンテナ版](container.md)、[速さの予算](performance.md)、[記事の中の X の投稿](embeds.md)、[通知](notifications.md)、[プッシュの受信と、押したとき](push-receive.md)、[タグ](tags.md)、sendo の[テックスタック](https://github.com/sendo-feed/sendo/blob/main/docs/decisions/tech-stack.md)、[技術構成](https://github.com/sendo-feed/sendo/blob/main/docs/tech-deck.md)（4・7・8 の未決事項 1・6）
 
 ## 決定
 
@@ -16,7 +16,7 @@
 5. **PWA にする。** Service Worker で、アプリの外枠と SQLite の wasm をキャッシュし、ネットワークがなくても起動できるようにする。Service Worker は vite-plugin-pwa の injectManifest で自分で書き、通知（push と、通知を押したとき）も受ける。Workbox の部品も含めて 1 つのファイル（`sw.js`）にまとめ、`importScripts` は使わない（[プッシュの受信と、押したとき](push-receive.md)の 1）。
    - **新しい版には、利用者が何もしなくても切り替わる。** 画面が前に出たときと、開いたままなら 1 時間ごとに、新しい版があるかを確かめる。新しい版は、裏で取り込んですぐ使い始める
    - 開いている画面は、読み込んだときの版のまま動くので、新しい版に替わったら読み込み直す。読み込み直すのは、画面が裏にある間か、次に前に出たときだけ。読んでいる最中には、読み込み直さない
-   - 読み込み直すと消えるものを出している画面（設定の画面の、発行したばかりのアクセストークン。OAuth の許可の画面）では読み込み直さず、ほかの画面に移ってから切り替える
+   - 読み込み直すと消えるものを出している画面（設定の画面の、発行したばかりのアクセストークン。OAuth の許可の画面。Manage semantic tags の、送り終えていない候補（[タグ](tags.md)の 4））では読み込み直さず、ほかの画面に移ってから切り替える
    - 開いたときに読み込む画面（[速さの予算](performance.md)の 1）は、新しい版に替わったあとの古い版のタブで初めて開くと、読み込めないことがある。新しい版の Service Worker とサーバーは、新しい版のファイルしか持たないため（Service Worker が替わったとき、受け持つ Service Worker がなくサーバーが新しい版に替わったとき）。受け持つ Service Worker がなく、オフラインのときも読み込めない
      - 読み込めなかったら、画面の本文の場所に「この画面を読み込めませんでした。読み込み直してください。」と Reload のボタンを出す
      - この表示を出している間は、読み込み直すと消えるものを出している画面（上の項）と同じに扱う。自動では読み込み直さず、新しい版の知らせも出さない。表示に Reload があるので、同じ操作を 2 か所に出さない（8）。押した直後に画面が替わらないよう、その場でも読み込み直さない。通知から記事を開く処理（[プッシュの受信と、押したとき](push-receive.md)の 3・4）でも同じに扱うので、押した通知の記事は新しい窓で開き、iPhone と iPad のホーム画面のアプリでは開かない（古いタブで読めなかった表示を出しているときに限られ、まれなので受け入れる）
