@@ -217,8 +217,13 @@ export function merge(previous: Operation, next: Operation): Operation | null {
   if (previous.kind === "moveFeedToWorkspace" && next.kind === "moveFeedToWorkspace") {
     return previous.subscriptionId === next.subscriptionId ? next : null;
   }
-  // setArticleTag はまとめない。付けてから取り消したのを取り消すだけにすると、sendo に自動で
+  // setArticleTag は、次が手の付け外し（PUT で状態をそのまま送る）なら、次だけにまとめてよい。
+  // 次が取り消しならまとめない。付けてから取り消したのを取り消すだけにすると、sendo に自動で
   // 付いていた行が残り、付いていないものとして見せる決まり（tags.md の 3）と食い違う
+  if (previous.kind === "setArticleTag" && next.kind === "setArticleTag") {
+    const same = previous.articleId === next.articleId && previous.tagId === next.tagId;
+    return same && next.state !== "auto" ? next : null;
+  }
   // setBell はまとめない。付けてすぐ外したのを外すだけにすると、ほかの端末が同じ組に付けた、
   // まだ取り込んでいないベルが sendo に残る（付ければ sendo のベルの ID が返り、外す操作をそれに
   // 付け替えられる）

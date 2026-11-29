@@ -625,6 +625,22 @@ export class FakeSendo {
     return current;
   }
 
+  /** ほかの端末で手直しを取り消したことにする（手で付け外しした行だけを自動に戻して消した印を付ける） */
+  revertArticleTag(articleId: string, tagId: string): void {
+    for (const row of this.articleTags.values()) {
+      if (
+        row.articleId === articleId &&
+        row.tagId === tagId &&
+        row.kind === "manual" &&
+        !row.deleted
+      ) {
+        row.kind = "auto";
+        row.deleted = true;
+        row.seq = this.#bump("articleTags");
+      }
+    }
+  }
+
   /** 記事のタグに消した印を付ける（自動で付いていたものが外れた、など） */
   removeArticleTag(articleId: string, tagId: string): void {
     for (const row of this.articleTags.values()) {

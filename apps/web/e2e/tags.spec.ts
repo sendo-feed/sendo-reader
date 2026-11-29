@@ -85,8 +85,8 @@ test("記事の画面で、タグを外す・付ける・自動に戻すと、�
   await expect(choice("AI").getByRole("button")).toHaveText(["Add", "Reset to auto"]);
   await expect(choice("セキュリティ").getByRole("button")).toHaveText(["Reset to auto"]);
   await expect(choice("NVIDIA").getByRole("button")).toHaveText(["Add"]);
-  await choice("NVIDIA").getByRole("button", { name: "Add" }).click();
-  await choice("セキュリティ").getByRole("button", { name: "Reset to auto" }).click();
+  await dialog.getByRole("button", { name: "Add NVIDIA" }).click();
+  await dialog.getByRole("button", { name: "Reset セキュリティ to auto" }).click();
   await expect(choice("NVIDIA").getByRole("button")).toHaveText(["Reset to auto"]);
   await expect(choice("セキュリティ").getByRole("button")).toHaveText(["Add"]);
   await dialog.getByRole("button", { name: "Close" }).click();

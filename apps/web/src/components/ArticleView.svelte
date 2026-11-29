@@ -363,6 +363,7 @@
       showOriginal = false;
       requested = null;
       retranslateConfirmOpen = false;
+      tagsOpen = false;
       translateError = null;
       syncingFor = null;
       syncRequestedFor = null;
@@ -731,10 +732,17 @@
     });
   });
 
+  /** 読み直しの番号（古い答えを捨てる）と、書き込んでいる最中の手の操作の数 */
+  let tagRead = 0;
+  let tagWrites = 0;
+
   async function loadTags(id: string) {
+    const read = ++tagRead;
     // 読めなくても、読み終えたことにする（位置を戻すのは、タグを読み終えるのを待つ）
     const items = await reader.client.listArticleTags(id).catch(() => []);
-    if (id !== articleId) return;
+    if (id !== articleId || read !== tagRead) return;
+    // 書き込んでいる間は、押した見込みを、押す前の答えで上書きしない（書き終えたら読み直す）
+    if (tagWrites > 0 && tags?.articleId === id) return;
     tags = { articleId: id, items };
   }
 
@@ -757,10 +765,14 @@
         tag.tagId === tagId ? { ...tag, attached: state === "on", manual: state !== "auto" } : tag,
       ),
     };
+    tagWrites += 1;
     try {
       await reader.client.setArticleTag(id, tagId, state);
     } catch {
-      void loadTags(id);
+      // 書けなかった。手元の見え方に戻す（下で読み直す）
+    } finally {
+      tagWrites -= 1;
+      if (tagWrites === 0) void loadTags(id);
     }
   }
 
@@ -1594,10 +1606,21 @@
       <li>
         <span class="tag-name">{tag.name}</span>
         {#if !tag.attached}
-          <button type="button" onclick={() => changeTag(tag.tagId, "on")}>Add</button>
+          <button
+            type="button"
+            aria-label={`Add ${tag.name}`}
+            onclick={() => changeTag(tag.tagId, "on")}
+          >
+            Add
+          </button>
         {/if}
         {#if tag.manual}
-          <button type="button" class="link" onclick={() => changeTag(tag.tagId, "auto")}>
+          <button
+            type="button"
+            class="link"
+            aria-label={`Reset ${tag.name} to auto`}
+            onclick={() => changeTag(tag.tagId, "auto")}
+          >
             Reset to auto
           </button>
         {/if}
@@ -1807,7 +1830,10 @@
   }
 
   .tags {
-    display: contents;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.375rem;
+    min-width: 0;
     margin: 0;
     padding: 0;
     list-style: none;
@@ -1826,11 +1852,12 @@
     overflow-wrap: anywhere;
   }
 
+  /* 押せる大きさは 24px 以上にする */
   .remove-tag {
     display: inline-grid;
     place-items: center;
-    width: 1.25rem;
-    height: 1.25rem;
+    width: 1.5rem;
+    height: 1.5rem;
     padding: 0;
     border: 0;
     border-radius: 999px;

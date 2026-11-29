@@ -1493,8 +1493,12 @@ export class ReaderCore {
    * 積まない（付いているのに付ける、手直しがないのに戻す）
    *
    * @throws ApiError（not_found） 手元にないタグ
+   * @throws RangeError state が on・off・auto のどれでもない
    */
   async setArticleTag(articleId: string, tagId: string, state: ArticleTagState): Promise<void> {
+    if (state !== "on" && state !== "off" && state !== "auto") {
+      throw new RangeError(`記事のタグの状態が正しくない：${String(state)}`);
+    }
     this.#requireSignedIn();
     const session = this.#session.signal;
     const changed = await this.#db.transaction(async (tx) => {
