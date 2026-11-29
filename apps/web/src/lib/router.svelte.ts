@@ -214,16 +214,24 @@ class Router {
   }
 
   /**
+   * 通知から記事を開いた回数。その記事をもう URL に持っていて、履歴を足さずに覚えだけを置き直したときも
+   * 増やし、画面（Reader.svelte）に範囲の確かめをやり直させる
+   */
+  notified = $state(0);
+
+  /**
    * 通知から記事を開く（通知から開こうとした記事として覚えてから、記事の URL へ移る。
-   * docs/decisions/push-receive.md の 3〜5）。その記事をもう出していれば、覚えも置かずに何もしない。
-   * Service Worker の知らせと消えた通知の見分けが重なって、同じ記事を 2 回開こうとすることがあり、
-   * 2 回とも項目を足すと、「戻る」で同じ記事が出るため。覚えだけを置き直すと、URL が変わらず画面が
-   * 覚えを終えないので、あとで範囲を狭めたときに、出していた記事を通知の記事として知らせてしまう
+   * docs/decisions/push-receive.md の 3〜5）。
+   * その記事をもう URL に持っていれば、履歴を足さない。Service Worker の知らせと消えた通知の見分けが
+   * 重なって、同じ記事を 2 回開こうとすることがあり、2 回とも項目を足すと、「戻る」で同じ記事が出るため。
+   * 覚えは置き直し、画面に確かめ直させる。記事を出していれば、確かめ直しで覚えを終える（あとで範囲を
+   * 狭めても知らせない）。まだ待っている（印のない記事の URL で開いて、記事が届いていない）なら、
+   * 範囲の外と分かったときに、通知の記事として知らせる
    */
   openNotified(id: string): void {
-    if (this.articleId === id) return;
     noteNotificationOpen(id);
-    this.navigate(articlePath(id));
+    this.notified += 1;
+    if (this.articleId !== id) this.navigate(articlePath(id));
   }
 
   /**

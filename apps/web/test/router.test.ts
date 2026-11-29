@@ -113,20 +113,31 @@ describe("openNotified：通知から記事を開く", () => {
     expect(history.index).toBe(0);
   });
 
-  it("通知から開こうとした記事として覚える。もう出している記事は、覚え直さない", async () => {
-    const { router, notified } = await open("/");
+  it("同じ記事をもう一度開くときも覚え直し、画面に確かめ直させる（履歴は足さない）", async () => {
+    const { router, history, notified } = await open("/");
     router.openNotified("a1");
+    const opened = router.notified;
     // 範囲の中の記事を出したら、画面（Reader.svelte）が覚えを終える
     expect(notified.takeNotificationOpen("a1")).toBe(true);
 
-    // 遅れて届いた 2 回目。URL が変わらず画面は覚えを終えないので、覚え直すと、あとで範囲を狭めた
-    // ときに、出していた記事を範囲の外の通知の記事として知らせてしまう
+    // 遅れて届いた 2 回目。URL は変わらないので、画面は router.notified で確かめ直す。出していれば、
+    // そこで覚えを終える。まだ待っているなら、範囲の外と分かったときに通知の記事として知らせる
     router.openNotified("a1");
-    expect(notified.takeNotificationOpen("a1")).toBe(false);
+    expect(history.length).toBe(2);
+    expect(router.notified).toBeGreaterThan(opened);
+    expect(notified.takeNotificationOpen("a1")).toBe(true);
 
-    // 別の記事なら、今までどおり覚える
+    // 別の記事なら、今までどおり覚えて移る
     router.openNotified("a2");
+    expect(history.length).toBe(3);
     expect(notified.takeNotificationOpen("a2")).toBe(true);
+  });
+
+  it("印のない記事の URL で開いて待っている記事を、通知から開くと、通知の記事として覚える", async () => {
+    const { router, history, notified } = await open("/?article=a1");
+    router.openNotified("a1");
+    expect(history.length).toBe(1);
+    expect(notified.takeNotificationOpen("a1")).toBe(true);
   });
 
   it("同じ記事を 2 回開いたあとに閉じて戻っても、同じ記事に戻らない", async () => {
