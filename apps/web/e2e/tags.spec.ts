@@ -150,8 +150,13 @@ test.describe("サイドバーのタグの箱", () => {
     const sidebar = page.getByRole("navigation", { name: "Feeds" });
     const aiBox = sidebar.locator(`a[href="/tags/${ai.id}"]`);
     await expect(aiBox).toContainText("2");
-    // 付いている記事のないタグも、範囲を選んでいなければ箱を出す（未読なし）
+    // 未読のないタグは、既定の Unread tags only で隠す
     const securityBox = sidebar.locator(`a[href="/tags/${security.id}"]`);
+    const unreadTagsOnly = sidebar.getByRole("button", { name: "Unread tags only" });
+    await expect(unreadTagsOnly).toHaveAttribute("aria-pressed", "true");
+    await expect(securityBox).toHaveCount(0);
+    // 切ると、付いている記事のないタグも、範囲を選んでいなければ箱を出す（未読なし）
+    await unreadTagsOnly.click();
     await expect(securityBox).toBeVisible();
     await expect(securityBox.locator(".count")).toHaveCount(0);
 
@@ -176,16 +181,93 @@ test.describe("サイドバーのタグの箱", () => {
     await page.goForward();
     await expect(list.locator("h2")).toContainText("AI");
 
-    // 未読のないタグは、Unread feeds only に合わせて隠す
+    // Feeds の Unread feeds only は、タグの箱に効かない
     await sidebar.getByRole("button", { name: "Unread feeds only" }).click();
+    await expect(sidebar.getByRole("button", { name: "Unread feeds only" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await expect(securityBox).toBeVisible();
+    // 既定と違う値だけを預ける
+    await expect
+      .poll(() => server.settingsOf("desktop"))
+      .toEqual({ "reader.hideReadFeeds": true, "reader.hideReadTags": false });
+    // Unread tags only を入れ直すと隠れ、既定に戻った項目は消す
+    await unreadTagsOnly.click();
     await expect(securityBox).toHaveCount(0);
     await expect(aiBox).toBeVisible();
+    await expect.poll(() => server.settingsOf("desktop")).toEqual({ "reader.hideReadFeeds": true });
 
     // 同期で記事のタグが変わると、数と一覧が変わる
     server.setArticleTag(other.id, ai.id, { kind: "auto", on: true });
     await page.getByRole("button", { name: "Sync now" }).click();
     await expect(aiBox).toContainText("2");
     await expect(list.locator(".row").filter({ hasText: "天気" })).toHaveCount(1);
+  });
+
+  test("読み進めてどのタグも未読がなくなっても開いているタグは出し、ほかへ移ると見出しと Unread tags only だけになる", async ({
+    page,
+    context,
+  }) => {
+    const server = new FakeSendo();
+    const feed = server.subscribe({ url: "https://blog.example/feed.xml", title: "Blog" });
+    const tagged = server.deliver(feed.id, { title: "AI の記事" });
+    server.deliver(feed.id, { title: "タグのない記事" });
+    const ai = server.addTag("AI");
+    server.setArticleTag(tagged.id, ai.id, { kind: "auto", on: true });
+    await routeFakeSendo(context, server);
+    await page.goto("/");
+    await signIn(page);
+
+    const sidebar = page.getByRole("navigation", { name: "Feeds" });
+    const aiBox = sidebar.locator(`a[href="/tags/${ai.id}"]`);
+    const unreadTagsOnly = sidebar.getByRole("button", { name: "Unread tags only" });
+    const empty = sidebar.getByText("未読のあるタグはありません。");
+    await expect(aiBox).toContainText("1");
+    await expect(empty).toHaveCount(0);
+
+    // タグの箱を押して読むと未読がなくなるが、開いているタグは出したまま（空のときの文は出さない）
+    await aiBox.click();
+    const list = page.locator(".article-list");
+    await expect(list.locator("h2")).toContainText("AI");
+    await list.locator(".row .item").first().click();
+    await expect(page.locator(".article-view").getByRole("heading", { level: 1 })).toHaveText(
+      "AI の記事",
+    );
+    await expect(aiBox.locator(".count")).toHaveCount(0);
+    await expect(aiBox).toBeVisible();
+    await expect(aiBox).toHaveAttribute("aria-current", "page");
+    await expect(empty).toHaveCount(0);
+
+    // ほかの一覧へ移ると隠れ、見出しと切り替えは残る
+    await sidebar.getByRole("link", { name: /^All/ }).click();
+    await expect(aiBox).toHaveCount(0);
+    await expect(unreadTagsOnly).toBeVisible();
+    await expect(empty).toBeVisible();
+
+    // 同じ種類の端末で切った値が届くと、未読のないタグも出す
+    server.putSetting("desktop", "reader.hideReadTags", false);
+    await sidebar.getByRole("button", { name: "Sync now" }).click();
+    await expect(unreadTagsOnly).toHaveAttribute("aria-pressed", "false");
+    await expect(aiBox).toBeVisible();
+    await expect(empty).toHaveCount(0);
+  });
+
+  test("タグが 1 つもなければ、Tags の見出しも Unread tags only も出さない", async ({
+    page,
+    context,
+  }) => {
+    const server = new FakeSendo();
+    const feed = server.subscribe({ url: "https://blog.example/feed.xml", title: "Blog" });
+    server.deliver(feed.id, { title: "記事" });
+    await routeFakeSendo(context, server);
+    await page.goto("/");
+    await signIn(page);
+    const sidebar = page.getByRole("navigation", { name: "Feeds" });
+    await expect(sidebar.getByRole("link", { name: /Blog/ })).toBeVisible();
+    await expect(sidebar.locator(".heading", { hasText: "Tags" })).toHaveCount(0);
+    await expect(sidebar.getByRole("button", { name: "Unread tags only" })).toHaveCount(0);
+    await expect(sidebar.getByText("未読のあるタグはありません。")).toHaveCount(0);
   });
 
   test("箱の数と一覧は今のワークスペースの記事だけ。範囲の内に記事のないタグの箱は出さない", async ({
@@ -196,6 +278,9 @@ test.describe("サイドバーのタグの箱", () => {
     server.workspacesSupported = true;
     const work = server.createWorkspace("Work");
     const home = server.createWorkspace("Home");
+    const misc = server.createWorkspace("Misc");
+    const miscFeed = server.subscribe({ url: "https://misc.example/feed", workspaceId: misc.id });
+    server.deliver(miscFeed.id, { title: "タグのない記事" });
     const workFeed = server.subscribe({ url: "https://work.example/feed", workspaceId: work.id });
     const homeFeed = server.subscribe({ url: "https://home.example/feed", workspaceId: home.id });
     const workArticle = server.deliver(workFeed.id, { title: "仕事の記事" });
@@ -222,6 +307,10 @@ test.describe("サイドバーのタグの箱", () => {
     };
     await expect(aiBox).toContainText("2");
     await expect(animeBox).toContainText("1");
+    // 未読で隠すのとは別に、範囲で絞ることを確かめるため、Unread tags only を切る
+    const unreadTagsOnly = sidebar.getByRole("button", { name: "Unread tags only" });
+    await unreadTagsOnly.click();
+    await expect(unreadTagsOnly).toHaveAttribute("aria-pressed", "false");
 
     await select("Only Work");
     await expect(aiBox).toContainText("1");
@@ -252,6 +341,14 @@ test.describe("サイドバーのタグの箱", () => {
     await expect(list.locator("h2")).not.toContainText("アニメ");
     await expect(page).not.toHaveTitle(/アニメ/);
     await expect(list.locator(".row")).toHaveCount(0);
+
+    // 範囲の内の記事に付いたタグがなければ、見出しごと出さない（空のときの文も出さない）
+    await select("Only Misc");
+    await expect(sidebar.getByRole("link", { name: /^All/ })).toContainText("1");
+    await expect(aiBox).toHaveCount(0);
+    await expect(sidebar.locator(".heading", { hasText: "Tags" })).toHaveCount(0);
+    await expect(unreadTagsOnly).toHaveCount(0);
+    await expect(sidebar.getByText("未読のあるタグはありません。")).toHaveCount(0);
   });
 
   test("同期の最後のほうのページでタグが届いても、タグの一覧を開いたまま待って出す", async ({

@@ -78,16 +78,19 @@
 
   /**
    * タグの箱（docs/decisions/tags.md の 6・7）。範囲を選んでいる間は、範囲の内の記事に付いている
-   * タグだけを出す。未読のないタグは、Unread feeds only に合わせて隠す（開いているタグは出す）
+   * タグだけを出す（開いているタグでも、範囲の外なら出さない）
    */
-  const tagBoxes = $derived(
+  const scopedTags = $derived(
     reader.tags
       .map((tag) => ({ tag, count: reader.tagCounts.get(tag.id) }))
-      .filter(({ tag, count }) => {
-        if (reader.workspaceIds !== undefined && (count?.total ?? 0) === 0) return false;
-        if (!prefs.value.hideReadFeeds || (count?.unread ?? 0) > 0) return true;
-        return currentHref === viewHref({ kind: "tag", id: tag.id });
-      }),
+      .filter(({ count }) => reader.workspaceIds === undefined || (count?.total ?? 0) > 0),
+  );
+  /** 未読のないタグは、Unread tags only に合わせて隠す（開いているタグは出す） */
+  const tagBoxes = $derived(
+    scopedTags.filter(({ tag, count }) => {
+      if (!prefs.value.hideReadTags || (count?.unread ?? 0) > 0) return true;
+      return currentHref === viewHref({ kind: "tag", id: tag.id });
+    }),
   );
 
   /** フィードの頭文字の丸に付ける色。フィードごとに決まった色にする（アイコンの画像は出さない） */
@@ -241,15 +244,30 @@
       {@render item({ kind: "search" }, "Search", 0, "search")}
     </div>
 
-    {#if tagBoxes.length > 0}
+    <!-- 出せるタグがあれば、どれも未読がなくて隠れても、切り替えを戻せるように見出しは出す -->
+    {#if scopedTags.length > 0}
       <div class="heading">
         <span>Tags</span>
+        <button
+          type="button"
+          class="icon-button"
+          aria-pressed={prefs.value.hideReadTags}
+          aria-label="Unread tags only"
+          title="Unread tags only"
+          onclick={() => prefs.set({ hideReadTags: !prefs.value.hideReadTags })}
+        >
+          <Icon name="filter" />
+        </button>
       </div>
-      <div class="tags">
-        {#each tagBoxes as { tag, count } (tag.id)}
-          {@render item({ kind: "tag", id: tag.id }, tag.name, count?.unread ?? 0, "tag")}
-        {/each}
-      </div>
+      {#if tagBoxes.length > 0}
+        <div class="tags">
+          {#each tagBoxes as { tag, count } (tag.id)}
+            {@render item({ kind: "tag", id: tag.id }, tag.name, count?.unread ?? 0, "tag")}
+          {/each}
+        </div>
+      {:else}
+        <p class="empty">未読のあるタグはありません。</p>
+      {/if}
     {/if}
 
     <div class="heading">
