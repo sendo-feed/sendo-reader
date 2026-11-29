@@ -15,6 +15,18 @@ export {
   type Scope,
   type TokenPurpose,
 } from "./account";
+export {
+  type AdminApi,
+  type AdminBacklog,
+  type AdminJobQueueType,
+  type AdminMemory,
+  type AdminRunningJob,
+  type AdminStatus,
+  type AdminStorage,
+  createAdminApi,
+  isAdminRequired,
+  isAdminUnavailable,
+} from "./admin";
 export { ApiError, type ApiErrorKind } from "./api/errors";
 export {
   BELL_WORDS_PROBLEMS,

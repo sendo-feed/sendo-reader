@@ -115,14 +115,31 @@ async function copyDist(
   // するので、どのファイルの中でも、替えた名前を指す
   const assets = path.join(target, "assets");
   const renames = new Map([[path.basename(entry), path.basename(asset)]]);
+  const pages = ["Settings", "Manage", "ManageTags", "System"];
   for (const name of await readdir(assets)) {
-    if (/^(?:Settings|Manage|ManageTags)-[\w-]+\.js$/.test(name)) {
+    if (new RegExp(`^(?:${pages.join("|")})-[\\w-]+\\.js$`).test(name)) {
       renames.set(name, name.replace(/\.js$/, `-${version}.js`));
     }
   }
-  // 入口と、開いたときに読み込む 3 つの画面（チャンクの名前の付け方が変わったら、ここで気づく）
-  if (renames.size !== 4)
+  // 入口と、開いたときに読み込む画面（チャンクの名前の付け方が変わったら、ここで気づく）
+  if (renames.size !== pages.length + 1)
     throw new Error(`名前を替える画面のファイルが見つからない：${[...renames.keys()]}`);
+  // 名前を替えたファイルを import するファイル（画面どうしで分け合うチャンクなど）も、名前を替える。
+  // 本番のビルドでは、import する先の名前が変われば、そのファイルの名前も変わる。替えないと、
+  // Service Worker が同じ名前の古い版のファイルを使い続け、もうない古い版の入口を import する
+  const scripts = (await readdir(assets)).filter((name) => name.endsWith(".js"));
+  for (let changed = true; changed; ) {
+    changed = false;
+    for (const name of scripts) {
+      // 替えた名前で、もう置いてある入口も飛ばす
+      if (renames.has(name) || [...renames.values()].includes(name)) continue;
+      const source = await readFile(path.join(assets, name), "utf8");
+      if ([...renames.keys()].some((from) => source.includes(from))) {
+        renames.set(name, name.replace(/\.js$/, `-${version}.js`));
+        changed = true;
+      }
+    }
+  }
   for (const name of await readdir(assets)) {
     if (!name.endsWith(".js")) continue;
     const source = await readFile(path.join(assets, name), "utf8");

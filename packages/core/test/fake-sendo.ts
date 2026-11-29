@@ -256,6 +256,17 @@ export class FakeSendo {
   readonly oauthClients = new Map<string, FakeOAuthClient>();
   /** sendo で OAuth を使う設定があるか。なければ許可の画面の API は 404（oauth_disabled） */
   oauthEnabled = true;
+  /** 管理者のメール（sendo の ADMIN_EMAILS。docs/decisions/system-status.md の 5） */
+  readonly adminEmails = new Set<string>();
+  /**
+   * 管理者の API に対応しているか。対応する前の sendo のふりをするなら false（/me に isAdmin がなく、
+   * /admin/ の下は 404）
+   */
+  adminSupported = true;
+  /** GET /admin/status が返す本文（JSON の形のまま）。null なら既定の形を作る */
+  adminStatus: Record<string, unknown> | null = null;
+  /** 次の GET /admin/status を、この状態コードで失敗させる（数だけ。0 なら失敗させない） */
+  adminStatusFailures: { status: number; count: number } = { status: 500, count: 0 };
 
   workspacesSupported = false;
   defaultWorkspaceOnSubscribe = false;
@@ -373,6 +384,52 @@ export class FakeSendo {
   /** "hang-body" で止めた本文のうち、読み手に取り消されたものの数 */
   cancelledBodies = 0;
   #nextId = 1;
+
+  /** GET /admin/status が既定で返す本文（今の時計で作る） */
+  defaultAdminStatus(): Record<string, unknown> {
+    const at = (ms: number) => new Date(ms).toISOString();
+    return {
+      collectedAt: at(this.now - 5_000),
+      backlogs: [
+        {
+          name: "feed-fetch",
+          pending: 3,
+          oldestPendingAt: at(this.now - 120_000),
+          lastProgressAt: at(this.now - 60_000),
+        },
+        { name: "translation", pending: 0, oldestPendingAt: null, lastProgressAt: null },
+      ],
+      jobQueue: [
+        {
+          type: "fetch-feed",
+          unclaimedDue: 2,
+          oldestUnclaimedDueAt: at(this.now - 90_000),
+          unclaimedScheduled: 1,
+          claimedPending: 1,
+          claimedDue: 0,
+        },
+      ],
+      running: [{ type: "fetch-feed", attempt: 1, startedAt: at(this.now - 3_000) }],
+      storage: { usedBytes: 50_000_000, limitBytes: 1_000_000_000, databaseBytes: 80_000_000 },
+      memory: { rssBytes: 200_000_000, heapUsedBytes: 90_000_000 },
+      lastSampleAt: at(this.now - 300_000),
+    };
+  }
+
+  #admin(request: Request, path: string, user: FakeUser): Response {
+    if (!this.adminSupported) return error(404, "not_found", "not found");
+    if (!this.adminEmails.has(user.email)) {
+      return error(403, "admin_required", "administrator access is required");
+    }
+    if (request.method === "GET" && path === "/admin/status") {
+      if (this.adminStatusFailures.count > 0) {
+        this.adminStatusFailures.count--;
+        return error(this.adminStatusFailures.status, "internal", "failed");
+      }
+      return json(200, this.adminStatus ?? this.defaultAdminStatus());
+    }
+    return error(404, "not_found", "not found");
+  }
 
   // --- テストから状態を作る ---
 
@@ -958,8 +1015,12 @@ export class FakeSendo {
       return error(403, "forbidden", "cross-site requests are not allowed");
     }
     if (request.method === "GET" && path === "/me") {
-      return json(200, { user: { id: user.id, email: user.email } });
+      return json(200, {
+        user: { id: user.id, email: user.email },
+        ...(this.adminSupported && { isAdmin: this.adminEmails.has(user.email) }),
+      });
     }
+    if (path.startsWith("/admin/")) return this.#admin(request, path, user);
     if (path === "/push" || path === "/push/registration") {
       return this.#pushRequest(request, path, sessionValue ?? "");
     }

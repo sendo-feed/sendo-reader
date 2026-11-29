@@ -273,6 +273,7 @@
     switch (view.kind) {
       case "manage":
       case "manageTags":
+      case "system":
       case "add":
       case "settings":
         return null;
@@ -372,7 +373,9 @@
           ? "Manage feeds"
           : router.view.kind === "manageTags"
             ? "Manage semantic tags"
-            : "Settings"),
+            : router.view.kind === "system"
+              ? "System"
+              : "Settings"),
   );
 
   // タブの名前に、未読の数を出す
@@ -821,7 +824,7 @@
   {#if listing === null}
     <div class="page">
       <div class="bar">{pageTitle}</div>
-      <!-- 購読の管理、Manage semantic tags、設定は、開いたときに読み込む（docs/decisions/performance.md の 1） -->
+      <!-- 購読の管理、Manage semantic tags、System、設定は、開いたときに読み込む（docs/decisions/performance.md の 1） -->
       {#if router.view.kind === "manage"}
         {#key reader.user?.id}
           <LazyPage load={() => import("./Manage.svelte")} />
@@ -829,6 +832,10 @@
       {:else if router.view.kind === "manageTags"}
         {#key reader.user?.id}
           <LazyPage load={() => import("./ManageTags.svelte")} />
+        {/key}
+      {:else if router.view.kind === "system"}
+        {#key reader.user?.id}
+          <LazyPage load={() => import("./System.svelte")} />
         {/key}
       {:else if router.view.kind === "add"}
         {#key reader.user?.id}
