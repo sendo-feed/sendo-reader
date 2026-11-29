@@ -279,6 +279,15 @@ export interface UnreadCounts {
   folders: Map<string, number>;
 }
 
+/**
+ * タグごとの、付いて見える記事の数と、そのうちの未読の数（docs/decisions/tags.md の 6・7）。範囲の
+ * 内に付いて見える記事のあるタグだけを持つ
+ */
+export interface TagCount {
+  unread: number;
+  total: number;
+}
+
 /** 手元の DB の表。変わったことを画面に知らせるときに使う */
 export const TABLES = [
   "folders",

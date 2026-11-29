@@ -59,6 +59,20 @@
   );
   const loose = $derived(reader.feeds.filter((feed) => feed.folderId === null && visible(feed)));
 
+  /**
+   * タグの箱（docs/decisions/tags.md の 6・7）。範囲を選んでいる間は、範囲の内の記事に付いている
+   * タグだけを出す。未読のないタグは、Unread feeds only に合わせて隠す（開いているタグは出す）
+   */
+  const tagBoxes = $derived(
+    reader.tags
+      .map((tag) => ({ tag, count: reader.tagCounts.get(tag.id) }))
+      .filter(({ tag, count }) => {
+        if (reader.workspaceIds !== undefined && (count?.total ?? 0) === 0) return false;
+        if (!prefs.value.hideReadFeeds || (count?.unread ?? 0) > 0) return true;
+        return currentHref === viewHref({ kind: "tag", id: tag.id });
+      }),
+  );
+
   /** フィードの頭文字の丸に付ける色。フィードごとに決まった色にする（アイコンの画像は出さない） */
   function hueOf(id: string): number {
     let hash = 0;
@@ -86,7 +100,7 @@
   <a
     {href}
     title={count > 0 ? `${label} (${count} unread)` : label}
-    class:quiet={view.kind === "folder" && count === 0}
+    class:quiet={(view.kind === "folder" || view.kind === "tag") && count === 0}
     aria-current={currentHref === href ? "page" : undefined}
     onclick={(e) => handleLink(e, href)}
   >
@@ -209,6 +223,17 @@
       {@render item({ kind: "starred" }, "Saved", 0, "bookmark")}
       {@render item({ kind: "search" }, "Search", 0, "search")}
     </div>
+
+    {#if tagBoxes.length > 0}
+      <div class="heading">
+        <span>Tags</span>
+      </div>
+      <div class="tags">
+        {#each tagBoxes as { tag, count } (tag.id)}
+          {@render item({ kind: "tag", id: tag.id }, tag.name, count?.unread ?? 0, "tag")}
+        {/each}
+      </div>
+    {/if}
 
     <div class="heading">
       <span>Feeds</span>
@@ -423,6 +448,7 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
+    min-height: 1.75rem;
     margin-top: 0.75rem;
     padding-left: 0.5rem;
     color: var(--faint);

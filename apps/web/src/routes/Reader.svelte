@@ -156,7 +156,7 @@
     menuOpen = false;
   });
 
-  type ListKind = "all" | "recentlyRead" | "starred" | "feed" | "folder" | "search";
+  type ListKind = "all" | "recentlyRead" | "starred" | "feed" | "folder" | "tag" | "search";
   interface Listing {
     kind: ListKind;
     query: ArticleQuery;
@@ -166,6 +166,14 @@
     /** その範囲の未読の数 */
     unread: number | null;
   }
+
+  // 手元にないタグの一覧は、名前を出さずに、手元の同期が差分の全ページをそろえるまで待つ。
+  // そろえてもなければ（消えた）、All に戻す（docs/decisions/tags.md の 6）
+  $effect(() => {
+    const view = router.view;
+    if (view.kind !== "tag" || !reader.tagsReady || !reader.workspaceScopeComplete) return;
+    if (!reader.tags.some((tag) => tag.id === view.id)) untrack(() => router.replace("/"));
+  });
 
   /** 狭い画面の下のバーに並べる行き先（メニューのボタンのあとに、この順で並べる） */
   const TABS: { href: string; label: string; icon: IconName }[] = [
@@ -300,6 +308,22 @@
               : reader.feedTitle(view.id),
           scope: { feedId: view.id },
           unread: reader.unread.feeds.get(view.id) ?? 0,
+        };
+      case "tag":
+        // タグは人ごとのもので範囲では絞らない。記事は今の範囲の購読のものだけ（tags.md の 7）。
+        // まとめて既読はまだ置かない（scope は null）
+        // 名前を出すのは、範囲の内に付いて見える記事があると確かめられたときだけ（範囲の外のタグの
+        // 名前は出さない。docs/decisions/tags.md の 7、workspaces.md の 3）
+        return {
+          kind: "tag",
+          query: { tagId: view.id, ...state },
+          title:
+            (workspaceIds === undefined ||
+            (reader.workspaceDataReady && (reader.tagCounts.get(view.id)?.total ?? 0) > 0)
+              ? reader.tagName(view.id)
+              : null) ?? "Tags",
+          scope: null,
+          unread: reader.tagCounts.get(view.id)?.unread ?? 0,
         };
       case "folder":
         return {
@@ -818,7 +842,8 @@
       {list}
       title={listing.title}
       kind={listing.kind}
-      unread={listing.scope === null ? null : listing.unread}
+      unread={listing.scope === null && listing.kind !== "tag" ? null : listing.unread}
+      markAll={listing.scope !== null}
       onmarkall={askMarkAll}
       search={listing.kind === "search" ? router.searchQuery : null}
       onsearch={(query) => router.setSearchQuery(query)}

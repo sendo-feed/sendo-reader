@@ -36,6 +36,7 @@ import {
   type ArticleQuery,
   type ArticleScope,
   countReadSince,
+  countTagArticles,
   countUnread,
   getArticle,
   getArticles,
@@ -95,6 +96,7 @@ import {
   TABLES,
   type Table,
   type Tag,
+  type TagCount,
   type TranslatedContent,
   type UnreadCounts,
   type User,
@@ -1661,6 +1663,14 @@ export class ReaderCore {
     return countUnread(this.#db, workspaceIds);
   }
 
+  /**
+   * タグごとの、付いて見える記事の数と、そのうちの未読の数を、今の範囲で数える（サイドバーのタグの
+   * 箱。docs/decisions/tags.md の 6・7）
+   */
+  countTags(workspaceIds?: readonly string[]): Promise<Map<string, TagCount>> {
+    return countTagArticles(this.#db, workspaceIds);
+  }
+
   // --- 記事の本文（sendo の docs/decisions/content.md の 6。差分同期には載らず、記事ごとに取る） ---
 
   /**
@@ -2214,6 +2224,8 @@ function normalizeOpenList(scope: ArticleScope | null): ArticleScope | null {
     throw new TypeError("開いている一覧の形が違う");
   }
   if (scope.search !== undefined && searchTerms(scope.search).length === 0) return null;
+  // タグの一覧は、先読みの順の一覧に入れない（docs/decisions/local-first.md の「記事の本文」）
+  if (scope.tagId !== undefined) return null;
   const normalized: ArticleScope = {};
   if (scope.workspaceIds !== undefined) normalized.workspaceIds = [...new Set(scope.workspaceIds)];
   if (scope.feedId !== undefined) normalized.feedId = scope.feedId;

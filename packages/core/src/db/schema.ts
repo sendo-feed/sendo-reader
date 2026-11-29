@@ -384,6 +384,11 @@ const migrations: readonly (readonly string[])[] = [
     "create unique index article_tags_pair_idx on article_tags (article_id, tag_id)",
     "create index article_tags_tag_idx on article_tags (tag_id, article_id)",
   ],
+  [
+    // 記事のタグの手の操作（setArticleTag。鍵は記事とタグの組）を、組ごとに引く（db/tags.ts の
+    // 見えている記事のタグ。docs/decisions/tags.md の 3）
+    "create index pending_article_tags_idx on pending_ops (key, id) where kind = 'setArticleTag'",
+  ],
 ];
 
 export const SCHEMA_VERSION = migrations.length;

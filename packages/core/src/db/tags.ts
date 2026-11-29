@@ -164,3 +164,24 @@ export async function listTags(db: Executor): Promise<Tag[]> {
     `select id, name, description, created_at as createdAt from tags order by created_at, id`,
   );
 }
+
+/**
+ * 記事に付いて見える記事のタグ（article_id、tag_id）を選ぶ SQL（docs/decisions/tags.md の 3）。届いた
+ * 行のうち付いているもので、組に手の操作が積まれていないものと、組ごとに最後に積んだ手の操作が
+ * 付けるものを合わせる（2 つは組が重ならない）。tag なら、どちらも tag_id = ? で絞る（params に、タグの ID を 2 回足す）
+ */
+export function visibleArticleTagsSql(tag: boolean): string {
+  const byTag = (column: string) => (tag ? ` and ${column} = ?` : "");
+  return `
+    select at.article_id, at.tag_id from article_tags at
+      where at.attached = 1${byTag("at.tag_id")}
+        and not exists (
+          select 1 from pending_ops p
+            where p.kind = 'setArticleTag' and p.key = at.article_id || ' ' || at.tag_id
+        )
+    union all
+    select json_extract(op.payload, '$.articleId'), json_extract(op.payload, '$.tagId')
+      from pending_ops op
+      where op.id in (select max(id) from pending_ops where kind = 'setArticleTag' group by key)
+        and json_extract(op.payload, '$.state') = 'on'${byTag("json_extract(op.payload, '$.tagId')")}`;
+}
