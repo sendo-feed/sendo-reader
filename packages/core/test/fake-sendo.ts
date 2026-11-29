@@ -265,6 +265,10 @@ export class FakeSendo {
   adminSupported = true;
   /** GET /admin/status が返す本文（JSON の形のまま）。null なら既定の形を作る */
   adminStatus: Record<string, unknown> | null = null;
+  /** 取った標本（JSON の形のまま。takenAt は ISO の時刻）。GET /admin/samples が期間で絞って返す */
+  readonly adminSamples: Record<string, unknown>[] = [];
+  /** 次の GET /admin/samples を、この状態コードで失敗させる（数だけ） */
+  adminSamplesFailures: { status: number; count: number } = { status: 500, count: 0 };
   /** 次の GET /admin/status を、この状態コードで失敗させる（数だけ。0 なら失敗させない） */
   adminStatusFailures: { status: number; count: number } = { status: 500, count: 0 };
 
@@ -428,7 +432,61 @@ export class FakeSendo {
       }
       return json(200, this.adminStatus ?? this.defaultAdminStatus());
     }
+    if (request.method === "GET" && path === "/admin/samples") {
+      if (this.adminSamplesFailures.count > 0) {
+        this.adminSamplesFailures.count--;
+        return error(this.adminSamplesFailures.status, "internal", "failed");
+      }
+      return this.#adminSamples(new URL(request.url).searchParams);
+    }
     return error(404, "not_found", "not found");
+  }
+
+  /**
+   * 標本を期間で絞って返す（sendo の GET /admin/samples と同じ決まり）。区切り（UNIX 時間の 0 から数える）が
+   * 1,000 を超えるときは、間隔を 10 分ずつ広げ、区切りごとにいちばん早い標本を 1 つ返す
+   */
+  #adminSamples(params: URLSearchParams): Response {
+    const until = params.has("until") ? Date.parse(params.get("until") ?? "") : this.now;
+    const since = params.has("since")
+      ? Date.parse(params.get("since") ?? "")
+      : until - 24 * 3_600_000;
+    if (!Number.isFinite(since) || !Number.isFinite(until) || since >= until) {
+      return error(400, "invalid_request", "invalid range");
+    }
+    let stepMinutes = 10;
+    const buckets = (step: number) =>
+      Math.floor((until - 1) / (step * 60_000)) - Math.floor(since / (step * 60_000)) + 1;
+    while (buckets(stepMinutes) > 1000) stepMinutes += 10;
+    const stepMs = stepMinutes * 60_000;
+    const inRange = this.adminSamples
+      .map((sample) => ({ sample, at: Date.parse(String(sample.takenAt)) }))
+      .filter(({ at }) => at >= since && at < until)
+      .sort((a, b) => a.at - b.at);
+    const picked = new Map<number, Record<string, unknown>>();
+    for (const { sample, at } of inRange) {
+      const bucket = Math.floor(at / stepMs);
+      if (!picked.has(bucket)) picked.set(bucket, sample);
+    }
+    return json(200, {
+      since: new Date(since).toISOString(),
+      until: new Date(until).toISOString(),
+      stepMinutes,
+      samples: [...picked.values()],
+    });
+  }
+
+  /** 標本を 1 つ足す（values で、既定の標本の値を上書きする） */
+  addAdminSample(takenAt: number, values: Record<string, unknown> = {}): void {
+    const status = this.defaultAdminStatus();
+    this.adminSamples.push({
+      takenAt: new Date(takenAt).toISOString(),
+      backlogs: status.backlogs,
+      jobQueue: status.jobQueue,
+      storage: status.storage,
+      memory: status.memory,
+      ...values,
+    });
   }
 
   // --- テストから状態を作る ---

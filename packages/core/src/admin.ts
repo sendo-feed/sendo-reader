@@ -72,6 +72,31 @@ export interface AdminStatus {
   lastSampleAt: number | null;
 }
 
+/** 標本（sendo の system-status.md の 3）。10 分の区切りの定期実行が取る */
+export interface AdminSample {
+  /** 取った時刻（予定された 10 分の区切りの時刻） */
+  takenAt: number;
+  backlogs: AdminBacklog[];
+  /** 行のない種類は載らない（その種類は 0） */
+  jobQueue: AdminJobQueueType[];
+  storage: AdminStorage;
+  memory: AdminMemory;
+}
+
+/** 標本の期間（[since, until)。ミリ秒の数） */
+export interface AdminRange {
+  since: number;
+  until: number;
+}
+
+/** 標本の一覧（GET /admin/samples） */
+export interface AdminSamples extends AdminRange {
+  /** sendo が使った間隔（分）。区切りが 1,000 を超える期間では、10 分より広げて間引く */
+  stepMinutes: number;
+  /** 古い順 */
+  samples: AdminSample[];
+}
+
 export type AdminApi = ReturnType<typeof createAdminApi>;
 
 export function createAdminApi(options: SendoApiOptions) {
@@ -83,6 +108,20 @@ export function createAdminApi(options: SendoApiOptions) {
       const { data, error, response } = await api.client(signal).GET("/admin/status");
       if (data === undefined) throw errorFromBody(response.status, error);
       return toAdminStatus(data);
+    },
+
+    /** 期間 [since, until) の標本（古い順。長い期間は sendo が間引く） */
+    async samples(range: AdminRange, signal?: AbortSignal): Promise<AdminSamples> {
+      const { data, error, response } = await api.client(signal).GET("/admin/samples", {
+        params: {
+          query: {
+            since: new Date(range.since).toISOString(),
+            until: new Date(range.until).toISOString(),
+          },
+        },
+      });
+      if (data === undefined) throw errorFromBody(response.status, error);
+      return toAdminSamples(data);
     },
   };
 }
@@ -113,6 +152,29 @@ function toAdminStatus(body: unknown): AdminStatus {
     storage: toStorage(value.storage),
     memory: toMemory(value.memory),
     lastSampleAt: nullableTime(value.lastSampleAt, "lastSampleAt"),
+  };
+}
+
+function toAdminSamples(body: unknown): AdminSamples {
+  const value = record(body, "samples");
+  const stepMinutes = count(value.stepMinutes, "stepMinutes");
+  if (stepMinutes === 0) throw new ShapeError("stepMinutes");
+  return {
+    since: time(value.since, "since"),
+    until: time(value.until, "until"),
+    stepMinutes,
+    samples: list(value.samples, "samples").map(toSample),
+  };
+}
+
+function toSample(item: unknown): AdminSample {
+  const value = record(item, "sample");
+  return {
+    takenAt: time(value.takenAt, "sample.takenAt"),
+    backlogs: list(value.backlogs, "sample.backlogs").map(toBacklog),
+    jobQueue: list(value.jobQueue, "sample.jobQueue").map(toJobQueueType),
+    storage: toStorage(value.storage),
+    memory: toMemory(value.memory),
   };
 }
 

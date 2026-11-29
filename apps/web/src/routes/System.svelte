@@ -1,9 +1,11 @@
 <script lang="ts">
   import Problem from "../components/settings/Problem.svelte";
+  import History from "../components/system/History.svelte";
   import { admin } from "../lib/admin";
   import { formatBytes } from "../lib/content-storage.svelte";
   import { formatDateTime, fromNow, truncate } from "../lib/format";
-  import { StatusPoller } from "../lib/system-status.svelte";
+  import { DEFAULT_PERIOD, PERIODS, type Period, periodRange } from "../lib/system-charts";
+  import { type AdminFatal, StatusPoller } from "../lib/system-status.svelte";
 
   /**
    * System の画面（docs/decisions/system.md）。sendo の管理者が、裏の仕事が進んでいるか、詰まっていないかを
@@ -17,6 +19,22 @@
   $effect(() => poller.start());
 
   const status = $derived(poller.status);
+
+  /**
+   * 期間（4）。画面のメモリーにだけ持ち、開き直すと 24h に戻る。端は、開いたときと期間を選んだときに
+   * 1 回だけ決め、グラフ（と、あとで足す実行の記録）に同じ端を渡す。今の期間を選び直しても何もしない
+   */
+  let period = $state<Period>(DEFAULT_PERIOD);
+  let range = $state(periodRange(DEFAULT_PERIOD));
+  /** グラフの読み込みで受けた、画面全体を替える失敗 */
+  let historyFatal = $state<AdminFatal | null>(null);
+  const fatal = $derived(poller.fatal ?? historyFatal);
+
+  function selectPeriod(next: Period) {
+    if (next === period) return;
+    period = next;
+    range = periodRange(next);
+  }
 
   function percent(used: number, limit: number): string {
     if (limit === 0) return "";
@@ -35,7 +53,7 @@
 <main class="system">
   <header>
     <h1>System</h1>
-    {#if poller.fatal === null}
+    {#if fatal === null}
       <p class="lead">
         Sendo の裏の仕事の今の状態です。開いている間、15
         秒ごとに読み直します。インターネット接続が必要です。
@@ -43,11 +61,35 @@
     {/if}
   </header>
 
-  {#if poller.fatal === "admin_required"}
+  {#if fatal === "admin_required"}
     <p class="message" role="alert">この画面は管理者だけが見られます。</p>
-  {:else if poller.fatal === "unavailable"}
+  {:else if fatal === "unavailable"}
     <p class="message" role="alert">この sendo は System の画面に対応していません。</p>
-  {:else if status === null}
+  {:else}
+    {@render current()}
+
+    <section class="history" aria-labelledby="system-history">
+      <div class="history-header">
+        <h2 id="system-history">History</h2>
+        <fieldset class="periods" aria-label="Period">
+          {#each PERIODS as option (option)}
+            <button
+              type="button"
+              aria-pressed={period === option}
+              onclick={() => selectPeriod(option)}
+            >
+              {option}
+            </button>
+          {/each}
+        </fieldset>
+      </div>
+      <History {range} onFatal={(value) => (historyFatal = value)} />
+    </section>
+  {/if}
+</main>
+
+{#snippet current()}
+  {#if status === null}
     {#if poller.error !== null && !poller.loading}
       <Problem error={poller.error} retry={() => poller.retry()} retryLabel="Retry" />
     {:else}
@@ -196,7 +238,7 @@
       </dl>
     </section>
   {/if}
-</main>
+{/snippet}
 
 <style>
   .system {
@@ -248,6 +290,39 @@
 
   .message {
     margin: 0;
+  }
+
+  .history-header {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1rem;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .periods {
+    display: flex;
+    min-width: 0;
+    margin: 0;
+    padding: 0.125rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-small);
+  }
+
+  .periods button {
+    padding: 0.25rem 0.75rem;
+    border: 0;
+    border-radius: calc(var(--radius-small) - 0.125rem);
+    background: transparent;
+    color: var(--muted);
+    font: inherit;
+    font-size: 0.8125rem;
+    cursor: pointer;
+  }
+
+  .periods button[aria-pressed="true"] {
+    background: var(--selected);
+    color: var(--text);
   }
 
   .stale {
