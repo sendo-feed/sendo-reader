@@ -326,15 +326,25 @@ export class FailedJobRuns {
 /** 同じ仕事の 1 つの回（system.md の 5）。runs が空なら、記録のない回（途中で落ちた、記録を書けなかった、消えた） */
 export interface AdminJobAttempt {
   attempt: number;
-  /** 同じ回の記録（ふつうは 1 つ。落ちたあとにもう一度動くと、重なることがある） */
+  /** 同じ回の記録（sendo は同じ回を 1 行しか入れないので、ふつうは 1 つ。重なっていても並べて出す） */
   runs: AdminJobRun[];
 }
 
-/** 同じ仕事の記録を、1 回目から、いちばん大きい回まで、回の順に並べる。記録のない回も入れる */
+/** 記録のない回を埋める、回の上限（sendo の回はふつう 4 まで。壊れた応答で画面が固まらないように） */
+const MAX_FILLED_ATTEMPTS = 100;
+
+/**
+ * 同じ仕事の記録を、1 回目から、いちばん大きい回まで、回の順に並べる。記録のない回も入れる。いちばん大きい
+ * 回が上限を超えるときは、記録のある回だけを並べる
+ */
 export function jobAttempts(runs: readonly AdminJobRun[]): AdminJobAttempt[] {
   const max = runs.reduce((value, run) => Math.max(value, run.attempt), 0);
+  const numbers =
+    max <= MAX_FILLED_ATTEMPTS
+      ? Array.from({ length: max }, (_, index) => index + 1)
+      : [...new Set(runs.map((run) => run.attempt))].sort((a, b) => a - b);
   const attempts: AdminJobAttempt[] = [];
-  for (let attempt = 1; attempt <= max; attempt++) {
+  for (const attempt of numbers) {
     attempts.push({
       attempt,
       runs: runs

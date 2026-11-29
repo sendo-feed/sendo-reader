@@ -461,7 +461,7 @@ describe("失敗した実行の一覧（retrying と gave_up を混ぜる）", (
 describe("同じ仕事の回", () => {
   const base = { jobId: "j", type: "t", errorKind: null, startedAt: 0 };
 
-  test("1 回目から、いちばん大きい回まで並べ、記録のない回は空にする。同じ回の重なりも残す", () => {
+  test("1 回目から、いちばん大きい回まで並べ、記録のない回は空にする。同じ回が重なっていても並べる", () => {
     const attempts = jobAttempts([
       { ...base, id: "c", attempt: 4, result: "gave_up", finishedAt: 40 },
       { ...base, id: "a", attempt: 1, result: "retrying", finishedAt: 10 },
@@ -475,5 +475,13 @@ describe("同じ仕事の回", () => {
       [4, ["c"]],
     ]);
     expect(jobAttempts([])).toEqual([]);
+  });
+
+  test("回の数が上限を超える壊れた応答では、記録のある回だけを並べる", () => {
+    const attempts = jobAttempts([
+      { ...base, id: "a", attempt: 1, result: "retrying", finishedAt: 1 },
+      { ...base, id: "z", attempt: 1_000_000_000, result: "gave_up", finishedAt: 2 },
+    ]);
+    expect(attempts.map((item) => item.attempt)).toEqual([1, 1_000_000_000]);
   });
 });

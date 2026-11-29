@@ -16,7 +16,7 @@
 
   /**
    * 実行の記録（docs/decisions/system.md の 5）。選んだ期間の、種類ごとの集計の表と、失敗した実行
-   * （retrying と gave_up）の一覧を出す。行を押すと、その行の下に同じ仕事のすべての回を出す。
+   * （retrying と gave_up）の一覧を出す。行の種類の名前を押すと、その行の下に同じ仕事のすべての回を出す。
    *
    * 開いたときと、期間（range）が変わったときに読む。自動では読み直さない。期間が変わったら、読みかけの
    * 求め（集計、一覧、More、同じ仕事の回）を中断し、届いても使わない。広げていた行は閉じる。管理者でない
@@ -70,11 +70,15 @@
   });
 
   /** かかった時間（850ms、1.2s、3m 4s） */
-  function duration(ms: number): string {
-    if (ms < 1_000) return `${Math.round(ms)}ms`;
-    if (ms < 60_000) return `${(ms / 1_000).toFixed(1)}s`;
-    const minutes = Math.floor(ms / 60_000);
-    return `${minutes}m ${Math.round((ms % 60_000) / 1_000)}s`;
+  function duration(value: number): string {
+    // 時計が戻った回は、sendo の集計と同じく 0 にする
+    const ms = Math.max(0, value);
+    if (ms < 999.5) return `${Math.round(ms)}ms`;
+    // 丸めて 60.0s にならない範囲は、小数 1 桁の秒
+    if (ms < 59_950) return `${(ms / 1_000).toFixed(1)}s`;
+    // 先に秒に丸めてから分と秒に分ける（3m 60s にしない）
+    const seconds = Math.round(ms / 1_000);
+    return `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
   }
 
   function average(row: AdminJobRunTotals): string {
@@ -255,7 +259,7 @@
     {:else if failures.length === 0 && !hasMore}
       <p class="muted">この期間に失敗した実行はありません。</p>
     {:else}
-      <p class="note">行を押すと、同じ仕事のすべての回を出します。</p>
+      <p class="note">種類の名前を押すと、同じ仕事のすべての回を出します。</p>
       <div class="scroll">
         <table aria-label="Failed runs">
           <thead>
@@ -291,45 +295,48 @@
               {#if open && expanded !== null}
                 <tr class="attempts" id={`attempts-${run.id}`}>
                   <td colspan="5">
-                    {#if expanded.error !== null}
-                      <Problem
-                        error={expanded.error}
-                        retry={() => loadAttempts(run)}
-                        retryLabel="Retry"
-                      />
-                    {:else if expanded.attempts === null}
-                      <p class="muted" role="status">読み込んでいます…</p>
-                    {:else}
-                      <ol class="attempt-list" aria-label={`Attempts of ${run.type}`}>
-                        {#each expanded.attempts as item (item.attempt)}
-                          {#if item.runs.length === 0}
-                            <li class="missing">
-                              <span class="number">#{item.attempt}</span>
-                              <span>No record</span>
-                              <span class="muted">
-                                途中で落ちたか、記録を書けなかったか、残す日数を過ぎて消えた回です。
-                              </span>
-                            </li>
-                          {:else}
-                            {#each item.runs as attempt (attempt.id)}
-                              <li>
+                    <!-- 表が画面より広くても、見えている幅で折り返す（狭い画面で、文が右に切れないように） -->
+                    <div class="attempt-body">
+                      {#if expanded.error !== null}
+                        <Problem
+                          error={expanded.error}
+                          retry={() => loadAttempts(run)}
+                          retryLabel="Retry"
+                        />
+                      {:else if expanded.attempts === null}
+                        <p class="muted" role="status">読み込んでいます…</p>
+                      {:else}
+                        <ol class="attempt-list" aria-label={`Attempts of ${run.type}`}>
+                          {#each expanded.attempts as item (item.attempt)}
+                            {#if item.runs.length === 0}
+                              <li class="missing">
                                 <span class="number">#{item.attempt}</span>
-                                <span>{RESULT_LABELS[attempt.result]}</span>
-                                <span>
-                                  {attempt.errorKind === null
-                                    ? ""
-                                    : truncate(attempt.errorKind, 64)}
-                                </span>
+                                <span>No record</span>
                                 <span class="muted">
-                                  {@render time(attempt.finishedAt)}
-                                  · {duration(attempt.finishedAt - attempt.startedAt)}
+                                  途中で落ちたか、記録を書けなかったか、残す日数を過ぎて消えた回です。
                                 </span>
                               </li>
-                            {/each}
-                          {/if}
-                        {/each}
-                      </ol>
-                    {/if}
+                            {:else}
+                              {#each item.runs as attempt (attempt.id)}
+                                <li>
+                                  <span class="number">#{item.attempt}</span>
+                                  <span>{RESULT_LABELS[attempt.result]}</span>
+                                  <span>
+                                    {attempt.errorKind === null
+                                      ? ""
+                                      : truncate(attempt.errorKind, 64)}
+                                  </span>
+                                  <span class="muted">
+                                    {@render time(attempt.finishedAt)}
+                                    · {duration(attempt.finishedAt - attempt.startedAt)}
+                                  </span>
+                                </li>
+                              {/each}
+                            {/if}
+                          {/each}
+                        </ol>
+                      {/if}
+                    </div>
                   </td>
                 </tr>
               {/if}
@@ -433,6 +440,12 @@
   tr.open td {
     border-bottom-color: transparent;
     background: var(--hover);
+  }
+
+  .attempt-body {
+    position: sticky;
+    left: 1.75rem;
+    max-width: min(100%, calc(100vw - 4.5rem));
   }
 
   .attempt-list {

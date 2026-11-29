@@ -68,15 +68,16 @@ test("種類ごとの集計と、retrying と gave_up を混ぜた新しい順�
     attempt: 1,
     result: "succeeded",
     finishedAt: NOW - 3 * MINUTE,
-    durationMs: 500,
+    durationMs: 100_000,
   });
   await open(page, server);
 
   const summary = page.getByRole("table", { name: "Job runs" });
   await expect(summary.locator("tbody tr")).toHaveCount(2);
   const fetchRow = summary.locator("tbody tr").filter({ hasText: "fetch-feed" });
-  // Succeeded 1、Retrying 60、Gave up 0、Avg (60 × 2s + 0.5s) ÷ 61、Max 2s
-  await expect(fetchRow.locator("td")).toHaveText(["1", "60", "0", "2.0s", "2.0s"]);
+  // Succeeded 1、Retrying 60、Gave up 0、Avg (60 × 2s + 100s) ÷ 61 回 = 3.6s（失敗だけで割ると 3.7s）、
+  // Max 100s
+  await expect(fetchRow.locator("td")).toHaveText(["1", "60", "0", "3.6s", "1m 40s"]);
   await expect(
     summary.locator("tbody tr").filter({ hasText: "translate" }).locator("td"),
   ).toHaveText(["0", "0", "5", "9.0s", "9.0s"]);
@@ -192,6 +193,8 @@ test("記録がなければその旨を出し、片方の一覧が読めなけ�
   });
   await open(page, server);
 
+  // 集計の表が出てから（読み込み中ではなく）、記録があることを確かめる
+  await expect(page.getByRole("table", { name: "Job runs" })).toBeVisible();
   await expect(page.getByText("この期間の実行の記録はありません。")).toHaveCount(0);
   const failed = page.locator("main.system .job-runs .group").filter({ hasText: "Failed runs" });
   await expect(failed.getByRole("alert")).toContainText("sendo でうまくいきませんでした。");
@@ -231,20 +234,122 @@ test("More が読めなければ、出した行を残して Retry を出し、�
   await expect(rows).toHaveCount(55);
 });
 
-test("実行の記録の読み込みが 403 なら、画面全体を管理者だけの表示にする", async ({ page }) => {
+for (const [label, pattern, status, code, message] of [
+  [
+    "集計",
+    (url: URL) => url.pathname === "/api/v1/admin/job-runs/summary",
+    403,
+    "admin_required",
+    "この画面は管理者だけが見られます。",
+  ],
+  [
+    "失敗の一覧",
+    (url: URL) => url.pathname === "/api/v1/admin/job-runs",
+    404,
+    "not_found",
+    "この sendo は System の画面に対応していません。",
+  ],
+] as const) {
+  test(`${label}の読み込みが ${status} なら、画面全体を替える`, async ({ page }) => {
+    const server = admin();
+    await routeFakeSendo(page.context(), server);
+    await page.context().route(pattern, (route) =>
+      route.fulfill({
+        status,
+        contentType: "application/json",
+        body: JSON.stringify({ error: { code, message: "failed" } }),
+      }),
+    );
+    await page.clock.install({ time: NOW });
+    await page.goto("/system");
+    await signIn(page);
+    const main = page.locator("main.system");
+    await expect(main.getByRole("alert")).toHaveText(message);
+    await expect(main.getByRole("region", { name: "History" })).toHaveCount(0);
+  });
+}
+
+test("グラフ、集計、失敗の一覧は、同じ期間の端で読む", async ({ page }) => {
   const server = admin();
+  await open(page, server);
+  await expect(page.getByText("この期間に失敗した実行はありません。")).toBeVisible();
+  await expect(page.getByText("この期間の実行の記録はありません。")).toBeVisible();
+  const ranges = server.requests
+    .filter((request) => /^GET \/admin\/(samples|job-runs)/.test(request))
+    .map((request) => {
+      const params = new URLSearchParams(request.slice(request.indexOf("?") + 1));
+      return `${params.get("since")} ${params.get("until")}`;
+    });
+  // 標本、集計、retrying、gave_up の 4 つ
+  expect(ranges).toHaveLength(4);
+  expect(new Set(ranges).size).toBe(1);
+});
+
+test("More を読んでいる間は押せず、期間を変えたら、読みかけの続きは使わない", async ({ page }) => {
+  const server = admin();
+  for (let i = 1; i <= 55; i++) {
+    server.addJobRun({
+      jobId: `j${i}`,
+      type: "fetch-feed",
+      attempt: 1,
+      result: "retrying",
+      finishedAt: NOW - i * MINUTE,
+    });
+  }
   await routeFakeSendo(page.context(), server);
-  await page.context().route("**/api/v1/admin/job-runs**", (route) =>
-    route.fulfill({
-      status: 403,
-      contentType: "application/json",
-      body: JSON.stringify({ error: { code: "admin_required", message: "admin only" } }),
-    }),
+  let release = () => {};
+  await page.context().route(
+    (url) => url.pathname === "/api/v1/admin/job-runs" && url.searchParams.has("cursor"),
+    async (route) => {
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      await route.fallback();
+    },
   );
   await page.clock.install({ time: NOW });
   await page.goto("/system");
   await signIn(page);
-  const main = page.locator("main.system");
-  await expect(main.getByRole("alert")).toHaveText("この画面は管理者だけが見られます。");
-  await expect(main.getByRole("region", { name: "History" })).toHaveCount(0);
+  const rows = failedRows(page);
+  await expect(rows).toHaveCount(50);
+  const more = page.getByRole("button", { name: "More" });
+  await more.click();
+  await expect(page.getByRole("button", { name: "読み込んでいます…" })).toBeDisabled();
+
+  // 続きを待っている間に 7d を選ぶ。7d の一覧は 1 ページ目から読み直す
+  await page.getByRole("button", { name: "7d" }).click();
+  await expect(rows).toHaveCount(50);
+  await expect(page.getByRole("button", { name: "More" })).toBeEnabled();
+  // 遅れた 24h の続き（5 行）が届いても、7d の一覧には足さない
+  release();
+  await expect
+    .poll(() => server.requests.filter((request) => request.includes("cursor=")).length)
+    .toBe(1);
+  await page.evaluate(() => fetch("/api/v1/me").then((response) => response.status));
+  await expect(rows).toHaveCount(50);
+});
+
+test("同じ仕事の回を読めなければ、その行の下に失敗と Retry を出し、やり直すと出す", async ({
+  page,
+}) => {
+  const server = admin();
+  server.addJobRun({
+    jobId: "job-x",
+    type: "extract-page",
+    attempt: 2,
+    result: "gave_up",
+    finishedAt: NOW - MINUTE,
+  });
+  await open(page, server);
+  const toggle = failedRows(page).getByRole("button", { name: /extract-page/ });
+  await expect(toggle).toBeVisible();
+  // jobId で絞る求め（結果で絞らない）だけを失敗させる
+  server.adminJobRunsFailures.set("all", { status: 500, count: 1 });
+  await toggle.click();
+  const area = page.locator("tr.attempts");
+  await expect(area.getByRole("alert")).toContainText("sendo でうまくいきませんでした。");
+  await area.getByRole("button", { name: "Retry" }).click();
+  await expect(
+    page.getByRole("list", { name: "Attempts of extract-page" }).locator("li"),
+  ).toHaveCount(2);
 });
