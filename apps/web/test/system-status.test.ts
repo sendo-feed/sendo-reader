@@ -247,6 +247,28 @@ describe("今の状態の読み直し", () => {
     stop();
   });
 
+  test("ほかの読み込みで 404 を受けたら（fail）、読みかけを中断して、もう読み直さない", async () => {
+    const visibility = new FakeVisibility();
+    const { load, calls } = controllableLoad();
+    const poller = new StatusPoller(load, visibility);
+    const stop = poller.start();
+    calls[0]?.resolve(status(1));
+    await settle();
+    await vi.advanceTimersByTimeAsync(STATUS_INTERVAL_MS);
+    expect(calls).toHaveLength(2);
+    poller.fail("unavailable");
+    expect(poller.fatal).toBe("unavailable");
+    expect(calls[1]?.signal.aborted).toBe(true);
+    calls[1]?.resolve(status(2));
+    await vi.advanceTimersByTimeAsync(STATUS_INTERVAL_MS * 3);
+    visibility.set(true);
+    visibility.set(false);
+    poller.retry();
+    expect(calls).toHaveLength(2);
+    expect(poller.status?.collectedAt).toBe(1);
+    stop();
+  });
+
   test("ほかの 403 は、画面全体を替えず、読み直しを続ける", async () => {
     const visibility = new FakeVisibility();
     const { load, calls } = controllableLoad();

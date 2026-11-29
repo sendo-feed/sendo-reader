@@ -163,3 +163,81 @@ describe("今の状態（GET /admin/status）", () => {
     await expect(admin.status()).resolves.toMatchObject({ lastSampleAt: server.now - 300_000 });
   });
 });
+
+describe("標本（GET /admin/samples）", () => {
+  const MINUTE = 60_000;
+
+  test("期間を送り、古い順の標本と間隔を、時刻をミリ秒にして返す", async () => {
+    const { server, admin } = setup();
+    const until = Date.parse("2026-11-01T00:00:00.000Z");
+    const since = until - 60 * MINUTE;
+    server.addAdminSample(since - 10 * MINUTE);
+    server.addAdminSample(since + 10 * MINUTE);
+    server.addAdminSample(since);
+    server.addAdminSample(until);
+    const result = await admin.samples({ since, until });
+    expect(server.requests.at(-1)).toBe(
+      `GET /admin/samples?since=${encodeURIComponent(new Date(since).toISOString())}&until=${encodeURIComponent(new Date(until).toISOString())}`,
+    );
+    expect(result).toMatchObject({ since, until, stepMinutes: 10 });
+    // [since, until)：since ちょうどは入り、until ちょうどは入らない
+    expect(result.samples.map((sample) => sample.takenAt)).toEqual([since, since + 10 * MINUTE]);
+    expect(result.samples[0]).toMatchObject({
+      storage: { usedBytes: 50_000_000, limitBytes: 1_000_000_000, databaseBytes: 80_000_000 },
+      memory: { rssBytes: 200_000_000, heapUsedBytes: 90_000_000 },
+    });
+    expect(result.samples[0]?.backlogs[0]?.name).toBe("feed-fetch");
+  });
+
+  test("区切りが 1,000 を超える期間は、sendo が間引いた間隔をそのまま返す", async () => {
+    const { server, admin } = setup();
+    const until = Date.parse("2026-11-01T00:00:00.000Z");
+    const since = until - 7 * 24 * 60 * MINUTE;
+    for (let at = since; at < until; at += 10 * MINUTE) server.addAdminSample(at);
+    const result = await admin.samples({ since, until });
+    expect(result.stepMinutes).toBe(20);
+    expect(result.samples).toHaveLength(504);
+  });
+
+  test("標本がなければ空", async () => {
+    const { server, admin } = setup();
+    const result = await admin.samples({ since: server.now - 60 * MINUTE, until: server.now });
+    expect(result.samples).toEqual([]);
+  });
+
+  test("形が違えば server", async () => {
+    const { server, admin } = setup();
+    server.addAdminSample(server.now - MINUTE, { storage: null });
+    const range = { since: server.now - 60 * MINUTE, until: server.now };
+    expect(((await admin.samples(range).catch((e: unknown) => e)) as ApiError).kind).toBe("server");
+  });
+
+  test("間隔が 0 なら server（線を区切りに割り当てられない）", async () => {
+    const body = {
+      since: "2026-11-01T00:00:00Z",
+      until: "2026-11-01T01:00:00Z",
+      stepMinutes: 0,
+      samples: [],
+    };
+    const admin = createAdminApi({
+      baseUrl: "https://sendo.test/api/v1",
+      fetch: async () =>
+        new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } }),
+    });
+    const error = (await admin
+      .samples({ since: 0, until: MINUTE })
+      .catch((e: unknown) => e)) as ApiError;
+    expect(error.kind).toBe("server");
+  });
+
+  test("管理者でなければ 403、古い sendo では not_found", async () => {
+    const range = { since: 0, until: 60 * MINUTE };
+    const notAdmin = setup({ admin: false });
+    expect(isAdminRequired(await notAdmin.admin.samples(range).catch((e: unknown) => e))).toBe(
+      true,
+    );
+    const old = setup();
+    old.server.adminSupported = false;
+    expect(isAdminUnavailable(await old.admin.samples(range).catch((e: unknown) => e))).toBe(true);
+  });
+});
