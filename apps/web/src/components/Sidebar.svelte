@@ -65,7 +65,7 @@
    */
   const tagBoxes = $derived(
     reader.tags
-      .map((tag) => ({ tag, count: reader.unread.tags.get(tag.id) }))
+      .map((tag) => ({ tag, count: reader.tagCounts.get(tag.id) }))
       .filter(({ tag, count }) => {
         if (reader.workspaceIds !== undefined && (count?.total ?? 0) === 0) return false;
         if (!prefs.value.hideReadFeeds || (count?.unread ?? 0) > 0) return true;
@@ -100,7 +100,7 @@
   <a
     {href}
     title={count > 0 ? `${label} (${count} unread)` : label}
-    class:quiet={view.kind === "folder" && count === 0}
+    class:quiet={(view.kind === "folder" || view.kind === "tag") && count === 0}
     aria-current={currentHref === href ? "page" : undefined}
     onclick={(e) => handleLink(e, href)}
   >

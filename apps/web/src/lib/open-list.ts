@@ -15,7 +15,8 @@ export function openListScope(view: View, searchQuery: string): ArticleScope | n
     case "folder":
       return { folderId: view.id };
     case "tag":
-      return { tagId: view.id };
+      // タグの一覧は、先読みの順の一覧に入れない（docs/decisions/local-first.md の「記事の本文」）
+      return null;
     case "starred":
       return { starred: true };
     case "search":

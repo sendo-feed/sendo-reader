@@ -235,6 +235,35 @@ test.describe("サイドバーのタグの箱", () => {
     await expect(animeBox).toContainText("1");
     await expect(list.locator(".row")).toHaveCount(1);
     await expect(list.locator(".row")).toContainText("家の記事");
+
+    // 範囲の外の記事にしか付いていないタグの一覧では、名前を出さない
+    await select("Only Work");
+    await page.goto(`/tags/${anime.id}`);
+    await expect(list.locator("h2")).toContainText("Tags");
+    await expect(list.locator("h2")).not.toContainText("アニメ");
+    await expect(page).not.toHaveTitle(/アニメ/);
+    await expect(list.locator(".row")).toHaveCount(0);
+  });
+
+  test("同期の最後のほうのページでタグが届いても、タグの一覧を開いたまま待って出す", async ({
+    page,
+    context,
+  }) => {
+    const server = new FakeSendo();
+    const feed = server.subscribe({ url: "https://blog.example/feed.xml", title: "Blog" });
+    const article = server.deliver(feed.id, { title: "GPU の新製品" });
+    server.deliver(feed.id, { title: "天気" });
+    const ai = server.addTag("AI");
+    server.setArticleTag(article.id, ai.id, { kind: "auto", on: true });
+    // 1 ページに 1 行ずつ送る。タグと記事のタグは、最後のほうのページで届く
+    server.pageSize = 1;
+    await routeFakeSendo(context, server);
+    await page.goto(`/tags/${ai.id}`);
+    await signIn(page);
+    const list = page.locator(".article-list");
+    await expect(list.locator("h2")).toContainText("AI");
+    await expect(list.locator(".row")).toHaveCount(1);
+    await expect(page).toHaveURL(new RegExp(`/tags/${ai.id}$`));
   });
 
   test("手元にないタグの一覧を開くと、同期を取り終えたあとに All に戻す", async ({

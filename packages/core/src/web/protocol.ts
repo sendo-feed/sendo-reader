@@ -101,6 +101,7 @@ export const READER_METHODS = [
   "setContentStorageLimit",
   "setOpenList",
   "countUnread",
+  "countTags",
   "countReadSince",
   "setRead",
   "setReadMany",

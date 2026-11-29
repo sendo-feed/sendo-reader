@@ -3,6 +3,7 @@ import {
   type ArticleTranslation,
   type Feed,
   type Folder,
+  type TagCount,
   TRANSLATION_STATUSES,
   type UnreadCounts,
 } from "../models";
@@ -315,12 +316,7 @@ export async function countUnread(
      group by a.feed_id`,
     params,
   );
-  const counts: UnreadCounts = {
-    total: 0,
-    feeds: new Map(),
-    folders: new Map(),
-    tags: await countTagArticles(db, workspaceIds),
-  };
+  const counts: UnreadCounts = { total: 0, feeds: new Map(), folders: new Map() };
   for (const row of rows) {
     counts.total += row.unread;
     counts.feeds.set(row.feed_id, row.unread);
@@ -335,10 +331,10 @@ export async function countUnread(
  * タグごとに、範囲の内の記事のうち付いて見える記事の数と、そのうちの未読の数（docs/decisions/tags.md
  * の 6・7）。付いている記事のないタグは含まない
  */
-async function countTagArticles(
+export async function countTagArticles(
   db: Executor,
   workspaceIds?: readonly string[],
-): Promise<UnreadCounts["tags"]> {
+): Promise<Map<string, TagCount>> {
   const where: string[] = [];
   const params: SqlValue[] = [];
   addWorkspaceCondition(workspaceIds, where, params);

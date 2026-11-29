@@ -36,6 +36,7 @@ import {
   type ArticleQuery,
   type ArticleScope,
   countReadSince,
+  countTagArticles,
   countUnread,
   getArticle,
   getArticles,
@@ -95,6 +96,7 @@ import {
   TABLES,
   type Table,
   type Tag,
+  type TagCount,
   type TranslatedContent,
   type UnreadCounts,
   type User,
@@ -1661,6 +1663,14 @@ export class ReaderCore {
     return countUnread(this.#db, workspaceIds);
   }
 
+  /**
+   * タグごとの、付いて見える記事の数と、そのうちの未読の数を、今の範囲で数える（サイドバーのタグの
+   * 箱。docs/decisions/tags.md の 6・7）
+   */
+  countTags(workspaceIds?: readonly string[]): Promise<Map<string, TagCount>> {
+    return countTagArticles(this.#db, workspaceIds);
+  }
+
   // --- 記事の本文（sendo の docs/decisions/content.md の 6。差分同期には載らず、記事ごとに取る） ---
 
   /**
@@ -2203,7 +2213,6 @@ function normalizeOpenList(scope: ArticleScope | null): ArticleScope | null {
   if (
     !optionalString(scope.feedId) ||
     !optionalString(scope.folderId) ||
-    !optionalString(scope.tagId) ||
     !optionalString(scope.search) ||
     !(scope.starred === undefined || typeof scope.starred === "boolean") ||
     !(
@@ -2219,7 +2228,6 @@ function normalizeOpenList(scope: ArticleScope | null): ArticleScope | null {
   if (scope.workspaceIds !== undefined) normalized.workspaceIds = [...new Set(scope.workspaceIds)];
   if (scope.feedId !== undefined) normalized.feedId = scope.feedId;
   if (scope.folderId !== undefined) normalized.folderId = scope.folderId;
-  if (scope.tagId !== undefined) normalized.tagId = scope.tagId;
   if (scope.starred === true) normalized.starred = true;
   if (scope.search !== undefined) normalized.search = searchTerms(scope.search).join(" ");
   return normalized;

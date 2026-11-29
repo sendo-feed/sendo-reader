@@ -312,12 +312,18 @@
       case "tag":
         // タグは人ごとのもので範囲では絞らない。記事は今の範囲の購読のものだけ（tags.md の 7）。
         // まとめて既読はまだ置かない（scope は null）
+        // 名前を出すのは、範囲の内に付いて見える記事があると確かめられたときだけ（範囲の外のタグの
+        // 名前は出さない。docs/decisions/tags.md の 7、workspaces.md の 3）
         return {
           kind: "tag",
           query: { tagId: view.id, ...state },
-          title: reader.tagName(view.id) ?? "Tags",
+          title:
+            (workspaceIds === undefined ||
+            (reader.workspaceDataReady && (reader.tagCounts.get(view.id)?.total ?? 0) > 0)
+              ? reader.tagName(view.id)
+              : null) ?? "Tags",
           scope: null,
-          unread: reader.unread.tags.get(view.id)?.unread ?? 0,
+          unread: reader.tagCounts.get(view.id)?.unread ?? 0,
         };
       case "folder":
         return {

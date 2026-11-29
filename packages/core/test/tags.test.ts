@@ -1206,19 +1206,19 @@ describe("タグの箱の数と、タグで絞った一覧", () => {
 
   test("タグごとに、付いて見える記事の数とそのうちの未読の数を、今の範囲で数える", async () => {
     const { core, work, home, ai, anime } = await scoped();
-    const all = await core.countUnread();
-    expect(Object.fromEntries(all.tags)).toEqual({
+    const all = await core.countTags();
+    expect(Object.fromEntries(all)).toEqual({
       [ai.id]: { unread: 2, total: 3 },
       [anime.id]: { unread: 1, total: 1 },
     });
-    const inWork = await core.countUnread([work.id]);
-    expect(Object.fromEntries(inWork.tags)).toEqual({ [ai.id]: { unread: 1, total: 2 } });
-    const inHome = (await core.workspaceReadCounts([home.id], 0)).unread;
-    expect(Object.fromEntries(inHome.tags)).toEqual({
+    const inWork = await core.countTags([work.id]);
+    expect(Object.fromEntries(inWork)).toEqual({ [ai.id]: { unread: 1, total: 2 } });
+    const inHome = await core.countTags([home.id]);
+    expect(Object.fromEntries(inHome)).toEqual({
       [ai.id]: { unread: 1, total: 1 },
       [anime.id]: { unread: 1, total: 1 },
     });
-    expect((await core.countUnread([])).tags.size).toBe(0);
+    expect((await core.countTags([])).size).toBe(0);
   });
 
   test("タグで絞った一覧は、付いて見える記事だけを、今の範囲で、未読だけにも絞れる", async () => {
@@ -1236,13 +1236,13 @@ describe("タグの箱の数と、タグで絞った一覧", () => {
   test("既読にする、手で付け外しする（まだ送っていない操作も）と、数と一覧がすぐ変わる", async () => {
     const { core, ai, anime, a1, a2, a3 } = await scoped();
     await core.setRead(a1.id, true);
-    expect((await core.countUnread()).tags.get(ai.id)).toEqual({ unread: 1, total: 3 });
+    expect((await core.countTags()).get(ai.id)).toEqual({ unread: 1, total: 3 });
 
     await core.setArticleTag(a3.id, ai.id, "off");
     await core.setArticleTag(a1.id, anime.id, "on");
     expect(await core.countPending()).toBeGreaterThan(0);
-    expect((await core.countUnread()).tags.get(ai.id)).toEqual({ unread: 0, total: 2 });
-    expect((await core.countUnread()).tags.get(anime.id)).toEqual({ unread: 1, total: 2 });
+    expect((await core.countTags()).get(ai.id)).toEqual({ unread: 0, total: 2 });
+    expect((await core.countTags()).get(anime.id)).toEqual({ unread: 1, total: 2 });
     expect(ids(await core.listArticles({ tagId: ai.id }))).toEqual([a1.id, a2.id]);
     expect(ids(await core.listArticles({ tagId: anime.id }))).toEqual([a1.id, a3.id]);
 
@@ -1253,7 +1253,7 @@ describe("タグの箱の数と、タグで絞った一覧", () => {
     // 送っても、同期のあとも同じ
     await core.sync();
     expect(ids(await core.listArticles({ tagId: ai.id }))).toEqual([a1.id]);
-    expect((await core.countUnread()).tags.get(anime.id)).toEqual({ unread: 1, total: 2 });
+    expect((await core.countTags()).get(anime.id)).toEqual({ unread: 1, total: 2 });
   });
 
   test("同期でタグが付く・外れる・消えると、数と一覧が変わる", async () => {
@@ -1262,10 +1262,10 @@ describe("タグの箱の数と、タグで絞った一覧", () => {
     server.setArticleTag(a2.id, anime.id, { kind: "auto", on: true });
     await core.sync();
     expect(ids(await core.listArticles({ tagId: ai.id }))).toEqual([a2.id, a3.id]);
-    expect((await core.countUnread()).tags.get(anime.id)).toEqual({ unread: 1, total: 2 });
+    expect((await core.countTags()).get(anime.id)).toEqual({ unread: 1, total: 2 });
     server.deleteTag(anime.id);
     await core.sync();
-    expect((await core.countUnread()).tags.has(anime.id)).toBe(false);
+    expect((await core.countTags()).has(anime.id)).toBe(false);
     expect(await core.listArticles({ tagId: anime.id })).toEqual([]);
   });
 });

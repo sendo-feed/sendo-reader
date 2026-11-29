@@ -5,6 +5,7 @@ import {
   feedName,
   type SyncStatus,
   type Tag,
+  type TagCount,
   type UnreadCounts,
   type User,
   type Workspace,
@@ -18,12 +19,7 @@ import {
   settleWorkspaceSelection,
 } from "./workspace-selection";
 
-const emptyUnread = (): UnreadCounts => ({
-  total: 0,
-  feeds: new Map(),
-  folders: new Map(),
-  tags: new Map(),
-});
+const emptyUnread = (): UnreadCounts => ({ total: 0, feeds: new Map(), folders: new Map() });
 
 /**
  * 画面の状態。手元の DB を読み、変わったら読み直す（ネットワークは待たない）。
@@ -46,6 +42,9 @@ export class ReaderState {
   /** 手元のタグを読み終えたか（読み終える前は、タグの一覧のタグがないとは決めない） */
   tagsReady = $state(false);
   #tagRead = 0;
+  /** タグごとの、今の範囲で付いて見える記事の数と未読の数（サイドバーのタグの箱） */
+  tagCounts = $state.raw<Map<string, TagCount>>(new Map());
+  #tagCountRead = 0;
   workspaces = $state.raw<Workspace[]>([]);
   defaultWorkspaceId = $state<string | null>(null);
   defaultWorkspaceOnSubscribe = $state(false);
@@ -133,19 +132,21 @@ export class ReaderState {
       if (tables.has("workspaces") || tables.has("feeds") || tables.has("folders")) {
         void this.#loadWorkspaceData();
       }
+      if (tables.has("tags")) {
+        this.tagsVersion += 1;
+        // 読み直し終えるまでは、手元にタグがないとは決めない（同期の最後のページでタグが届いたとき、
+        // 古い一覧でタグの一覧を閉じない）
+        this.tagsReady = false;
+        void this.#loadTags();
+      }
       if (
         tables.has("articles") ||
         tables.has("feeds") ||
         tables.has("workspaces") ||
-        tables.has("folders")
+        tables.has("folders") ||
+        tables.has("tags")
       ) {
-        void this.#loadUnread();
-        this.articlesVersion += 1;
-      }
-      if (tables.has("tags")) {
-        this.tagsVersion += 1;
-        // タグの数（未読の数と一緒に読む）と、タグで絞った一覧も変わる
-        void this.#loadTags();
+        // タグが変わると、タグの数とタグで絞った一覧も変わる
         void this.#loadUnread();
         this.articlesVersion += 1;
       }
@@ -166,12 +167,8 @@ export class ReaderState {
       if (accountChanged || this.signedIn !== status.signedIn) {
         this.signedIn = status.signedIn;
         if (status.signedIn) void this.#loadAll();
-      } else if (
-        syncFinished &&
-        status.error === null &&
-        this.workspaceIds !== undefined &&
-        !this.workspaceScopeComplete
-      ) {
+      } else if (syncFinished && status.error === null && !this.workspaceScopeComplete) {
+        // 同期がそろったことは、範囲によらず読み直して知る（All でも、手元にないタグの一覧を閉じる）
         void this.#loadWorkspaceData();
       } else if (syncFinished && this.workspaceIds !== undefined) {
         void this.#loadUnread();
@@ -279,8 +276,10 @@ export class ReaderState {
       this.#createdFolderIds = [];
       this.allFeeds = [];
       ++this.#tagRead;
+      ++this.#tagCountRead;
       this.tags = [];
       this.tagsReady = false;
+      this.tagCounts = new Map();
       this.unread = emptyUnread();
       this.readToday = 0;
     }
@@ -326,6 +325,14 @@ export class ReaderState {
     await Promise.all([this.#loadWorkspaceData(), this.#loadUnread(), this.#loadTags()]);
   }
 
+  /** タグごとの数を、未読の数と同じ範囲で読む（アプリのバッジは未読の数だけを読み、これは数えない） */
+  async #loadTagCounts(ids: readonly string[] | undefined): Promise<void> {
+    const read = ++this.#tagCountRead;
+    const counts = await this.client.countTags(ids).catch(() => null);
+    if (read !== this.#tagCountRead || counts === null) return;
+    this.tagCounts = counts;
+  }
+
   async #loadTags(): Promise<void> {
     if (this.user === null) return;
     const read = ++this.#tagRead;
@@ -343,6 +350,8 @@ export class ReaderState {
     if (this.workspaceIds !== undefined) {
       this.unread = emptyUnread();
       this.readToday = 0;
+      ++this.#tagCountRead;
+      this.tagCounts = new Map();
     }
     const {
       workspaces,
@@ -372,6 +381,7 @@ export class ReaderState {
     const read = ++this.#unreadRead;
     if (this.workspaceIds !== undefined && !this.workspaceDataReady) return;
     const ids = this.visibleWorkspaceIds;
+    void this.#loadTagCounts(ids);
     const since = new Date().setHours(0, 0, 0, 0);
     if (ids !== undefined) {
       const { unread, readToday, cursor } = await this.client.workspaceReadCounts(ids, since);
