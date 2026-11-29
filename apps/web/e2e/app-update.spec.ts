@@ -337,6 +337,34 @@ test("Save a URL の窓を開いている間は知らせず、閉じたら知ら
   );
 });
 
+test("記事の画面のタグの窓を開いている間は知らせず、閉じたら知らせる", async ({
+  page,
+  context,
+}) => {
+  const server = new FakeSendo();
+  const feed = server.subscribe({ url: "https://blog.example/feed.xml", title: "Blog" });
+  const article = server.deliver(feed.id, { title: "GPU の新製品", publishedAt: Date.now() });
+  const tag = server.addTag("AI");
+  server.setArticleTag(article.id, tag.id, { kind: "auto", on: true });
+  await routeFakeSendo(context, server);
+  const loads = await openVersionA(page, READER, true);
+  const before = loads();
+  await page.locator(".article-list .row .item").first().click();
+  await page.locator(".article-view").getByRole("button", { name: "Edit tags" }).click();
+  const dialog = page.getByRole("dialog", { name: "Tags" });
+  await expect(dialog).toBeVisible();
+  await switchToVersionB(page);
+  await page.waitForTimeout(500);
+  await expect(updateNotice(page)).toHaveCount(0);
+  await expect(dialog).toBeVisible();
+  expect(loads()).toBe(before);
+  // 閉じたら、同じ画面のまま出る（読み込み直してはいない）
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(updateNotice(page)).toBeVisible();
+  expect(loads()).toBe(before);
+});
+
 test.describe("狭い画面", () => {
   test.use({ viewport: { width: 390, height: 780 } });
 

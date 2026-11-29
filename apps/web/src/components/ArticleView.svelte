@@ -18,6 +18,7 @@
   import { layout, reducedMotion, scrollTopOf, scrollToTop } from "../lib/layout.svelte";
   import type { ArticleListState } from "../lib/list.svelte";
   import { type ArticleSwipe, prefs } from "../lib/prefs.svelte";
+  import { reloadGuard } from "../lib/reload-guard.svelte";
   import { handleLink, router, viewHref } from "../lib/router.svelte";
   import { articleTranslationLabel, translationFailureText } from "../lib/translation";
   import { xEmbedOrigin } from "../lib/x-embed";
@@ -753,6 +754,8 @@
   const allTags = $derived(article !== null && tags?.articleId === article.id ? tags.items : []);
   const articleTags = $derived(allTags.filter((tag) => tag.attached));
   let tagsOpen = $state(false);
+  // 窓を開いている間は、新しい版への切り替えや通知で読み込み直さない（docs/decisions/ui.md の 5）
+  $effect(() => (tagsOpen ? reloadGuard.hold() : undefined));
 
   /**
    * 記事のタグを手で付ける・外す・自動に戻す（docs/decisions/tags.md の 3・5）。押したらすぐ画面に
