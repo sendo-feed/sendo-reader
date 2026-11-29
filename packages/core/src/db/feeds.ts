@@ -48,33 +48,3 @@ export async function setAutoTaggingAvailable(db: Executor, available: boolean):
   else await deleteSetting(db, AUTO_TAGGING_AVAILABLE_KEY);
   return true;
 }
-
-/** sendo から autoTagging を受け取っていない購読があるか */
-export async function hasUnknownAutoTagging(db: Executor): Promise<boolean> {
-  const [row] = await db.all<{ id: string }>(
-    "select id from feeds where auto_tagging is null limit 1",
-  );
-  return row !== undefined;
-}
-
-/**
- * GET /feeds の応答の autoTagging を、まだ受け取っていない購読（null の行）にだけ置く。値のある行は、
- * 同期で届いたか手元で切り替えた値なので、応答より新しいことがある（上書きしない）。置いたら true
- */
-export async function fillAutoTagging(
-  tx: Executor,
-  items: readonly { id: string; autoTagging: boolean }[],
-): Promise<boolean> {
-  const rows = await tx.all<{ id: string }>(
-    `update feeds set auto_tagging = json_extract(item.value, '$.autoTagging')
-     from json_each(?) as item
-     where feeds.id = json_extract(item.value, '$.id') and feeds.auto_tagging is null
-     returning feeds.id`,
-    [
-      JSON.stringify(
-        items.map(({ id, autoTagging }) => ({ id, autoTagging: autoTagging ? 1 : 0 })),
-      ),
-    ],
-  );
-  return rows.length > 0;
-}

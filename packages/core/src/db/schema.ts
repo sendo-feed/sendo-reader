@@ -392,8 +392,7 @@ const migrations: readonly (readonly string[])[] = [
   [
     // 購読ごとの、自動のタグを付けるか（sendo の docs/decisions/auto-tagging.md の 9。1 は付ける、
     // 0 は付けない）。null は sendo から受け取っていない（付けるとして扱う）。すでに手元にある行は
-    // null のまま。購読が変わらないと同期では届かないので、同期のあとに GET /feeds で埋める
-    // （sync/pull.ts の confirmAutoTagging）
+    // null のまま（その購読がもう一度届くまで）
     "alter table feeds add column auto_tagging integer",
   ],
 ];
