@@ -659,3 +659,29 @@ test("Offline の上限を変えられなかったら、選択欄が前の値に
   await expect(limit.locator("option:checked")).toHaveText("Off");
   await expect(page.getByRole("alert")).toHaveCount(0);
 });
+
+/**
+ * 購読の管理と設定は、開いたときに読み込む（docs/decisions/performance.md の 1）。読み込めなかった
+ * ときは、その文と Reload を出し、読み込めるようになれば Reload で開ける
+ */
+test("設定の画面のファイルを読み込めなかったら、その文と Reload を出す", async ({
+  page,
+  context,
+}) => {
+  const server = new FakeSendo();
+  await routeFakeSendo(context, server);
+  let broken = true;
+  await context.route(/\/assets\/Settings-[^/]+\.js$/, async (route) => {
+    if (broken) await route.abort("failed");
+    else await route.fallback();
+  });
+  await page.goto("/");
+  await signIn(page);
+  await page.getByRole("link", { name: "Settings" }).click();
+  const alert = page.getByRole("alert").filter({ hasText: "この画面を読み込めませんでした" });
+  await expect(alert).toBeVisible();
+
+  broken = false;
+  await alert.getByRole("button", { name: "Reload" }).click();
+  await expect(page.getByRole("tab", { name: "Connections", exact: true })).toBeVisible();
+});
