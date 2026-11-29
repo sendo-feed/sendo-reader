@@ -150,7 +150,7 @@ describe("Manage semantic tags の並び", () => {
     expect(queue.returned.map((item) => item.candidate.key)).toEqual(["share"]);
     calls[2]?.reply.resolve([OK]);
     await flush();
-    queue.dismissReturned();
+    queue.candidatesRead();
     expect(queue.returned).toEqual([]);
     close();
   });
@@ -211,13 +211,28 @@ describe("Manage semantic tags の並び", () => {
     expect(queue.returned.at(-1)).toEqual({ candidate: candidate("rust"), reason: EXPIRED_TEXT });
     expect(reloadGuard.held).toBe(false);
 
-    // 手元を消したら（ログインし直して別のユーザーになったなど）、また送る
+    // 別のタブで同じユーザーでログインし直し、候補の一覧を読めたら、また送る（手元は消えない）
+    queue.candidatesRead();
+    queue.push("exclude", candidate("rust"), ME);
+    expect(calls[1]?.actions.map((a) => a.key)).toEqual(["rust"]);
+    calls[1]?.reply.resolve([OK]);
+    await flush();
+    expect(reloadGuard.held).toBe(false);
+    close();
+  });
+
+  test("401 で止めたあと、手元を消したら（別のユーザーでログインし直した）、また送る", async () => {
+    const { fake, calls, clear } = client();
+    const queue = new TagCandidateQueue(fake);
+    queue.push("exclude", candidate("share"), ME);
+    calls[0]?.reply.resolve([EXPIRED]);
+    await flush();
     clear();
     queue.push("exclude", candidate("rust"), "user-2");
     expect(calls[1]?.userId).toBe("user-2");
     calls[1]?.reply.resolve([OK]);
     await flush();
-    close();
+    expect(reloadGuard.held).toBe(false);
   });
 
   test("送っている間に手元を消した知らせが来たら、並びも結果も捨て、そのあと押した分は送る", async () => {
@@ -250,17 +265,28 @@ describe("Manage semantic tags の並び", () => {
     close();
   });
 
-  test("知らせより先に、ユーザーが替わった結果が届いたら、並んでいる分も渡さずに捨てる", async () => {
-    const { fake, calls } = client();
+  test("知らせより先にユーザーが替わった結果が届いたら、そのユーザーの分だけを捨て、替わったあとに押した分は送る", async () => {
+    const { fake, calls, clear } = client();
     const queue = new TagCandidateQueue(fake);
     const close = queue.open();
     queue.push("promote", candidate("rust"), ME);
     queue.push("exclude", candidate("share"), ME);
+    queue.push("exclude", candidate("click"), "user-2");
     calls[0]?.reply.resolve([CHANGED]);
     await flush();
-    expect(calls).toHaveLength(1);
+    // 前のユーザーの share は渡さず、替わったあとのユーザーの click は渡す
+    expect(calls.map((c) => [c.userId, c.actions.map((a) => a.key)])).toEqual([
+      [ME, ["rust"]],
+      ["user-2", ["click"]],
+    ]);
     expect(queue.returned).toEqual([]);
+    expect(reloadGuard.held).toBe(true);
+    // そのあと知らせが届く（本番の順）。並びをすべて捨てる
+    clear();
+    calls[1]?.reply.resolve([OK]);
+    await flush();
     expect(queue.remaining).toBe(0);
+    expect(queue.returned).toEqual([]);
     expect(reloadGuard.held).toBe(false);
     close();
   });

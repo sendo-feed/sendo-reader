@@ -42,7 +42,10 @@
     return shown.sort((a, b) => b.count - a.count || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
   });
 
-  /** 押した。押したときの手元のユーザーに結んで並べる（替わったあとは送らない） */
+  /**
+   * 押した。押したときの手元のユーザーに結んで並べる（替わったあとは送らない）。この画面はログイン
+   * している間だけ出るので、手元のユーザーはいる
+   */
   function press(kind: "promote" | "exclude", candidate: TagCandidate) {
     const userId = reader.user?.id;
     if (userId !== undefined) queue.push(kind, candidate, userId);
@@ -59,8 +62,9 @@
       const items = await reader.client.listTagCandidates();
       if (read === candidateRead) {
         candidates = items;
-        // 送れずに戻した候補は sendo に残っているので、読み直した一覧に出る。理由は捨てる
-        queue.dismissReturned();
+        // 送れずに戻した候補は sendo に残っているので、読み直した一覧に出る。理由は捨て、
+        // 401 で止めていたら解く
+        queue.candidatesRead();
       }
     } catch (error) {
       if (read === candidateRead) loadError = describeError(error);

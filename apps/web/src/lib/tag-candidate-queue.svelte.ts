@@ -33,7 +33,7 @@ export interface ReturnedCandidate {
  * - ログアウトとユーザーの切り替えでは、並びも戻した候補も捨てる（onCleared か、core が返す
  *   account_changed の、先に届いたほうで）
  * - 401（セッションが切れた）なら、まとまりの残りと並んでいる分を送らずに戻し、ログインし直すまで
- *   （読み込み直すか、手元を消すまで）押した分もその場で戻す
+ *   （候補の一覧を読めるか、読み込み直すか、手元を消すまで）押した分もその場で戻す
  */
 export class TagCandidateQueue {
   /** 並んでいて、まだ core に渡していない分 */
@@ -104,9 +104,14 @@ export class TagCandidateQueue {
     };
   }
 
-  /** 候補の一覧を読み直した。戻した候補の理由を捨てる（送れていないので、読み直した一覧に出る） */
-  dismissReturned(): void {
+  /**
+   * 候補の一覧を読めた。戻した候補の理由を捨てる（送れていないので、読み直した一覧に出る）。読めた
+   * のはセッションが有効だからなので、401 で止めていたら解く（別のタブで同じユーザーでログインし
+   * 直したとき。手元は消えないので onCleared は来ない）
+   */
+  candidatesRead(): void {
     this.returned = [];
+    this.#stopped = null;
   }
 
   async #drain(): Promise<void> {
@@ -125,8 +130,11 @@ export class TagCandidateQueue {
         // 送っている間にログアウトしたか、ユーザーが替わった。前のユーザーの候補は出さない
         if (generation !== this.#generation) return;
         if (results.some((result) => !result.ok && result.code === ACCOUNT_CHANGED)) {
-          this.#clear();
-          return;
+          // 押したときのユーザーではなくなった。そのユーザーの分だけを捨てる（全部を捨てるのは
+          // onCleared。替わったあとのユーザーが押した分は送る）
+          this.sending = [];
+          this.queued = this.queued.filter((item) => item.userId !== userId);
+          continue;
         }
         const failed: { item: QueuedCandidate; reason: string }[] = [];
         batch.forEach((item, i) => {
