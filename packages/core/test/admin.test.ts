@@ -22,21 +22,24 @@ function setup({ admin = true }: { admin?: boolean } = {}) {
 }
 
 describe("管理者か（GET /me の isAdmin）", () => {
-  test("ADMIN_EMAILS にあるユーザーは true、ないユーザーは false", async () => {
-    expect(await setup().account.isAdmin()).toBe(true);
-    expect(await setup({ admin: false }).account.isAdmin()).toBe(false);
+  test("ADMIN_EMAILS にあるユーザーは true、ないユーザーは false。セッションのユーザーも返す", async () => {
+    expect(await setup().account.meAdmin()).toEqual({
+      user: { id: USER.id, email: USER.email },
+      isAdmin: true,
+    });
+    expect((await setup({ admin: false }).account.meAdmin()).isAdmin).toBe(false);
   });
 
   test("isAdmin のない古い sendo では false", async () => {
     const { server, account } = setup();
     server.adminSupported = false;
-    expect(await account.isAdmin()).toBe(false);
+    expect((await account.meAdmin()).isAdmin).toBe(false);
   });
 
   test("ログインしていなければ unauthorized", async () => {
     const { server, account } = setup();
     server.cookie = null;
-    const error = (await account.isAdmin().catch((e: unknown) => e)) as ApiError;
+    const error = (await account.meAdmin().catch((e: unknown) => e)) as ApiError;
     expect(error.kind).toBe("unauthorized");
   });
 });

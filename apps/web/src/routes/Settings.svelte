@@ -5,7 +5,6 @@
   import Grants from "../components/settings/Grants.svelte";
   import Notifications from "../components/settings/Notifications.svelte";
   import Reading from "../components/settings/Reading.svelte";
-  import SystemLink from "../components/settings/SystemLink.svelte";
   import Tokens from "../components/settings/Tokens.svelte";
   import { confirmAccount } from "../lib/account";
   import { useReader } from "../lib/context";
@@ -164,9 +163,6 @@
       {/if}
     </div>
   {/each}
-  {#key reader.user?.id}
-    <SystemLink />
-  {/key}
   <p class="version">
     Version {version.commit} (<time datetime={version.builtAt}>{builtAt}</time>)
   </p>

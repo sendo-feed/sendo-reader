@@ -4,6 +4,7 @@ import {
   errorFromBody,
   type SendoApi,
   type SendoApiOptions,
+  toUser,
 } from "./api/client";
 import type { components } from "./api/schema.gen";
 import type { User } from "./models";
@@ -120,13 +121,17 @@ export function createAccountApi(options: SendoApiOptions) {
     },
 
     /**
-     * セッションのユーザーが sendo の管理者か（GET /me の isAdmin。docs/decisions/system.md の 1）。
-     * isAdmin のない古い sendo では false。ログインしていなければ ApiError（unauthorized）
+     * セッションのユーザーと、そのユーザーが sendo の管理者か（GET /me の isAdmin。docs/decisions/system.md の 1）。
+     * isAdmin のない古い sendo では false。画面は、ユーザーが手元のユーザーと同じときだけ管理者として扱う。
+     * ログインしていなければ ApiError（unauthorized）
      */
-    async isAdmin(signal?: AbortSignal): Promise<boolean> {
+    async meAdmin(signal?: AbortSignal): Promise<{ user: User; isAdmin: boolean }> {
       const { data, error, response } = await api.client(signal).GET("/me");
       if (data === undefined) throw errorFromBody(response.status, error);
-      return (data as { isAdmin?: unknown } | null)?.isAdmin === true;
+      return {
+        user: toUser(data),
+        isAdmin: (data as { isAdmin?: unknown } | null)?.isAdmin === true,
+      };
     },
 
     getDiscord(signal?: AbortSignal): Promise<DiscordIntegration> {
