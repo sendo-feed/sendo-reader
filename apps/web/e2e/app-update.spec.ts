@@ -70,6 +70,8 @@ async function copyDist(
   brokenPrecache = false,
 ): Promise<string> {
   const target = path.join(directory, version);
+  // 同じ版をもう一度配るときも、ビルドからやり直す（前に名前を替えたファイルを残さない）
+  await rm(target, { recursive: true, force: true });
   await cp(DIST, target, { recursive: true });
   const index = path.join(target, "index.html");
   const html = await readFile(index, "utf8");
@@ -118,11 +120,16 @@ async function copyDist(
       renames.set(name, name.replace(/\.js$/, `-${version}.js`));
     }
   }
+  // 入口と、開いたときに読み込む 3 つの画面（チャンクの名前の付け方が変わったら、ここで気づく）
+  if (renames.size !== 4)
+    throw new Error(`名前を替える画面のファイルが見つからない：${[...renames.keys()]}`);
   for (const name of await readdir(assets)) {
     if (!name.endsWith(".js")) continue;
-    let text = await readFile(path.join(assets, name), "utf8");
+    const source = await readFile(path.join(assets, name), "utf8");
+    let text = source;
     for (const [from, to] of renames) text = text.replaceAll(from, to);
     const renamed = renames.get(name) ?? name;
+    if (text === source && renamed === name) continue;
     await writeFile(path.join(assets, renamed), text);
     if (renamed !== name) await rm(path.join(assets, name));
   }
@@ -408,6 +415,33 @@ test("新しい版に替わったあとの古い版のタブで、まだ開い�
   ]);
   expect(await version(page)).toBe("b");
   await expect(page.getByRole("tab", { name: "Connections", exact: true })).toBeVisible();
+});
+
+test("古い版のタブで画面を読めなかった表示の間は、知らせず読み込み直さず、ほかの画面に移ると知らせる", async ({
+  page,
+}) => {
+  const loads = await openVersionA(page, READER, true);
+  const before = loads();
+  await switchToVersionB(page);
+  await expect(updateNotice(page)).toBeVisible();
+  // Manage semantic tags は、パスでは読み込み直しを止めない画面。読めなかった表示の印で止める
+  await page.getByRole("link", { name: "Manage semantic tags" }).click();
+  const failed = page.getByRole("alert").filter({ hasText: "この画面を読み込めませんでした" });
+  await expect(failed).toBeVisible();
+  await expect(updateNotice(page)).toHaveCount(0);
+  await changeVisibility(page, "hidden");
+  await changeVisibility(page, "visible");
+  await page.waitForTimeout(500);
+  expect(loads()).toBe(before);
+  expect(await version(page)).toBe("a");
+  // ほかの画面に移ると、印が外れて知らせる（その場では読み込み直さない）
+  await page.getByRole("link", { name: "All", exact: true }).click();
+  await expect(failed).toHaveCount(0);
+  await expect(updateNotice(page)).toBeVisible();
+  expect(loads()).toBe(before);
+  // 裏に回ると、自動で新しい版に切り替わる
+  await Promise.all([page.waitForEvent("load"), bringToFront(page)]);
+  expect(await version(page)).toBe("b");
 });
 
 test("Manage semantic tags で答えを待っている間は知らせず、答えが来たら知らせる", async ({
