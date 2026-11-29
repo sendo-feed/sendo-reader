@@ -96,7 +96,8 @@ test("一覧から開いていない記事を閉じると、項目を置き換�
   await page.goto("/");
   await signIn(page);
   await expect(page.locator(".article-list").getByText(TITLE, { exact: true })).toBeVisible();
-  // 通知から開いたときと同じく、一覧から開いた印のない項目で記事を出す
+  // 記事の URL を開いたときと同じく、一覧から開いた印のない項目で記事を出す（開いている画面で通知を
+  // 受けたときの router.navigate の道は、test/router.test.ts で確かめる）
   await page.goto("/?article=edge-article");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(TITLE);
   const length = await page.evaluate(() => history.length);
