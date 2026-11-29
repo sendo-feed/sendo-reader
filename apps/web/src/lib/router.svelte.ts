@@ -95,7 +95,10 @@ class Router {
     if (marked !== null) {
       history.replaceState(history.state, "", marked.url);
       this.url = marked.url;
-      if (marked.articleId !== null) noteNotificationOpen(marked.articleId);
+      if (marked.articleId !== null) {
+        noteNotificationOpen(marked.articleId);
+        noteCoveredArticle();
+      }
     }
     this.#key = keyOf(history.state) ?? this.#stamp();
     this.#entered = positionOf(history.state);
@@ -105,7 +108,19 @@ class Router {
       this.#key = keyOf(history.state) ?? this.#stamp();
       this.#entered = { ...positionOf(history.state), ...this.#memory.get(this.#key) };
       this.url = new URL(location.href);
+      // 同じ文書の中を移ったら、覚えを終える（あとでその項目を読み込み直しても、記事を閉じない）
+      forgetCoveredArticle();
     });
+    // 通知の URL で読み込んだ文書の下になった記事の項目に、「戻る」で来た。記事を閉じて一覧にする。
+    // 読み込み直して来たときはここで、bfcache から戻ったときは pageshow で確かめる。覚えはここでは
+    // 消さない（Safari は bfcache から戻るとすぐ読み込み直すので、そのあとの起動でも確かめる）
+    const closeCovered = () => {
+      if (this.articleId !== null && isCoveredArticle()) this.openArticle(null);
+    };
+    window.addEventListener("pageshow", (event) => {
+      if (event.persisted) closeCovered();
+    });
+    closeCovered();
   }
 
   /** 鍵のない項目（前の版が足した項目）に、鍵を付ける */
@@ -141,10 +156,10 @@ class Router {
    * いまの項目を、別の画面の新しい項目として置き換える。鍵を替えるので、前の画面の位置
    * （history.state と #memory の写し）は引き継がない
    */
-  #replaceWith(url: URL): void {
+  #replaceWith(url: URL, state: Record<string, unknown> = {}): void {
     this.#memory.delete(this.#key);
     this.#key = crypto.randomUUID();
-    history.replaceState({ key: this.#key }, "", url);
+    history.replaceState({ ...state, key: this.#key }, "", url);
     this.#entered = {};
     this.url = url;
   }
@@ -235,12 +250,21 @@ class Router {
    * 重なって、同じ記事を 2 回開こうとすることがあり、2 回とも項目を足すと、「戻る」で同じ記事が出るため。
    * 覚えは置き直し、画面に確かめ直させる。記事を出していれば、確かめ直しで覚えを終える（あとで範囲を
    * 狭めても知らせない）。まだ待っている（印のない記事の URL で開いて、記事が届いていない）なら、
-   * 範囲の外と分かったときに、通知の記事として知らせる
+   * 範囲の外と分かったときに、通知の記事として知らせる。
+   * 別の記事を出しているときも、履歴を足さず、その記事の項目を置き換える（一覧の中で記事から記事へ
+   * 移るときと同じ）。足すと「一覧 → 前の記事 → 通知の記事」になり、最初の「戻る」で一覧に戻らない
+   * ため。一覧から開いた印は引き継ぎ（閉じると、元の一覧に履歴を戻る）、前の記事の位置は引き継がない
    */
   openNotified(id: string): void {
     noteNotificationOpen(id);
     this.notified += 1;
-    if (this.articleId !== id) this.navigate(articlePath(id));
+    if (this.articleId === id) return;
+    if (this.articleId === null) {
+      this.navigate(articlePath(id));
+      return;
+    }
+    const opened = (history.state as { opened?: unknown } | null)?.opened === true;
+    this.#replaceWith(new URL(articlePath(id), location.href), opened ? { opened: true } : {});
   }
 
   /**
@@ -268,6 +292,63 @@ class Router {
       this.#leave();
       this.#push({ opened: true, list: positionOf(history.state).list }, next);
     }
+  }
+}
+
+/**
+ * 通知の URL で読み込んだ文書の、1 つ前の履歴の項目（Navigation API の鍵）を覚える名前。
+ * iPhone のホーム画面のアプリでは、前に出ているときに通知を押すと、OS が通知の navigate の URL を
+ * 同じ窓で読み込む（docs/decisions/push-receive.md の 2・3）。記事を出していたなら、履歴は
+ * 「一覧 → 前の記事 → 通知の記事（新しい文書）」になり、前の文書の項目は、新しい文書からは置き換え
+ * られない。そこで、1 つ前の項目を覚えておき、「戻る」でその項目に来たときに記事を出していれば、
+ * 記事を閉じて一覧にする。Navigation API のないブラウザーでは何もしない（前の記事に戻る）
+ */
+const COVERED_ENTRY = "sendo-reader:notification-covered-entry";
+
+/** Navigation API のうち、使うところ */
+interface NavigationLike {
+  readonly currentEntry: { readonly key: string; readonly index: number } | null;
+  entries(): { readonly key: string }[];
+}
+
+function navigationApi(): NavigationLike | null {
+  const api = (globalThis as { navigation?: NavigationLike }).navigation;
+  return api !== undefined && typeof api.entries === "function" ? api : null;
+}
+
+/**
+ * 通知の URL で読み込んだ文書の 1 つ前の項目を覚える（なければ、覚えを消す）。ほかの文書の項目の URL は
+ * 読めない（Referrer-Policy が no-referrer の文書の項目は、url が null になる）ので、記事の項目かは、
+ * その項目に来たときに確かめる
+ */
+function noteCoveredArticle(): void {
+  try {
+    const api = navigationApi();
+    const current = api?.currentEntry ?? null;
+    if (api === null || current === null) return;
+    const previous = api.entries()[current.index - 1];
+    if (previous !== undefined) sessionStorage.setItem(COVERED_ENTRY, previous.key);
+    else sessionStorage.removeItem(COVERED_ENTRY);
+  } catch {
+    // 覚えられなければ、「戻る」で前の記事に戻る
+  }
+}
+
+/** いまの項目が、覚えた項目なら true */
+function isCoveredArticle(): boolean {
+  try {
+    const key = sessionStorage.getItem(COVERED_ENTRY);
+    return key !== null && navigationApi()?.currentEntry?.key === key;
+  } catch {
+    return false;
+  }
+}
+
+function forgetCoveredArticle(): void {
+  try {
+    sessionStorage.removeItem(COVERED_ENTRY);
+  } catch {
+    // 消せなくても、記事を出していない項目では何もしない
   }
 }
 
