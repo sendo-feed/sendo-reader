@@ -5,7 +5,11 @@
   import { startSignIn } from "../../lib/login";
 
   /** sendo に聞けなかったときの表示。届かなければ読み込み直し、セッションが切れていればログインし直す */
-  let { error, retry }: { error: unknown; retry: () => void } = $props();
+  let {
+    error,
+    retry,
+    retryLabel = "Reload",
+  }: { error: unknown; retry: () => void; retryLabel?: string } = $props();
 
   const reader = useReader();
   const unauthorized = $derived(error instanceof ApiError && error.kind === "unauthorized");
@@ -25,7 +29,7 @@
   {#if unauthorized}
     <button type="button" onclick={signInAgain}>Sign in again</button>
   {:else}
-    <button type="button" onclick={retry}>Reload</button>
+    <button type="button" onclick={retry}>{retryLabel}</button>
   {/if}
 </div>
 

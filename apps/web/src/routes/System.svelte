@@ -1,0 +1,316 @@
+<script lang="ts">
+  import Problem from "../components/settings/Problem.svelte";
+  import { admin } from "../lib/admin";
+  import { formatBytes } from "../lib/content-storage.svelte";
+  import { describeError } from "../lib/errors";
+  import { formatDateTime, fromNow, truncate } from "../lib/format";
+  import { StatusPoller } from "../lib/system-status.svelte";
+
+  /**
+   * System の画面（docs/decisions/system.md）。sendo の管理者が、裏の仕事が進んでいるか、詰まっていないかを
+   * 確かめる。sendo のその時の値なので、手元に置かず、開くたびに sendo に聞く（2）。今の状態は、画面が
+   * 見えている間だけ 15 秒ごとに読み直す（3）。管理者でない（403）か、管理者の API のない古い sendo（404）
+   * なら、中身を出さず、読み直しも止める（6）。
+   *
+   * 仕組みの名前と仕事の種類は sendo から来た文字なので、プレーンテキストのまま出す。
+   */
+  const poller = new StatusPoller((signal) => admin.status(signal));
+  $effect(() => poller.start());
+
+  const status = $derived(poller.status);
+
+  function percent(used: number, limit: number): string {
+    if (limit === 0) return "";
+    return ` (${Math.round((used / limit) * 100)}%)`;
+  }
+</script>
+
+{#snippet time(ms: number | null)}
+  {#if ms === null}
+    <span class="muted">—</span>
+  {:else}
+    <time datetime={new Date(ms).toISOString()} title={formatDateTime(ms)}>{fromNow(ms)}</time>
+  {/if}
+{/snippet}
+
+<main class="system">
+  <header>
+    <h1>System</h1>
+    <p class="lead">
+      Sendo の裏の仕事の今の状態です。開いている間、15
+      秒ごとに読み直します。インターネット接続が必要です。
+    </p>
+  </header>
+
+  {#if poller.fatal === "admin_required"}
+    <p class="message" role="alert">この画面は管理者だけが見られます。</p>
+  {:else if poller.fatal === "unavailable"}
+    <p class="message" role="alert">この sendo は System の画面に対応していません。</p>
+  {:else if status === null}
+    {#if poller.error !== null}
+      <Problem error={poller.error} retry={() => poller.retry()} retryLabel="Retry" />
+    {:else}
+      <p class="muted" role="status">読み込んでいます…</p>
+    {/if}
+  {:else}
+    <p class="meta">
+      Collected {@render time(status.collectedAt)} · Last sample {@render time(status.lastSampleAt)}
+    </p>
+    {#if poller.error !== null}
+      <div class="stale" role="alert">
+        <p>読み直せませんでした。前の値を出しています。{describeError(poller.error)}</p>
+        <button type="button" disabled={poller.loading} onclick={() => poller.retry()}>
+          Retry
+        </button>
+      </div>
+    {/if}
+
+    <section aria-labelledby="system-backlogs">
+      <h2 id="system-backlogs">Backlogs</h2>
+      <p class="note">ジョブの表の外に待ちを持つ仕組みごとの、待っている数です。</p>
+      {#if status.backlogs.length === 0}
+        <p class="muted">仕組みの報告はありません。</p>
+      {:else}
+        <div class="scroll">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Name</th>
+                <th scope="col" class="number">Pending</th>
+                <th scope="col">Oldest</th>
+                <th scope="col">Last progress</th>
+              </tr>
+            </thead>
+            <tbody>
+              {#each status.backlogs as backlog, index (index)}
+                <tr>
+                  <th scope="row">{truncate(backlog.name, 64)}</th>
+                  <td class="number">{backlog.pending.toLocaleString()}</td>
+                  <td>{@render time(backlog.oldestPendingAt)}</td>
+                  <td>{@render time(backlog.lastProgressAt)}</td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        </div>
+      {/if}
+    </section>
+
+    <section aria-labelledby="system-queue">
+      <h2 id="system-queue">Job queue</h2>
+      <p class="note">
+        仕事の種類ごとの数です。Due は時期の来た仕事、Retry due
+        は借りの期限が切れたかやり直しの時期が来た仕事、Scheduled は時刻を指定して積んだ仕事、Leased
+        は動いているかやり直しを待っている仕事です。
+      </p>
+      {#if status.jobQueue.length === 0}
+        <p class="muted">ジョブの表は空です。</p>
+      {:else}
+        <div class="scroll">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Type</th>
+                <th scope="col" class="number">Due</th>
+                <th scope="col">Oldest due</th>
+                <th scope="col" class="number">Retry due</th>
+                <th scope="col" class="number">Scheduled</th>
+                <th scope="col" class="number">Leased</th>
+              </tr>
+            </thead>
+            <tbody>
+              {#each status.jobQueue as item, index (index)}
+                <tr>
+                  <th scope="row">{truncate(item.type, 64)}</th>
+                  <td class="number">{item.unclaimedDue.toLocaleString()}</td>
+                  <td>{@render time(item.oldestUnclaimedDueAt)}</td>
+                  <td class="number">{item.claimedDue.toLocaleString()}</td>
+                  <td class="number">{item.unclaimedScheduled.toLocaleString()}</td>
+                  <td class="number">{item.claimedPending.toLocaleString()}</td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        </div>
+      {/if}
+    </section>
+
+    <section aria-labelledby="system-running">
+      <h2 id="system-running">Running</h2>
+      {#if status.running.length === 0}
+        <p class="muted">いま動いている仕事はありません。</p>
+      {:else}
+        <div class="scroll">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Type</th>
+                <th scope="col" class="number">Attempt</th>
+                <th scope="col">Started</th>
+              </tr>
+            </thead>
+            <tbody>
+              {#each status.running as job, index (index)}
+                <tr>
+                  <th scope="row">{truncate(job.type, 64)}</th>
+                  <td class="number">{job.attempt}</td>
+                  <td>{@render time(job.startedAt)}</td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        </div>
+      {/if}
+    </section>
+
+    <section aria-labelledby="system-resources">
+      <h2 id="system-resources">Storage and memory</h2>
+      <dl class="resources">
+        <div>
+          <dt>Storage</dt>
+          <dd>
+            {formatBytes(status.storage.usedBytes)}
+            / {formatBytes(status.storage.limitBytes)}{percent(
+              status.storage.usedBytes,
+              status.storage.limitBytes,
+            )}
+          </dd>
+        </div>
+        <div>
+          <dt>Database file</dt>
+          <dd>{formatBytes(status.storage.databaseBytes)}</dd>
+        </div>
+        <div>
+          <dt>Memory (RSS)</dt>
+          <dd>{formatBytes(status.memory.rssBytes)}</dd>
+        </div>
+        <div>
+          <dt>Heap used</dt>
+          <dd>{formatBytes(status.memory.heapUsedBytes)}</dd>
+        </div>
+      </dl>
+    </section>
+  {/if}
+</main>
+
+<style>
+  .system {
+    display: grid;
+    /* 表が画面より広がらないようにする（広い表は、表の入れ物の中で横に動かす） */
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.5rem;
+    align-content: start;
+    padding: 2rem 2.5rem 3rem;
+    overflow-y: auto;
+  }
+
+  /* 狭い画面では、ページ全体を動かす（docs/decisions/ui.md の 6） */
+  @media (max-width: 56rem) {
+    .system {
+      padding: 1.5rem 1rem 2rem;
+      overflow-y: visible;
+    }
+  }
+
+  h1 {
+    margin: 0;
+    font-size: 1.5rem;
+    letter-spacing: -0.025em;
+  }
+
+  h2 {
+    margin: 0;
+    font-size: 1rem;
+  }
+
+  section {
+    display: grid;
+    gap: 0.5rem;
+  }
+
+  .lead,
+  .note,
+  .meta,
+  .muted {
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.875rem;
+  }
+
+  .lead {
+    margin-top: 0.25rem;
+  }
+
+  .message {
+    margin: 0;
+  }
+
+  .stale {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    align-items: center;
+    color: var(--danger);
+    font-size: 0.875rem;
+  }
+
+  .stale p {
+    margin: 0;
+  }
+
+  .scroll {
+    overflow-x: auto;
+  }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.875rem;
+  }
+
+  th,
+  td {
+    text-align: left;
+    border-bottom: 1px solid var(--border);
+    padding: 0.5rem;
+    white-space: nowrap;
+  }
+
+  thead th {
+    color: var(--muted);
+    font-weight: 400;
+    font-size: 0.75rem;
+  }
+
+  tbody th {
+    font-weight: 400;
+  }
+
+  .number {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .resources {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+    gap: 0.75rem;
+    margin: 0;
+  }
+
+  .resources div {
+    padding: 0.75rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-small);
+  }
+
+  dt {
+    color: var(--muted);
+    font-size: 0.75rem;
+  }
+
+  dd {
+    margin: 0.25rem 0 0;
+    font-variant-numeric: tabular-nums;
+  }
+</style>
