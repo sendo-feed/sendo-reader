@@ -10,6 +10,10 @@ import {
   type Table,
 } from "../src";
 import { migrate, SCHEMA_VERSION } from "../src/db/schema";
+
+/** 言葉のベルの照合用の言葉を置く前の版（そのあとにタグの表を足した） */
+const BEFORE_BELL_MATCH_KEY = SCHEMA_VERSION - 2;
+
 import { FakeSendo, USER } from "./fake-sendo";
 import { openMemoryDb, setup } from "./helpers";
 
@@ -742,7 +746,7 @@ describe("言葉のベル", () => {
  */
 async function previousVersionDb(server: FakeSendo) {
   const db = await openMemoryDb();
-  await migrate(db, SCHEMA_VERSION - 1);
+  await migrate(db, BEFORE_BELL_MATCH_KEY);
   const response = await server.fetch("https://sendo.test/api/v1/sync?includeBells=true");
   const page = (await response.json()) as {
     cursor: string;
@@ -813,7 +817,7 @@ describe("前の版の手元の DB", () => {
     const feed = server.subscribe({ url: "https://blog.example/feed.xml", title: "Blog" });
     server.signInAs();
     const db = await openMemoryDb();
-    await migrate(db, SCHEMA_VERSION - 1);
+    await migrate(db, BEFORE_BELL_MATCH_KEY);
     // 前の版でログインして同期し、オフラインで購読にベルを付けたまま閉じた
     await db.run("insert into settings (key, value) values ('auth.user', ?)", [
       JSON.stringify(USER),

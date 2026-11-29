@@ -1107,6 +1107,8 @@ export interface paths {
                     feedId?: string;
                     /** @description このフォルダのフィードの記事だけにする */
                     folderId?: string;
+                    /** @description このタグが付いている（自動で付いた・手で付けた）記事だけにする。本人の有効なタグがなければ 404 */
+                    tagId?: string;
                     /** @description unread なら未読だけ、starred ならスター付きだけ */
                     state?: "all" | "unread" | "starred";
                     limit?: number;
@@ -1130,7 +1132,10 @@ export interface paths {
                     };
                     content: {
                         "application/json": {
-                            items: components["schemas"]["Article"][];
+                            items: (components["schemas"]["Article"] & {
+                                /** @description その人の記事のタグ（手で外したものも。docs/decisions/tags.md の 6） */
+                                tags: components["schemas"]["ArticleTag"][];
+                            })[];
                             nextCursor: string | null;
                             /**
                              * Format: date-time
@@ -1142,6 +1147,15 @@ export interface paths {
                 };
                 /** @description クエリが正しくない */
                 400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description tagId に本人の有効なタグがない */
+                404: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -2181,6 +2195,489 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tags": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 有効なタグを作った順で返す */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 有効なタグの一覧と、自動のタグ付けの判定し直しの残りの記事の数 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            items: components["schemas"]["Tag"][];
+                            /** @description 自動のタグ付けが判定し直す残りの記事の数（docs/decisions/auto-tagging.md の 6） */
+                            rejudgeRemaining: number;
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        /**
+         * タグを作る
+         * @description 候補から選ぶときも、名前を打つときも同じ。有効なタグは 100 個まで。クライアントは応答の id を正とする。
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CreateTagRequest"];
+                };
+            };
+            responses: {
+                /** @description 同じ照合用の名前の有効なタグがある。送った id・説明・上限によらず、そのタグを返す */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            tag: components["schemas"]["Tag"];
+                        };
+                    };
+                };
+                /** @description 作った */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            tag: components["schemas"]["Tag"];
+                        };
+                    };
+                };
+                /** @description 名前か説明が決まりに合わない */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description 有効なタグが 100 個ある（tag_limit_reached）か、指定した id はほかの行に使われている（tag_id_taken） */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tags/candidates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * タグの候補の一覧
+         * @description 受信箱の、受信箱に入った時刻と公開日時のどちらも 30 日以内の記事の候補の語を、記事の数の多い順に 100 件まで返す。すでにタグにした語と却下した語は外す。候補を選んでタグを作るときは、label を POST /tags の name に送る
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 候補の一覧 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            items: {
+                                /** @description まとめの鍵。却下に使う */
+                                key: string;
+                                /** @description 見出し（いちばん多い表記） */
+                                label: string;
+                                /** @description 記事の数 */
+                                count: number;
+                            }[];
+                            /** @description 範囲の記事のうち、まだ今の版で解析していない記事の数（集計中の残り） */
+                            pending: number;
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tags/rejections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 却下した語を新しい順で返す */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 却下した語の一覧 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            items: {
+                                key: string;
+                                /** Format: date-time */
+                                rejectedAt: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        /**
+         * 候補の語を却下する
+         * @description 却下した語は候補の一覧に出なくなる。鍵はまとめの鍵の作り方で正規化し直してから 2〜40 文字で確かめる。1 人 1000 語まで。却下済みなら created: false
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["RejectTagCandidateRequest"];
+                };
+            };
+            responses: {
+                /** @description 却下した、または却下済み */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            created: boolean;
+                        };
+                    };
+                };
+                /** @description 鍵が決まりに合わない（invalid_key） */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description 却下した語が 1000 語ある（tag_rejection_limit_reached） */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tags/rejections/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 却下を戻す
+         * @description 却下の一覧が返した鍵をそのまま受ける（200 文字まで）。却下していなければ restored: false
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["RestoreTagCandidateRequest"];
+                };
+            };
+            responses: {
+                /** @description 戻した、または却下していなかった */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            restored: boolean;
+                        };
+                    };
+                };
+                /** @description 鍵が決まりに合わない（invalid_key） */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tags/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** タグを消す */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 消した、または消してあった */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description 本人のタグがない */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        /** タグの名前と説明を変える */
+        patch: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["UpdateTagRequest"];
+                };
+            };
+            responses: {
+                /** @description 変えた */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            tag: components["schemas"]["Tag"];
+                        };
+                    };
+                };
+                /** @description 名前か説明が決まりに合わない */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description 本人の有効なタグがない */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description 変えた照合用の名前が、ほかの有効なタグと同じ（tag_name_taken） */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        trace?: never;
+    };
+    "/articles/{id}/tags/{tagId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * 記事のタグを手で付け外しする
+         * @description 同じ状態の再送も同じ応答。自動のタグ付けは、手で付け外しした記事のタグを変えない
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description 記事の ID */
+                    id: string;
+                    tagId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["SetArticleTagRequest"];
+                };
+            };
+            responses: {
+                /** @description 付け外しした */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            articleTag: components["schemas"]["ArticleTag"];
+                        };
+                    };
+                };
+                /** @description 本人の有効なタグがないか、記事が本人の受信箱にない（ほかの人の受信箱にある記事かどうかは漏らさない） */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        /**
+         * 記事のタグの手直しを取り消し、自動に戻す
+         * @description 手で付け外しした記事のタグだけを取り消す。自動のタグ付けが判定し直すまでは、付いていないものとして見える。手直しがなければ何も変えずに 204
+         */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description 記事の ID */
+                    id: string;
+                    tagId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 取り消した、または取り消す手直しがなかった */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description 本人の有効なタグがないか、記事が本人の受信箱にない（ほかの人の受信箱にある記事かどうかは漏らさない） */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/push": {
         parameters: {
             query?: never;
@@ -2444,6 +2941,7 @@ export interface paths {
          *     includeSaved=true なら、あとで読むページの新規保存と解除も savedPages に載せる。
          *     includeWorkspaces=true なら、workspaces と、有効な feeds の workspaceId・subscriptionId を返す。対応する位置がない既存のカーソルでは、購読とワークスペースだけを番号0から返す。差分の有無にかかわらず、購読先の省略に対応した印 defaultWorkspaceOnSubscribe を返す。
          *     includeBells=true なら、通知のベルの付けたものと外したものも bells に載せる。ベルの位置がない既存のカーソルでは、ベルだけを最初から送る。購読をやめると、その購読のベルも deleted で届く。
+         *     includeTags=true なら、タグの作ったもの・変えたものと消したものを tags に、記事のタグ（手で外したものも）と消したものを articleTags に載せる。それぞれの位置がない既存のカーソルでは、その表だけを最初から送る。記事のタグの最初の同期は、受信箱の最初の同期と同じ範囲の記事の分だけを送るので、手元のほかの記事の記事のタグは GET /articles で補う。
          *     cursor の中身には意味を持たせていないので、クライアントはそのまま送り返すだけにする。
          */
         get: {
@@ -2452,6 +2950,7 @@ export interface paths {
                     includeSaved?: "true" | "false";
                     includeWorkspaces?: "true" | "false";
                     includeBells?: "true" | "false";
+                    includeTags?: "true" | "false";
                     /** @description 前回の応答の cursor */
                     cursor?: string;
                 };
@@ -3089,6 +3588,18 @@ export interface components {
                 unread: number;
             }[];
         };
+        ArticleTag: {
+            id: string;
+            tagId: string;
+            articleId: string;
+            /**
+             * @description 付け方。auto は自動で付いた、manual は手で付け外しした
+             * @enum {string}
+             */
+            kind: "auto" | "manual";
+            /** @description 付いているか。manual で false なら手で外した */
+            on: boolean;
+        };
         ArticleTranslation: {
             /** @description 訳したタイトル */
             title: string | null;
@@ -3197,6 +3708,39 @@ export interface components {
             /** @description 当てる言葉。空白で区切った言葉をすべて含む記事に当てる（AND）。NFKC にしてから区切り、重なりを除いた形で 1〜8 個、全体で 64 文字まで。購読だけのベルは省く */
             words?: string;
         };
+        Tag: {
+            id: string;
+            /** @description 前後の空白を除いた名前 */
+            name: string;
+            /** @description 前後の空白を除いた説明。なければ空文字 */
+            description: string;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        RejectTagCandidateRequest: {
+            key: string;
+        };
+        RestoreTagCandidateRequest: {
+            key: string;
+        };
+        CreateTagRequest: {
+            /** @description クライアントが決めた小文字の UUID。省略時は Sendo が決める */
+            id?: string;
+            /** @description 名前。前後の空白を除いて 1〜64 文字（コードポイント）。制御文字は含められない */
+            name: string;
+            /** @description 説明。前後の空白を除いて 0〜140 文字（コードポイント）。Go のように短く紛らわしい名前の意味を決めるのに使う */
+            description?: string;
+        };
+        UpdateTagRequest: {
+            /** @description 名前。前後の空白を除いて 1〜64 文字（コードポイント）。制御文字は含められない */
+            name: string;
+            /** @description 説明。前後の空白を除いて 0〜140 文字（コードポイント）。省くと今の説明を残す。空文字を送ると消す */
+            description?: string;
+        };
+        SetArticleTagRequest: {
+            /** @description true なら付け、false なら外す */
+            on: boolean;
+        };
         PushStatus: {
             /** @description Web Push を使える設定（VAPID_SUBJECT と READER_URL）がそろっているか */
             available: boolean;
@@ -3242,6 +3786,8 @@ export interface components {
             savedPages?: components["schemas"]["SyncSavedPage"][];
             workspaces?: components["schemas"]["SyncWorkspace"][];
             bells?: components["schemas"]["SyncBell"][];
+            tags?: components["schemas"]["SyncTag"][];
+            articleTags?: components["schemas"]["SyncArticleTag"][];
             /**
              * @description includeWorkspaces=true のとき付く。購読先の省略はデフォルトを使う
              * @enum {boolean}
@@ -3407,6 +3953,22 @@ export interface components {
             deleted: true;
         };
         SyncBell: (components["schemas"]["Bell"] & {
+            /** @enum {boolean} */
+            deleted: false;
+        }) | {
+            id: string;
+            /** @enum {boolean} */
+            deleted: true;
+        };
+        SyncTag: (components["schemas"]["Tag"] & {
+            /** @enum {boolean} */
+            deleted: false;
+        }) | {
+            id: string;
+            /** @enum {boolean} */
+            deleted: true;
+        };
+        SyncArticleTag: (components["schemas"]["ArticleTag"] & {
             /** @enum {boolean} */
             deleted: false;
         }) | {

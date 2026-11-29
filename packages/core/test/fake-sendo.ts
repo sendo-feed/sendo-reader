@@ -29,6 +29,12 @@ import { parseBellWords } from "../src/bell-words";
  * 言葉は sendo と同じ決まり（sendo と同じ値で確かめた src/bell-words.ts）で受け、同じ組かは
  * 照合用の言葉で見分ける
  *
+ * タグと記事のタグ（sendo の docs/decisions/tags.md の 5〜7）は、同期の includeTags と、
+ * GET /articles?tagId に答える。タグを消すと、その記事のタグに消した印を付け、受信箱から消えた記事の
+ * 記事のタグにも消した印を付ける（sendo のトリガーと同じ）。番号を振るのは、見える状態が変わった
+ * ときだけ。タグの位置のないカーソルでは、タグは最初から、記事のタグは最初の同期と同じ範囲の記事の
+ * 分だけを送る
+ *
  * アカウントの画面のための、アクセストークン（発行・一覧・取り消し）と OAuth の許可（一覧・
  * 取り消し、許可の画面の確かめと決定）にも、sendo と同じ形で答える。認可のリクエストは、
  * client_id、redirect_uri、response_type、scope、state だけを見る（PKCE などは見ない）。
@@ -41,7 +47,28 @@ type TableName =
   | "settings"
   | "savedPages"
   | "workspaces"
-  | "bells";
+  | "bells"
+  | "tags"
+  | "articleTags";
+
+export interface TagRow {
+  id: string;
+  name: string;
+  description: string;
+  createdAt: number;
+  deleted: boolean;
+  seq: number;
+}
+
+export interface ArticleTagRow {
+  id: string;
+  tagId: string;
+  articleId: string;
+  kind: "auto" | "manual";
+  on: boolean;
+  deleted: boolean;
+  seq: number;
+}
 
 export interface BellRow {
   id: string;
@@ -135,6 +162,11 @@ interface Cursor {
   workspaces?: number;
   /** ベルの位置。ベルを配る前のカーソルと、includeBells のないカーソルには、ない */
   bells?: number;
+  /** タグの位置。タグを配る前のカーソルと、includeTags のないカーソルには、ない */
+  tags?: number;
+  articleTags?: number;
+  /** 記事のタグを最初の同期と同じ範囲で送っている途中なら、その範囲の起点 */
+  articleTagsSince?: number;
   /** 最初の同期の途中なら、その範囲の起点（直近 30 日の始まり） */
   initialSince?: number;
   /** 最後まで送り終えた（この応答の hasMore が false だった） */
@@ -269,6 +301,24 @@ export class FakeSendo {
   maxBells = 100;
   /** ベル（外したものも、外した印を付けて残す） */
   readonly bells = new Map<string, BellRow>();
+  /** タグに対応する前の版の sendo のふりをする（/sync に tags がなく、/tags は 404） */
+  tagsSupported = true;
+  /** タグ（消したものも、消した印を付けて残す） */
+  readonly tags = new Map<string, TagRow>();
+  /** 記事のタグ（消したものも、消した印を付けて残す） */
+  readonly articleTags = new Map<string, ArticleTagRow>();
+  /** 受けた GET /articles の URL（パスとクエリ） */
+  readonly articleListRequests: string[] = [];
+  /**
+   * GET /articles だけを、順に失敗させる（"network" なら届かない、数ならその状態コード）。null なら
+   * ふつうに答える
+   */
+  readonly articleListFailures: ("network" | number | null)[] = [];
+  /**
+   * GET /articles の応答を作ってから、返す前に待つ（その時点の記事のタグを返すのが遅れた場面を作る）。
+   * 一度使ったら外す
+   */
+  articleListGate: Promise<void> | null = null;
   /** 受けた POST /bells の本文 */
   readonly bellRequests: Record<string, unknown>[] = [];
   /**
@@ -289,6 +339,8 @@ export class FakeSendo {
     savedPages: 0,
     workspaces: 0,
     bells: 0,
+    tags: 0,
+    articleTags: 0,
   };
   /** 消した印を回収した範囲。これより古いカーソルでは差分を出せない */
   readonly #purgedUpTo: Record<TableName, number> = {
@@ -299,6 +351,8 @@ export class FakeSendo {
     savedPages: 0,
     workspaces: 0,
     bells: 0,
+    tags: 0,
+    articleTags: 0,
   };
   readonly #failures: Failure[] = [];
   /** "hang-body" で止めた本文のうち、読み手に取り消されたものの数 */
@@ -492,6 +546,89 @@ export class FakeSendo {
     this.#mustGet(this.inbox, id);
     this.inbox.delete(id);
     this.removals.set(id, this.#bump("articles"));
+    // 受信箱の行が消えたら、その記事の記事のタグに消した印を付ける（sendo のトリガー）
+    for (const row of this.articleTags.values()) {
+      if (row.articleId === id && !row.deleted) {
+        row.deleted = true;
+        row.seq = this.#bump("articleTags");
+      }
+    }
+  }
+
+  /** タグを作る（ほかの端末で作ったことにする） */
+  addTag(name: string, input: { id?: string; description?: string } = {}): TagRow {
+    const row: TagRow = {
+      id: input.id ?? this.#id("tag"),
+      name,
+      description: input.description ?? "",
+      createdAt: this.now,
+      deleted: false,
+      seq: this.#bump("tags"),
+    };
+    this.tags.set(row.id, row);
+    return row;
+  }
+
+  /** タグの名前を変える */
+  renameTag(id: string, name: string): void {
+    const row = this.#mustGet(this.tags, id);
+    row.name = name;
+    row.seq = this.#bump("tags");
+  }
+
+  /** タグを消す。その記事のタグにも消した印を付ける（sendo のトリガー） */
+  deleteTag(id: string): void {
+    const row = this.#mustGet(this.tags, id);
+    row.deleted = true;
+    row.seq = this.#bump("tags");
+    for (const articleTag of this.articleTags.values()) {
+      if (articleTag.tagId === id && !articleTag.deleted) {
+        articleTag.deleted = true;
+        articleTag.seq = this.#bump("articleTags");
+      }
+    }
+  }
+
+  /**
+   * 記事のタグを、決めた状態にする（自動の判定か、ほかの端末の手の付け外し）。見える状態が変わる
+   * ときだけ番号を振る。消した印の行は生き返らせる
+   */
+  setArticleTag(
+    articleId: string,
+    tagId: string,
+    state: { kind: "auto" | "manual"; on: boolean },
+  ): ArticleTagRow {
+    const current = [...this.articleTags.values()].find(
+      (row) => row.articleId === articleId && row.tagId === tagId,
+    );
+    if (current === undefined) {
+      const row: ArticleTagRow = {
+        id: this.#id("article-tag"),
+        tagId,
+        articleId,
+        ...state,
+        deleted: false,
+        seq: this.#bump("articleTags"),
+      };
+      this.articleTags.set(row.id, row);
+      return row;
+    }
+    if (!current.deleted && current.kind === state.kind && current.on === state.on) return current;
+    current.kind = state.kind;
+    current.on = state.on;
+    current.deleted = false;
+    current.seq = this.#bump("articleTags");
+    return current;
+  }
+
+  /** 記事のタグに消した印を付ける（自動で付いていたものが外れた、など） */
+  removeArticleTag(articleId: string, tagId: string): void {
+    for (const row of this.articleTags.values()) {
+      if (row.articleId === articleId && row.tagId === tagId && !row.deleted) {
+        row.deleted = true;
+        row.seq = this.#bump("articleTags");
+      }
+    }
   }
 
   /** 記事を受信箱に配る（受信の時刻はサーバーの今） */
@@ -676,6 +813,16 @@ export class FakeSendo {
       this.bells.delete(id);
       this.#purgedUpTo.bells = Math.max(this.#purgedUpTo.bells, row.seq);
     }
+    for (const [id, row] of this.tags) {
+      if (!row.deleted) continue;
+      this.tags.delete(id);
+      this.#purgedUpTo.tags = Math.max(this.#purgedUpTo.tags, row.seq);
+    }
+    for (const [id, row] of this.articleTags) {
+      if (!row.deleted) continue;
+      this.articleTags.delete(id);
+      this.#purgedUpTo.articleTags = Math.max(this.#purgedUpTo.articleTags, row.seq);
+    }
   }
 
   advance(ms: number): void {
@@ -802,7 +949,19 @@ export class FakeSendo {
         this.workspacesSupported && url.searchParams.get("includeWorkspaces") === "true",
         user.id,
         this.bellsSupported && url.searchParams.get("includeBells") === "true",
+        this.tagsSupported && url.searchParams.get("includeTags") === "true",
       );
+    }
+    if (request.method === "GET" && path === "/articles") {
+      this.articleListRequests.push(`${url.pathname}${url.search}`);
+      const failure = this.articleListFailures.shift() ?? null;
+      if (failure === "network") throw new TypeError("fetch failed");
+      if (failure !== null) return error(failure, "invalid_request", `failed with ${failure}`);
+      const response = this.#listArticles(url.searchParams);
+      const gate = this.articleListGate;
+      this.articleListGate = null;
+      if (gate !== null) await gate;
+      return response;
     }
     if (request.method === "POST" && path === "/activity") {
       const { events } = (await request.json()) as { events: ActivityEvent[] };
@@ -1526,6 +1685,7 @@ export class FakeSendo {
     includeWorkspaces: boolean,
     userId: string,
     includeBells: boolean,
+    includeTags = false,
   ): Response {
     const cursor = rawCursor === null ? null : decodeCursor(rawCursor);
     if (
@@ -1538,7 +1698,11 @@ export class FakeSendo {
           (includeSaved &&
             cursor.savedPages !== undefined &&
             cursor.savedPages < this.#purgedUpTo.savedPages) ||
-          (includeBells && cursor.bells !== undefined && cursor.bells < this.#purgedUpTo.bells)))
+          (includeBells && cursor.bells !== undefined && cursor.bells < this.#purgedUpTo.bells) ||
+          (includeTags &&
+            ((cursor.tags !== undefined && cursor.tags < this.#purgedUpTo.tags) ||
+              (cursor.articleTags !== undefined &&
+                cursor.articleTags < this.#purgedUpTo.articleTags)))))
     ) {
       return error(400, "invalid_cursor", "cursor is invalid; start over without it");
     }
@@ -1549,6 +1713,8 @@ export class FakeSendo {
       savedPages: 0,
       workspaces: 0,
       bells: 0,
+      tags: 0,
+      articleTags: 0,
       ...(cursor ?? { folders: 0, feeds: 0, articles: 0, done: false }),
     };
     const settingsInitial = cursor === null || cursor.settings === undefined;
@@ -1559,6 +1725,19 @@ export class FakeSendo {
     const bellsInitial = cursor === null || cursor.bells === undefined;
     const initialSince = cursor === null ? this.now - 30 * DAY : cursor.initialSince;
     const initial = initialSince !== undefined;
+    // タグの位置のないカーソルでは、タグは最初から、記事のタグは最初の同期と同じ範囲の記事の分だけ
+    const tagsInitial = cursor === null || cursor.tags === undefined;
+    const articleTagsSince =
+      cursor === null || cursor.articleTags === undefined
+        ? this.now - 30 * DAY
+        : cursor.articleTagsSince;
+    const inArticleTagsRange = (articleId: string) => {
+      const row = this.inbox.get(articleId);
+      return (
+        row !== undefined &&
+        (row.readAt === null || row.starredAt !== null || row.receivedAt >= (articleTagsSince ?? 0))
+      );
+    };
 
     const pending = {
       folders: [...this.folders.values()]
@@ -1607,6 +1786,21 @@ export class FakeSendo {
             .filter((row) => row.seq > since.bells && !(bellsInitial && row.deleted))
             .sort(bySeq)
         : [],
+      tags: includeTags
+        ? [...this.tags.values()]
+            .filter((row) => row.seq > since.tags && !(tagsInitial && row.deleted))
+            .sort(bySeq)
+        : [],
+      articleTags: includeTags
+        ? [...this.articleTags.values()]
+            .filter(
+              (row) =>
+                row.seq > since.articleTags &&
+                (articleTagsSince === undefined ||
+                  (!row.deleted && inArticleTagsRange(row.articleId))),
+            )
+            .sort(bySeq)
+        : [],
     };
 
     let room = this.pageSize;
@@ -1620,6 +1814,8 @@ export class FakeSendo {
       savedPages: [] as SavedPageRow[],
       workspaces: [] as FolderRow[],
       bells: [] as BellRow[],
+      tags: [] as TagRow[],
+      articleTags: [] as ArticleTagRow[],
     };
     for (const table of [
       "folders",
@@ -1629,6 +1825,8 @@ export class FakeSendo {
       "savedPages",
       "workspaces",
       "bells",
+      "tags",
+      "articleTags",
     ] as const) {
       const rows = pending[table];
       const taken = rows.slice(0, room);
@@ -1645,12 +1843,19 @@ export class FakeSendo {
     }
     if (hasMore && initialSince !== undefined) next.initialSince = initialSince;
     else delete next.initialSince;
+    if (includeTags && hasMore && articleTagsSince !== undefined) {
+      next.articleTagsSince = articleTagsSince;
+    } else delete next.articleTagsSince;
     next.done = !hasMore;
 
     if (!this.settingsSupported) delete next.settings;
     if (!includeSaved) delete next.savedPages;
     if (!includeWorkspaces) delete next.workspaces;
     if (!includeBells) delete next.bells;
+    if (!includeTags) {
+      delete next.tags;
+      delete next.articleTags;
+    }
 
     return json(200, {
       cursor: encodeCursor(next),
@@ -1673,6 +1878,14 @@ export class FakeSendo {
             ),
           }
         : {}),
+      ...(includeTags && {
+        tags: page.tags.map((row) =>
+          row.deleted ? { id: row.id, deleted: true } : { ...tagJson(row), deleted: false },
+        ),
+        articleTags: page.articleTags.map((row) =>
+          row.deleted ? { id: row.id, deleted: true } : { ...articleTagJson(row), deleted: false },
+        ),
+      }),
       ...(includeBells && {
         bells: page.bells.map((row) =>
           row.deleted ? { id: row.id, deleted: true } : { ...bellJson(row), deleted: false },
@@ -1731,6 +1944,50 @@ export class FakeSendo {
     });
   }
 
+  /**
+   * GET /articles。tagId の絞り込みだけに答える（公開日時の新しい順）。記事の項目には、その記事の
+   * 記事のタグ（手で外したものも）を付ける。カーソルは読んだ件数
+   */
+  #listArticles(params: URLSearchParams): Response {
+    const tagId = params.get("tagId");
+    if (tagId === null) return error(400, "invalid_request", "this fake answers only tagId");
+    const tag = this.tags.get(tagId);
+    if (tag === undefined || tag.deleted) return error(404, "not_found", "tag not found");
+    const limit = Math.min(Number(params.get("limit") ?? "50"), 100);
+    const rawCursor = params.get("cursor");
+    const offset = rawCursor === null ? 0 : Number(/^o(\d+)$/.exec(rawCursor)?.[1] ?? Number.NaN);
+    if (Number.isNaN(offset)) return error(400, "invalid_request", "cursor is invalid");
+    const live = [...this.articleTags.values()].filter((row) => !row.deleted);
+    const tagged = new Set(
+      live.filter((row) => row.tagId === tagId && row.on).map((row) => row.articleId),
+    );
+    const rows = [...this.inbox.values()]
+      .filter((row) => tagged.has(row.id))
+      .sort((a, b) => b.publishedAt - a.publishedAt || (a.id < b.id ? 1 : -1));
+    const taken = rows.slice(offset, offset + limit);
+    const more = offset + limit < rows.length;
+    return json(200, {
+      items: taken.map((row) => ({
+        id: row.id,
+        feedId: row.feedId,
+        url: row.url,
+        title: row.title,
+        summary: row.summary,
+        author: row.author,
+        thumbnailUrl: row.thumbnailUrl,
+        hasContent: row.content !== null,
+        publishedAt: iso(row.publishedAt),
+        receivedAt: iso(row.receivedAt),
+        readAt: row.readAt === null ? null : iso(row.readAt),
+        starredAt: row.starredAt === null ? null : iso(row.starredAt),
+        translation: row.translation,
+        tags: live.filter((t) => t.articleId === row.id).map(articleTagJson),
+      })),
+      nextCursor: more ? `o${offset + limit}` : null,
+      asOf: iso(this.now),
+    });
+  }
+
   #bump(table: TableName): number {
     this.#maxSeq[table] += 1;
     return this.#maxSeq[table];
@@ -1774,6 +2031,19 @@ function feedJson(row: FeedRow) {
 
 function bySeq(a: { seq: number }, b: { seq: number }): number {
   return a.seq - b.seq;
+}
+
+function tagJson(row: TagRow) {
+  return {
+    id: row.id,
+    name: row.name,
+    description: row.description,
+    createdAt: iso(row.createdAt),
+  };
+}
+
+function articleTagJson(row: ArticleTagRow) {
+  return { id: row.id, tagId: row.tagId, articleId: row.articleId, kind: row.kind, on: row.on };
 }
 
 function bellJson(row: BellRow) {

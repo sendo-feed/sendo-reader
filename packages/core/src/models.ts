@@ -157,6 +157,33 @@ export type SavedPage = {
  * 通知のベル（sendo の docs/decisions/notifications.md の 1〜7）。購読だけのベルは words が null、
  * 言葉だけのベルは feedId と subscriptionId が null
  */
+/** タグ（sendo の docs/decisions/tags.md の 4）。利用者が選んだ語で、人ごとに持つ */
+export interface Tag {
+  id: string;
+  name: string;
+  /** 説明。なければ空文字 */
+  description: string;
+  createdAt: number;
+}
+
+/**
+ * 記事のタグ（sendo の docs/decisions/tags.md の 5）。タグと記事の組ごとに 1 行。記事に付いている
+ * のは、付け方によらず on が true の行（manual で false なら手で外した）
+ */
+export interface ArticleTag {
+  id: string;
+  tagId: string;
+  articleId: string;
+  kind: "auto" | "manual";
+  on: boolean;
+}
+
+/** 記事に付いているタグ（記事の画面に出す形） */
+export type ArticleTagLabel = {
+  tagId: string;
+  name: string;
+};
+
 export type Bell = {
   /** まだ送っていない、付けたばかりのベルは、この端末が決めた ID（送ると sendo の ID に替わることがある） */
   id: string;
@@ -256,6 +283,7 @@ export const TABLES = [
   "savedPages",
   "workspaces",
   "bells",
+  "tags",
 ] as const;
 
 export type Table = (typeof TABLES)[number];

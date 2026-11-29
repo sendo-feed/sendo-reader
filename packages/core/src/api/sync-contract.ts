@@ -8,6 +8,8 @@
  * - 消したフォルダと購読は deleted: true の行で、受信箱から消えた記事は { id, deleted: true } で届く
  * - 設定の項目（settings）は、どの端末の種類の分も届く。消した項目は deleted: true で届く
  * - 通知のベル（bells）は、外したものが { id, deleted: true } で届く。購読をやめると、その購読のベルも届く
+ * - タグ（tags）と記事のタグ（articleTags）は、消したものが { id, deleted: true } で届く。タグを消すと
+ *   その記事のタグも、受信箱から記事が消えるとその記事の記事のタグも届く（sendo の tags.md の 5、7）
  * - カーソルが読めない（古すぎる、など）ときは 400 と error.code = "invalid_cursor"。最初から同期し直す
  *
  * 応答は外から来たデータなので、使う項目の形を確かめてから、生成した型（SyncChanges）を基に
@@ -16,10 +18,12 @@
 
 import { bellMatchKey } from "../bell-words";
 import {
+  type ArticleTag,
   type Bell,
   DEVICE_TYPES,
   type JsonValue,
   type SavedPage,
+  type Tag,
   TRANSLATION_STATUSES,
   type TranslationFailure,
 } from "../models";
@@ -84,6 +88,8 @@ export function toSyncPage(body: unknown): SyncPage {
       changes.bells?.map((row) =>
         row.deleted ? row : { ...toLocalBell(row), deleted: false as const },
       ) ?? null,
+    tags: changes.tags ?? null,
+    articleTags: changes.articleTags ?? null,
     cursor: changes.cursor,
     hasMore: changes.hasMore,
     folders: changes.folders.map((folder) => ({
@@ -147,7 +153,7 @@ export function toSyncPage(body: unknown): SyncPage {
  */
 function parseSyncChanges(body: unknown): Omit<
   SyncChanges,
-  "feeds" | "settings" | "savedPages" | "articles" | "workspaces" | "bells"
+  "feeds" | "settings" | "savedPages" | "articles" | "workspaces" | "bells" | "tags" | "articleTags"
 > & {
   feeds: ParsedSyncFeed[];
   articles: ParsedSyncArticle[];
@@ -155,6 +161,8 @@ function parseSyncChanges(body: unknown): Omit<
   savedPages: SyncChanges["savedPages"];
   workspaces: ParsedSyncWorkspace[] | undefined;
   bells: ParsedSyncBell[] | undefined;
+  tags: ((Tag & { deleted: false }) | { id: string; deleted: true })[] | undefined;
+  articleTags: ((ArticleTag & { deleted: false }) | { id: string; deleted: true })[] | undefined;
 } {
   const root = record(body, "(root)");
   return {
@@ -212,6 +220,29 @@ function parseSyncChanges(body: unknown): Omit<
               return { id: string(row.id, `${field}.id`), deleted: true };
             }
             return { ...parseBell(row, field), deleted: false };
+          }),
+    // あとから足された項目。タグに対応する前の sendo が相手でも、同期を止めない
+    tags:
+      root.tags === undefined
+        ? undefined
+        : array(root.tags, "tags").map((value, i) => {
+            const field = `tags[${i}]`;
+            const row = record(value, field);
+            if (boolean(row.deleted, `${field}.deleted`)) {
+              return { id: string(row.id, `${field}.id`), deleted: true as const };
+            }
+            return { ...parseTag(row, field), deleted: false as const };
+          }),
+    articleTags:
+      root.articleTags === undefined
+        ? undefined
+        : array(root.articleTags, "articleTags").map((value, i) => {
+            const field = `articleTags[${i}]`;
+            const row = record(value, field);
+            if (boolean(row.deleted, `${field}.deleted`)) {
+              return { id: string(row.id, `${field}.id`), deleted: true as const };
+            }
+            return { ...parseArticleTag(row, field), deleted: false as const };
           }),
     cursor: string(root.cursor, "cursor"),
     hasMore: boolean(root.hasMore, "hasMore"),
@@ -398,6 +429,57 @@ function parseBell(row: Record<string, unknown>, field: string): ParsedBell {
   if (words !== null) return { ...common, feedId, words };
   if (feedId !== null) return { ...common, feedId, words };
   throw invalid(`${field}.feedId`);
+}
+
+function parseTag(row: Record<string, unknown>, field: string): Tag {
+  return {
+    id: string(row.id, `${field}.id`),
+    name: string(row.name, `${field}.name`),
+    description: string(row.description, `${field}.description`),
+    createdAt: Date.parse(time(row.createdAt, `${field}.createdAt`)),
+  };
+}
+
+function parseArticleTag(row: Record<string, unknown>, field: string): ArticleTag {
+  const kind = row.kind;
+  if (kind !== "auto" && kind !== "manual") throw invalid(`${field}.kind`);
+  return {
+    id: string(row.id, `${field}.id`),
+    tagId: string(row.tagId, `${field}.tagId`),
+    articleId: string(row.articleId, `${field}.articleId`),
+    kind,
+    on: boolean(row.on, `${field}.on`),
+  };
+}
+
+/** 記事のタグを付け外しした応答（PUT /articles/{id}/tags/{tagId}）にも、同期と同じ検証を使う */
+export function toArticleTag(body: unknown): ArticleTag {
+  return parseArticleTag(record(body, "articleTag"), "articleTag");
+}
+
+/**
+ * タグで絞った記事の一覧（GET /articles?tagId）の 1 ページから、記事ごとの記事のタグと、続きの
+ * カーソルを取り出す（古い記事の記事のタグを補うのに使う。docs/decisions/tags.md の 2）。記事
+ * そのものは使わないので、ID と記事のタグだけを確かめる
+ */
+export function toTaggedArticlePage(body: unknown): {
+  items: { articleId: string; tags: ArticleTag[] }[];
+  nextCursor: string | null;
+} {
+  const root = record(body, "(root)");
+  return {
+    items: array(root.items, "items").map((value, i) => {
+      const field = `items[${i}]`;
+      const row = record(value, field);
+      return {
+        articleId: string(row.id, `${field}.id`),
+        tags: array(row.tags, `${field}.tags`).map((tag, j) =>
+          parseArticleTag(record(tag, `${field}.tags[${j}]`), `${field}.tags[${j}]`),
+        ),
+      };
+    }),
+    nextCursor: nullableString(root.nextCursor, "nextCursor"),
+  };
 }
 
 function savedId(value: unknown, field: string): string {
