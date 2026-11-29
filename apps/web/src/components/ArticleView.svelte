@@ -2,7 +2,8 @@
   import {
     type Article,
     type ArticleContent,
-    type ArticleTagLabel,
+    type ArticleTagState,
+    type ArticleTagView,
     type TranslatedContent,
     toSafeHttpUrl,
   } from "@sendo-reader/core";
@@ -55,7 +56,7 @@
   let article = $state<Article | null>(null);
   let missing = $state(false);
   /** 記事に付いているタグ（docs/decisions/tags.md の 5）と、それを読んだ記事 */
-  let tags = $state<{ articleId: string; items: ArticleTagLabel[] } | null>(null);
+  let tags = $state<{ articleId: string; items: ArticleTagView[] } | null>(null);
   /**
    * 手元にない記事を開いたときに、同期を頼んで待っている記事（docs/decisions/push-receive.md の 5）。
    * 頼んだあとに始まった同期が終わるまで「記事を同期しています…」と出す。頼むのは記事ごとに 1 度
@@ -737,9 +738,31 @@
     tags = { articleId: id, items };
   }
 
-  const articleTags = $derived(
-    article !== null && tags?.articleId === article.id ? tags.items : [],
-  );
+  /** 今あるタグ（付いていないものも）。記事の画面には、付いているものだけを並べる */
+  const allTags = $derived(article !== null && tags?.articleId === article.id ? tags.items : []);
+  const articleTags = $derived(allTags.filter((tag) => tag.attached));
+  let tagsOpen = $state(false);
+
+  /**
+   * 記事のタグを手で付ける・外す・自動に戻す（docs/decisions/tags.md の 3・5）。押したらすぐ画面に
+   * 出し、手元の DB への書き込みはそのあとに待つ。書けなかったら、手元から読み直す
+   */
+  async function changeTag(tagId: string, state: ArticleTagState) {
+    const current = tags;
+    if (current === null) return;
+    const id = current.articleId;
+    tags = {
+      articleId: id,
+      items: current.items.map((tag) =>
+        tag.tagId === tagId ? { ...tag, attached: state === "on", manual: state !== "auto" } : tag,
+      ),
+    };
+    try {
+      await reader.client.setArticleTag(id, tagId, state);
+    } catch {
+      void loadTags(id);
+    }
+  }
 
   /**
    * 押したらすぐ画面に出し（楽観的な更新）、手元の DB への書き込みはそのあとに待つ
@@ -1380,12 +1403,39 @@
               </button>
             {/if}
           </p>
-          {#if articleTags.length > 0}
-            <ul class="tags" aria-label="Tags">
-              {#each articleTags as tag (tag.tagId)}
-                <li>{tag.name}</li>
-              {/each}
-            </ul>
+          {#if allTags.length > 0}
+            <!-- 付いているタグと、タグの窓を開くボタン。タグがなければ何も出さない（決定の 5） -->
+            <div class="tags-row">
+              {#if articleTags.length > 0}
+                <ul class="tags" aria-label="Tags">
+                  {#each articleTags as tag (tag.tagId)}
+                    <li>
+                      <span>{tag.name}</span>
+                      <button
+                        type="button"
+                        class="remove-tag"
+                        aria-label={`Remove ${tag.name}`}
+                        title="Remove tag"
+                        onclick={() => changeTag(tag.tagId, "off")}
+                      >
+                        <Icon name="close" />
+                      </button>
+                    </li>
+                  {/each}
+                </ul>
+              {/if}
+              <button
+                type="button"
+                class="icon-button edit-tags"
+                aria-label="Edit tags"
+                title="Edit tags"
+                aria-haspopup="dialog"
+                aria-expanded={tagsOpen}
+                onclick={() => (tagsOpen = true)}
+              >
+                <Icon name="tag" />
+              </button>
+            </div>
           {/if}
           {#if translateError !== null}
             <p class="content-note" role="alert">{translateError}</p>
@@ -1534,6 +1584,26 @@
       <p class="error" role="alert">{exportError}</p>
     {/if}
   </div>
+</Dialog>
+
+<Dialog bind:open={tagsOpen} title="Tags">
+  <!-- 付いていないタグを付ける、手直しを取り消して自動に戻す。外すのは見出しの下のタグでする
+    （同じ操作を 2 か所に出さない。決定の 5） -->
+  <ul class="tag-choices">
+    {#each allTags as tag (tag.tagId)}
+      <li>
+        <span class="tag-name">{tag.name}</span>
+        {#if !tag.attached}
+          <button type="button" onclick={() => changeTag(tag.tagId, "on")}>Add</button>
+        {/if}
+        {#if tag.manual}
+          <button type="button" class="link" onclick={() => changeTag(tag.tagId, "auto")}>
+            Reset to auto
+          </button>
+        {/if}
+      </li>
+    {/each}
+  </ul>
 </Dialog>
 
 <Dialog bind:open={retranslateConfirmOpen} title="Retranslate (High quality)">
@@ -1728,22 +1798,81 @@
   }
 
   /* 記事に付いているタグ。名前は文字のまま出す（利用者が付けた名前でも、HTML として扱わない） */
-  .tags {
+  .tags-row {
     display: flex;
     flex-wrap: wrap;
+    align-items: center;
     gap: 0.375rem;
-    margin: 0.5rem 0 0;
+    margin-top: 0.5rem;
+  }
+
+  .tags {
+    display: contents;
+    margin: 0;
     padding: 0;
     list-style: none;
-    font-size: 0.8125rem;
   }
 
   .tags li {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.125rem;
     min-width: 0;
-    padding: 0.0625rem 0.5rem;
+    padding: 0.0625rem 0.125rem 0.0625rem 0.5rem;
     border: 1px solid var(--border-strong);
     border-radius: 999px;
     color: var(--muted);
+    font-size: 0.8125rem;
+    overflow-wrap: anywhere;
+  }
+
+  .remove-tag {
+    display: inline-grid;
+    place-items: center;
+    width: 1.25rem;
+    height: 1.25rem;
+    padding: 0;
+    border: 0;
+    border-radius: 999px;
+    background: none;
+    color: var(--faint);
+    cursor: pointer;
+  }
+
+  .remove-tag:hover {
+    background: var(--hover);
+    color: var(--text);
+  }
+
+  .remove-tag :global(svg) {
+    width: 0.75rem;
+    height: 0.75rem;
+  }
+
+  .edit-tags :global(svg) {
+    width: 1rem;
+    height: 1rem;
+  }
+
+  .tag-choices {
+    display: grid;
+    gap: 0.25rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .tag-choices li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 2.25rem;
+  }
+
+  .tag-name {
+    flex: 1;
+    min-width: 0;
     overflow-wrap: anywhere;
   }
 

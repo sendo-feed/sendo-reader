@@ -16,9 +16,11 @@ async function subscribed(options: { tags?: boolean } = {}) {
 
 type Context = Awaited<ReturnType<typeof subscribed>>;
 
-/** 記事に付いて見えるタグの名前 */
+/** 記事に付いて見えるタグの名前（付いているものだけ） */
 async function tagNames(core: Context["core"], articleId: string): Promise<string[]> {
-  return (await core.listArticleTags(articleId)).map((tag) => tag.name);
+  return (await core.listArticleTags(articleId))
+    .filter((tag) => tag.attached)
+    .map((tag) => tag.name);
 }
 
 /** 手元にある記事のタグの行の数（付いていないものも） */
@@ -80,8 +82,10 @@ describe("タグと記事のタグを同期で受け取る", () => {
     expect(await tagNames(core, article.id)).toEqual(["AI", "NVIDIA"]);
     expect(changes.some((tables) => tables.includes("tags"))).toBe(true);
     expect(await core.listArticleTags(article.id)).toEqual([
-      { tagId: ai.id, name: "AI" },
-      { tagId: gpu.id, name: "NVIDIA" },
+      { tagId: ai.id, name: "AI", attached: true, manual: true },
+      { tagId: security.id, name: "セキュリティ", attached: false, manual: true },
+      { tagId: anime.id, name: "アニメ", attached: false, manual: false },
+      { tagId: gpu.id, name: "NVIDIA", attached: true, manual: false },
     ]);
   });
 
@@ -603,3 +607,208 @@ async function setupWith(server: FakeSendo) {
   await core.restoreSession();
   return { core, db };
 }
+
+/** 記事に見えるタグの状態（付いているか、手直しがあるか） */
+async function tagViews(core: Context["core"], articleId: string) {
+  return (await core.listArticleTags(articleId)).map(({ name, attached, manual }) => ({
+    name,
+    attached,
+    manual,
+  }));
+}
+
+/** タグを 2 つ持ち、1 つめが自動で付いた記事を同期し終えた端末 */
+async function taggedArticle() {
+  const context = await subscribed();
+  const { server, core, feed } = context;
+  const article = server.deliver(feed.id);
+  const ai = server.addTag("AI");
+  server.advance(1);
+  const gpu = server.addTag("NVIDIA");
+  server.setArticleTag(article.id, ai.id, { kind: "auto", on: true });
+  await core.sync();
+  return { ...context, article, ai, gpu };
+}
+
+describe("記事のタグを手で付け外しし、手直しを取り消す", () => {
+  test("外すと手元にすぐ見え、同期で sendo に手で外した行ができ、外れたまま", async () => {
+    const { server, core, article, ai } = await taggedArticle();
+    const changes: Table[][] = [];
+    core.onChange((tables) => changes.push([...tables]));
+
+    await core.setArticleTag(article.id, ai.id, "off");
+    expect(await tagViews(core, article.id)).toEqual([
+      { name: "AI", attached: false, manual: true },
+      { name: "NVIDIA", attached: false, manual: false },
+    ]);
+    expect(changes).toEqual([["tags"]]);
+    expect(server.articleTagRequests).toEqual([]);
+
+    await core.sync();
+    expect(server.articleTagRequests).toEqual([`PUT ${article.id} ${ai.id} off`]);
+    expect([...server.articleTags.values()]).toMatchObject([
+      { tagId: ai.id, kind: "manual", on: false, deleted: false },
+    ]);
+    expect(await core.countPending()).toBe(0);
+    expect(await tagNames(core, article.id)).toEqual([]);
+  });
+
+  test("今あるタグから付けると手元にすぐ見え、同期のあとも付いたまま", async () => {
+    const { server, core, article, gpu } = await taggedArticle();
+    await core.setArticleTag(article.id, gpu.id, "on");
+    expect(await tagNames(core, article.id)).toEqual(["AI", "NVIDIA"]);
+    await core.sync();
+    expect(server.articleTagRequests).toEqual([`PUT ${article.id} ${gpu.id} on`]);
+    expect(await tagViews(core, article.id)).toEqual([
+      { name: "AI", attached: true, manual: false },
+      { name: "NVIDIA", attached: true, manual: true },
+    ]);
+  });
+
+  test("取り消すと自動の判定の状態に戻り、判定し直すまでは付いていないものとして見える", async () => {
+    const { server, core, db, article, ai, gpu } = await taggedArticle();
+    await core.setArticleTag(article.id, gpu.id, "on");
+    await core.setArticleTag(article.id, ai.id, "off");
+    await core.sync();
+
+    // 送る前から付いていないものとして見せ、自動に戻すは出さない
+    await core.setArticleTag(article.id, gpu.id, "auto");
+    await core.setArticleTag(article.id, ai.id, "auto");
+    expect(await tagViews(core, article.id)).toEqual([
+      { name: "AI", attached: false, manual: false },
+      { name: "NVIDIA", attached: false, manual: false },
+    ]);
+    await core.sync();
+    expect(server.articleTagRequests.slice(2)).toEqual([
+      `DELETE ${article.id} ${gpu.id}`,
+      `DELETE ${article.id} ${ai.id}`,
+    ]);
+    expect([...server.articleTags.values()].every((row) => row.deleted)).toBe(true);
+    expect(await localArticleTagRows(db, article.id)).toBe(0);
+    expect(await tagNames(core, article.id)).toEqual([]);
+
+    // 自動のタグ付けが判定し直す
+    server.setArticleTag(article.id, ai.id, { kind: "auto", on: true });
+    await core.sync();
+    expect(await tagViews(core, article.id)).toEqual([
+      { name: "AI", attached: true, manual: false },
+      { name: "NVIDIA", attached: false, manual: false },
+    ]);
+  });
+
+  test("今と同じ見え方になるだけなら積まない", async () => {
+    const { core, article, ai, gpu } = await taggedArticle();
+    // 手直しのない組を自動に戻す
+    await core.setArticleTag(article.id, ai.id, "auto");
+    expect(await core.countPending()).toBe(0);
+    await core.setArticleTag(article.id, gpu.id, "off");
+    await core.setArticleTag(article.id, gpu.id, "off");
+    expect(await core.countPending()).toBe(1);
+    // 自動で付いているタグを付けるのは、手で付けることになるので積む
+    await core.setArticleTag(article.id, ai.id, "on");
+    expect(await core.countPending()).toBe(2);
+  });
+
+  test("手元にないタグは not_found で断り、何も積まない", async () => {
+    const { core, article } = await taggedArticle();
+    await expect(core.setArticleTag(article.id, "tag-unknown", "on")).rejects.toMatchObject({
+      kind: "not_found",
+    });
+    expect(await core.countPending()).toBe(0);
+  });
+
+  test("届かない間に付けて外しても手元にすぐ見え、つながったら順に送り、sendo でも外れたまま", async () => {
+    const { server, core, article, gpu } = await taggedArticle();
+    await core.setArticleTag(article.id, gpu.id, "on");
+    server.failNext("network");
+    await expect(core.sync()).rejects.toMatchObject({ kind: "network" });
+    await core.setArticleTag(article.id, gpu.id, "off");
+    expect(await tagNames(core, article.id)).toEqual(["AI"]);
+    expect(await core.countPending()).toBe(2);
+
+    await core.sync();
+    expect(server.articleTagRequests).toEqual([
+      `PUT ${article.id} ${gpu.id} on`,
+      `PUT ${article.id} ${gpu.id} off`,
+    ]);
+    expect(await tagViews(core, article.id)).toContainEqual({
+      name: "NVIDIA",
+      attached: false,
+      manual: true,
+    });
+  });
+
+  test("送ったかどうか分からないまま送り直しても、結果は変わらない", async () => {
+    const server = new FakeSendo();
+    const feed = server.subscribe({ url: "https://blog.example/feed.xml" });
+    const article = server.deliver(feed.id);
+    const ai = server.addTag("AI");
+    server.setArticleTag(article.id, ai.id, { kind: "manual", on: true });
+    server.signInAs();
+    let lose = 0;
+    const db = await openMemoryDb();
+    const core = await ReaderCore.open({
+      db,
+      baseUrl: "https://sendo.test/api/v1",
+      // 記事のタグの操作は sendo に届いて受け付けられるが、応答だけを失う
+      fetch: async (input, init) => {
+        const response = await server.fetch(input, init);
+        if (/\/tags\//.test(new URL((input as Request).url).pathname) && lose > 0) {
+          lose -= 1;
+          throw new TypeError("fetch failed");
+        }
+        return response;
+      },
+    });
+    await core.restoreSession();
+    await core.sync();
+
+    for (const state of ["off", "auto"] as const) {
+      await core.setArticleTag(article.id, ai.id, state);
+      lose = 1;
+      await expect(core.sync()).rejects.toMatchObject({ kind: "network" });
+      await core.sync();
+    }
+    expect(server.articleTagRequests).toEqual([
+      `PUT ${article.id} ${ai.id} off`,
+      `PUT ${article.id} ${ai.id} off`,
+      `DELETE ${article.id} ${ai.id}`,
+      `DELETE ${article.id} ${ai.id}`,
+    ]);
+    expect([...server.articleTags.values()]).toMatchObject([{ kind: "auto", deleted: true }]);
+    expect(await core.countPending()).toBe(0);
+    expect(await core.listArticleTags(article.id)).toEqual([
+      { tagId: ai.id, name: "AI", attached: false, manual: false },
+    ]);
+  });
+
+  test("記事がないと断られたら（404）、操作を捨てて sendo の状態に戻す", async () => {
+    const { server, core, article, ai, gpu } = await taggedArticle();
+    const rejected: string[] = [];
+    core.onReject(({ op, error }) => rejected.push(`${op.kind} ${error.kind}`));
+    await core.setArticleTag(article.id, gpu.id, "on");
+    await core.setArticleTag(article.id, ai.id, "off");
+    // 送る前に、ほかの端末で購読をやめて、記事が受信箱から消えた（スターがないので）
+    server.removeFromInbox(article.id);
+
+    const result = await core.sync();
+    expect(result.push.rejected).toHaveLength(2);
+    expect(rejected).toEqual(["setArticleTag not_found", "setArticleTag not_found"]);
+    expect(await core.countPending()).toBe(0);
+    expect(await tagViews(core, article.id)).toEqual([
+      { name: "AI", attached: false, manual: false },
+      { name: "NVIDIA", attached: false, manual: false },
+    ]);
+  });
+
+  test("タグが消えたと断られたら（404）、操作を捨て、タグも同期で消える", async () => {
+    const { server, core, article, gpu } = await taggedArticle();
+    await core.setArticleTag(article.id, gpu.id, "on");
+    server.deleteTag(gpu.id);
+    const result = await core.sync();
+    expect(result.push.rejected).toMatchObject([{ error: { kind: "not_found" } }]);
+    expect(await core.countPending()).toBe(0);
+    expect(await tagNames(core, article.id)).toEqual(["AI"]);
+    expect((await core.listArticleTags(article.id)).map((t) => t.name)).toEqual(["AI"]);
+  });
+});

@@ -58,7 +58,7 @@ import {
 import {
   clearTags,
   getTagBackfillProgress,
-  listArticleTagLabels,
+  listArticleTagViews,
   putArticleTag,
   setTagBackfillProgress,
   type TagBackfillProgress,
@@ -80,7 +80,7 @@ import {
 import {
   type Article,
   type ArticleContent,
-  type ArticleTagLabel,
+  type ArticleTagView,
   type Bell,
   DEVICE_TYPES,
   type DeviceType,
@@ -116,6 +116,7 @@ import {
 } from "./saved";
 import { feedListPath, folderListPath, listSettingName, normalizeSettingsChange } from "./settings";
 import {
+  type ArticleTagState,
   FOLDER_ID_PATTERN,
   getFolderIdRemaps,
   type MarkReadScope,
@@ -1478,9 +1479,37 @@ export class ReaderCore {
     return listSavedPages(this.#db, hideStarred);
   }
 
-  /** 記事に付いているタグを、タグを作った順に返す（docs/decisions/tags.md の 5） */
-  listArticleTags(articleId: string): Promise<ArticleTagLabel[]> {
-    return listArticleTagLabels(this.#db, articleId);
+  /**
+   * 記事の画面に出すタグを、今あるタグごとに、タグを作った順に返す（付いているか、手直しがあるか。
+   * まだ送っていない手の操作を重ねたもの。docs/decisions/tags.md の 3・5）
+   */
+  listArticleTags(articleId: string): Promise<ArticleTagView[]> {
+    return listArticleTagViews(this.#db, articleId);
+  }
+
+  /**
+   * 記事のタグを手で付ける（on）／外す（off）／手直しを取り消して自動に戻す（auto）。手元にすぐ
+   * 見せ、操作キューに積んで送る（docs/decisions/tags.md の 3）。今の見え方と同じになるだけなら
+   * 積まない（付いているのに付ける、手直しがないのに戻す）
+   *
+   * @throws ApiError（not_found） 手元にないタグ
+   */
+  async setArticleTag(articleId: string, tagId: string, state: ArticleTagState): Promise<void> {
+    this.#requireSignedIn();
+    const session = this.#session.signal;
+    const changed = await this.#db.transaction(async (tx) => {
+      throwIfSessionEnded(session);
+      const current = (await listArticleTagViews(tx, articleId)).find((t) => t.tagId === tagId);
+      if (current === undefined) throw new ApiError("not_found", "タグがありません。");
+      const same =
+        state === "auto"
+          ? !current.manual
+          : current.manual && current.attached === (state === "on");
+      if (same) return false;
+      await this.#enqueue(tx, { kind: "setArticleTag", articleId, tagId, state });
+      return true;
+    });
+    if (changed) this.#emit(new Set<Table>(["tags"]));
   }
 
   /** 手元に見えるベル（まだ送っていない付け外しを重ねたもの）を、作った順に返す */
