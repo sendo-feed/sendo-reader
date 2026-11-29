@@ -95,11 +95,61 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+describe("openNotified：通知から記事を開く", () => {
+  it("同じ記事を 2 回開いても、項目は 1 つだけ足し、戻るで一覧に戻る", async () => {
+    const { router, history } = await open("/");
+    // Service Worker の知らせと、消えた通知の見分けの両方から来た
+    router.openNotified("a1");
+    router.openNotified("a1");
+    expect(history.length).toBe(2);
+    expect(router.articleId).toBe("a1");
+
+    // 左端からの OS の「戻る」
+    history.back();
+    await settle();
+    expect(router.articleId).toBeNull();
+    expect(history.index).toBe(0);
+  });
+
+  it("同じ記事を 2 回開いたあとに閉じて戻っても、同じ記事に戻らない", async () => {
+    const { router, history } = await open("/");
+    router.openNotified("a1");
+    router.openNotified("a1");
+    router.openArticle(null);
+    expect(history.length).toBe(2);
+
+    history.back();
+    await settle();
+    expect(router.articleId).toBeNull();
+    expect(history.index).toBe(0);
+  });
+
+  it("別の記事を出しているときは、今までどおり項目を足す", async () => {
+    const { router, history } = await open("/");
+    router.openNotified("a1");
+    router.openNotified("a2");
+    expect(history.length).toBe(3);
+    expect(router.articleId).toBe("a2");
+  });
+
+  it("一覧から開いた記事を出しているときに同じ記事を開いても、項目を足さず、閉じると履歴を戻る", async () => {
+    const { router, history } = await open("/");
+    router.openArticle("a1");
+    router.openNotified("a1");
+    expect(history.length).toBe(2);
+
+    router.openArticle(null);
+    await settle();
+    expect(router.articleId).toBeNull();
+    expect(history.index).toBe(0);
+  });
+});
+
 describe("openArticle(null)：記事を閉じる", () => {
-  it("通知と同じ道（navigate）で開いた記事は、項目を一覧に置き換え、戻るで閉じた記事に戻らない", async () => {
+  it("通知と同じ道（openNotified）で開いた記事は、項目を一覧に置き換え、戻るで閉じた記事に戻らない", async () => {
     const { router, history } = await open("/");
     // main.ts の open と同じ道
-    router.navigate("/?article=a1");
+    router.openNotified("a1");
     expect(history.length).toBe(2);
 
     router.openArticle(null);
@@ -118,7 +168,7 @@ describe("openArticle(null)：記事を閉じる", () => {
 
   it("通知の記事の上に通知の記事を開いても、閉じたあとの戻るで同じ記事に戻らない", async () => {
     const { router, history } = await open("/?article=a1");
-    router.navigate("/?article=a2");
+    router.openNotified("a2");
     router.openArticle(null);
     expect(history.length).toBe(2);
     expect(router.articleId).toBeNull();
@@ -158,7 +208,7 @@ describe("openArticle(null)：記事を閉じる", () => {
 
   it("置き換えた項目に、閉じた記事の位置を残さない", async () => {
     const { router, history, positionOf } = await open("/");
-    router.navigate("/?article=a1");
+    router.openNotified("a1");
     router.remember({ article: { id: "a1", top: 320 } });
     // 記事を読んでいる間の位置は、項目を移る直前にも書く
     router.beforeLeave = () => ({ article: { id: "a1", top: 640 } });

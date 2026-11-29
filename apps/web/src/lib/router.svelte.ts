@@ -1,5 +1,5 @@
 import { CAPTURE_PATH } from "./bookmarklet";
-import { takeNotificationMark } from "./notification";
+import { articlePath, takeNotificationMark } from "./notification";
 import { noteNotificationOpen } from "./notification-open";
 import { parseXPostSizes, type XPostSize } from "./x-post-size";
 
@@ -211,6 +211,16 @@ class Router {
     if (next.origin !== location.origin) return;
     this.#leave();
     this.#push({}, next);
+  }
+
+  /**
+   * 通知から記事を開く（記事の URL へ移る。docs/decisions/push-receive.md の 3・4）。その記事をもう
+   * 出していれば、何もしない。Service Worker の知らせと消えた通知の見分けが重なって、同じ記事を
+   * 2 回開こうとすることがあり、2 回とも項目を足すと、「戻る」で同じ記事が出るため
+   */
+  openNotified(id: string): void {
+    if (this.articleId === id) return;
+    this.navigate(articlePath(id));
   }
 
   /**

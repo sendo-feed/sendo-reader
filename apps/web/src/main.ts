@@ -7,7 +7,6 @@ import { watchAppUpdate } from "./lib/app-update";
 import { watchBackForwardCache } from "./lib/back-forward-cache";
 import { readerContext } from "./lib/context";
 import { isAppleHomeScreenApp } from "./lib/home-screen-app";
-import { articlePath } from "./lib/notification";
 import {
   markAutoReload,
   noteNotificationOpen,
@@ -112,7 +111,7 @@ if (location.pathname === AUTHORIZE_PATH) {
     canOpen: () => canReloadPage(location.pathname, reloadGuard.held),
     open: (articleId) => {
       noteNotificationOpen(articleId);
-      router.navigate(articlePath(articleId));
+      router.openNotified(articleId);
     },
   });
   onVisible = opens.onVisible;
