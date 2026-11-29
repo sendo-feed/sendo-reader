@@ -172,7 +172,7 @@ test("Tags と Feeds の見出しを畳むと、開いているものも隠し�
   await expect(unreadFeedsOnly).toBeVisible();
   await page.screenshot({ path: test.info().outputPath("sections-collapsed.png") });
   // 開いている一覧はそのまま
-  await expect(page).toHaveURL(new RegExp(`/feeds/${blog.id}$`));
+  await expect(page.locator(".article-list h2")).toContainText("Blog");
 
   await expect
     .poll(() => server.settingsOf("desktop"))
@@ -188,6 +188,7 @@ test("Tags と Feeds の見出しを畳むと、開いているものも隠し�
   await expect.poll(async () => (await nav.boundingBox())?.width ?? 1000).toBeLessThan(80);
   await expect(expandTags.locator(".label")).toBeHidden();
   await expect(unreadTagsOnly).toBeVisible();
+  await expect(blogLink).toHaveCount(0);
   await page.screenshot({ path: test.info().outputPath("sections-compact.png") });
   await expandTags.click();
   await expect(aiBox).toBeVisible();
@@ -202,11 +203,13 @@ test("Tags と Feeds の見出しを畳むと、開いているものも隠し�
   await expect.poll(() => server.settingsOf("desktop")).toEqual({});
 });
 
-test("同じ種類の端末で畳んだ見出しは、同期で届くと畳む。フィードがないときの案内も隠れる", async ({
+test("同じ種類の端末で畳んだ見出しは、同期で届くと畳む。空のときの文と案内も隠れ、狭い画面のメニューでも畳める", async ({
   page,
   context,
 }) => {
   const server = new FakeSendo();
+  // 記事の付いていないタグだけがある（どのタグも未読がない）
+  server.addTag("AI");
   await routeFakeSendo(context, server);
   await page.goto("/");
   await signIn(page);
@@ -225,4 +228,22 @@ test("同じ種類の端末で畳んだ見出しは、同期で届くと畳む�
   await nav.getByRole("button", { name: "Sync now" }).click();
   await expect(nav.getByRole("button", { name: "Collapse Feeds" })).toBeVisible();
   await expect(guide).toBeVisible();
+
+  // Tags を畳むと、空のときの文も隠れ、見出しと切り替えは残る
+  const noUnreadTags = nav.getByText("未読のあるタグはありません。");
+  await expect(noUnreadTags).toBeVisible();
+  await nav.getByRole("button", { name: "Collapse Tags" }).click();
+  await expect(noUnreadTags).toHaveCount(0);
+  await expect(nav.getByRole("button", { name: "Unread tags only" })).toBeVisible();
+
+  // 狭い画面のメニューでは、見出しの名前を出して畳める
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("button", { name: "Menu", exact: true }).click();
+  const expandTags = nav.getByRole("button", { name: "Expand Tags" });
+  await expect(expandTags.locator(".label")).toBeVisible();
+  await expandTags.click();
+  await expect(noUnreadTags).toBeVisible();
+  await nav.getByRole("button", { name: "Collapse Feeds" }).click();
+  await expect(guide).toHaveCount(0);
+  await expect.poll(() => server.settingsOf("desktop")).toEqual({ "reader.feedsCollapsed": true });
 });

@@ -760,6 +760,7 @@
     .compact .heading {
       flex-direction: column;
       justify-content: center;
+      gap: 0.25rem;
       padding-left: 0;
     }
 
