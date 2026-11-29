@@ -312,8 +312,8 @@ export class FakeSendo {
   /** 受けた GET /articles の URL（パスとクエリ） */
   readonly articleListRequests: string[] = [];
   /**
-   * GET /articles だけを、順に失敗させる（"network" なら届かない、数ならその状態コード）。null なら
-   * ふつうに答える
+   * GET /articles だけを、順に失敗させる（"network" なら届かない、数ならその状態コード。400 は
+   * sendo がカーソルを読めないときと同じ invalid_cursor）。null ならふつうに答える
    */
   readonly articleListFailures: ("network" | number | null)[] = [];
   /**
@@ -958,7 +958,8 @@ export class FakeSendo {
       this.articleListRequests.push(`${url.pathname}${url.search}`);
       const failure = this.articleListFailures.shift() ?? null;
       if (failure === "network") throw new TypeError("fetch failed");
-      if (failure !== null) return error(failure, "invalid_request", `failed with ${failure}`);
+      if (failure === 400) return error(400, "invalid_cursor", "cursor is invalid");
+      if (failure !== null) return error(failure, "injected", `failed with ${failure}`);
       const response = this.#listArticles(url.searchParams);
       const gate = this.articleListGate;
       this.articleListGate = null;
@@ -1958,7 +1959,7 @@ export class FakeSendo {
     const limit = Math.min(Number(params.get("limit") ?? "50"), 100);
     const rawCursor = params.get("cursor");
     const offset = rawCursor === null ? 0 : Number(/^o(\d+)$/.exec(rawCursor)?.[1] ?? Number.NaN);
-    if (Number.isNaN(offset)) return error(400, "invalid_request", "cursor is invalid");
+    if (Number.isNaN(offset)) return error(400, "invalid_cursor", "cursor is invalid");
     const live = [...this.articleTags.values()].filter((row) => !row.deleted);
     const tagged = new Set(
       live.filter((row) => row.tagId === tagId && row.on).map((row) => row.articleId),

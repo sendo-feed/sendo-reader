@@ -731,8 +731,9 @@
   });
 
   async function loadTags(id: string) {
-    const items = await reader.client.listArticleTags(id).catch(() => null);
-    if (id !== articleId || items === null) return;
+    // 読めなくても、読み終えたことにする（位置を戻すのは、タグを読み終えるのを待つ）
+    const items = await reader.client.listArticleTags(id).catch(() => []);
+    if (id !== articleId) return;
     tags = { articleId: id, items };
   }
 

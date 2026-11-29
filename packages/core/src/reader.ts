@@ -1729,7 +1729,8 @@ export class ReaderCore {
    * あれば（同期を最後まで取り終えていれば）、残りのタグごとに GET /articles?tagId を 1 ページずつ
    * 読み、手元にある記事の記事のタグを置く。1 ページの読み書きは、同期と同じ列（#exclusive）で
    * 流すので、その間に差分の取り込みは入らない。ページの間には、ほかの同期や操作が入る。
-   * 届かないなどで失敗したら投げて、次の同期のあとに、残した進み具合の続きから読む。同期のあとに
+   * 届かないなどで失敗したら投げて、次の同期のあとに、残した進み具合の続きから読む（タグが
+   * なくなったときと、残したカーソルを断られたときの扱いは #backfillTagPage）。同期のあとに
    * sync が呼ぶ。走っている最中に頼まれたら、その結果を返す
    */
   backfillArticleTags(): Promise<void> {
@@ -1749,9 +1750,10 @@ export class ReaderCore {
   }
 
   /**
-   * 補う 1 ページを読んで書く。続きがあれば true。届かない・sendo の 5xx なら投げて、次の同期の
-   * あとに同じところから読む。やり直しても変わらない失敗（タグがない、400 などの断り、応答の形の
-   * 誤り）なら、そのタグを飛ばして残りのタグへ進む（1 つのタグで残りを止め続けない）
+   * 補う 1 ページを読んで書く。続きがあれば true。タグがない（404）なら、そのタグを飛ばす。残した
+   * カーソルを断られたら、この回で 1 度だけ、そのタグを 1 ページめから読み直す。そのほかの失敗
+   * （届かない、sendo の 5xx、読み直してもまた断られた、など）は投げて、次の同期のあとに同じ
+   * ところから読む（docs/decisions/tags.md の 2）
    */
   async #backfillTagPage(session: AbortSignal, restarted: Set<string>): Promise<boolean> {
     if (session.aborted || this.#user === null) return false;
@@ -1777,7 +1779,7 @@ export class ReaderCore {
         return true;
       }
       // 残したカーソルを断られたら（sendo の更新で形が変わった、など）、そのタグを最初から読む。
-      // この回で読み直したのにまた断られたら、やり直しても変わらないので飛ばす
+      // この回で読み直したのにまた断られたら、この回は止める（行き来を繰り返さない）
       if (
         error instanceof ApiError &&
         error.status === 400 &&
@@ -1786,13 +1788,6 @@ export class ReaderCore {
       ) {
         restarted.add(tagId);
         await save({ tagIds: progress.tagIds, cursor: null });
-        return true;
-      }
-      if (
-        error instanceof ApiError &&
-        (error.kind === "invalid" || (error.kind === "server" && error.status === undefined))
-      ) {
-        await save({ tagIds: rest, cursor: null });
         return true;
       }
       throw error;
@@ -1806,9 +1801,6 @@ export class ReaderCore {
         if (local === undefined) continue;
         for (const row of item.tags) {
           if (row.articleId !== item.articleId) continue;
-          // ほかのタグの付いている行は、そのタグの回で書く（同じ行を何度も書かない）。付いて
-          // いない行（手で外した）は、ほかのタグの回でしか届かないので、ここで書く
-          if (row.tagId !== tagId && row.on) continue;
           await putArticleTag(tx, row);
           wrote = true;
         }

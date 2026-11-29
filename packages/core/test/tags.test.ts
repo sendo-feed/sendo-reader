@@ -423,7 +423,7 @@ describe("古い記事の記事のタグを補う", () => {
     expect(await getSetting(db, TAGS_BACKFILL_KEY)).toBe("done");
   });
 
-  test("読み直してもまたカーソルを断られたら、そのタグを飛ばして次のタグへ進む", async () => {
+  test("読み直してもまたカーソルを断られたら、この回は止め、次の同期のあとに続きから読む", async () => {
     const { server, core, db, old } = await oldDevice(101);
     const ai = server.addTag("AI");
     const gpu = server.addTag("NVIDIA");
@@ -433,47 +433,27 @@ describe("古い記事の記事のタグを補う", () => {
     server.articleListFailures.push(null, 400, null, 400);
 
     await core.sync();
-    await core.backfillArticleTags();
-    expect(server.articleListRequests).toEqual([
+    await expect(core.backfillArticleTags()).rejects.toMatchObject({ kind: "cursor_invalid" });
+    const ofAi = [
       `/api/v1/articles?tagId=${ai.id}&limit=100`,
       `/api/v1/articles?tagId=${ai.id}&limit=100&cursor=o100`,
-      `/api/v1/articles?tagId=${ai.id}&limit=100`,
+    ];
+    expect(server.articleListRequests).toEqual([...ofAi, ...ofAi]);
+    expect(await getSetting(db, TAGS_BACKFILL_KEY)).toBe("pending");
+
+    await core.sync();
+    await core.backfillArticleTags();
+    // 残したカーソル（読み直した 1 ページめのもの）の続きから読む
+    expect(server.articleListRequests).toEqual([
+      ...ofAi,
+      ...ofAi,
       `/api/v1/articles?tagId=${ai.id}&limit=100&cursor=o100`,
       `/api/v1/articles?tagId=${gpu.id}&limit=100`,
     ]);
+    expect(await tagNames(core, old[100]?.id ?? "")).toEqual(["AI"]);
     expect(await tagNames(core, old[0]?.id ?? "")).toEqual(["AI", "NVIDIA"]);
     expect(await getSetting(db, TAGS_BACKFILL_KEY)).toBe("done");
   });
-
-  test.each([
-    ["400 で断られた", 400],
-    ["応答の形が違う", "shape"],
-  ] as const)(
-    "やり直しても変わらない失敗（%s）なら、そのタグを飛ばして次のタグへ進む",
-    async (_, failure) => {
-      const { server, core, db, old } = await oldDevice();
-      const ai = server.addTag("AI");
-      const gpu = server.addTag("NVIDIA");
-      server.setArticleTag(old[0]?.id ?? "", gpu.id, { kind: "auto", on: true });
-      server.tagsSupported = true;
-      if (failure === "shape") {
-        // 知らない付け方の記事のタグ（sendo が付け方を足した、など）
-        server.setArticleTag(old[0]?.id ?? "", ai.id, { kind: "auto", on: true });
-        const row = [...server.articleTags.values()].find((r) => r.tagId === ai.id);
-        if (row !== undefined) (row as { kind: string }).kind = "rule";
-      } else {
-        server.articleListFailures.push(failure);
-      }
-      // 同期で届く記事のタグの範囲の外なので、同期は止まらない
-      await core.sync();
-      await core.backfillArticleTags();
-      expect(server.articleListRequests).toEqual([
-        `/api/v1/articles?tagId=${ai.id}&limit=100`,
-        `/api/v1/articles?tagId=${gpu.id}&limit=100`,
-      ]);
-      expect(await getSetting(db, TAGS_BACKFILL_KEY)).toBe("done");
-    },
-  );
 
   test("sendo の 5xx では飛ばさず、次の同期のあとに同じタグから読む", async () => {
     const { server, core, db, old } = await oldDevice();
