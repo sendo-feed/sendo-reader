@@ -266,8 +266,12 @@ class Router {
     }
     const opened = (history.state as { opened?: unknown } | null)?.opened === true;
     // 一覧から開いた項目が持つ一覧の位置も引き継ぐ（読み込み直しても、広い画面の一覧の位置が戻る。
-    // 位置は一覧の鍵を持つので、違う一覧には当たらない）
-    const state = opened ? { opened: true, list: positionOf(history.state).list } : {};
+    // 位置は一覧の鍵を持つので、違う一覧には当たらない）。動かした直後で、まだ項目に書いていない
+    // 位置もあるので、いま見ている位置を先に聞く。画面が一覧の位置を返さないとき（狭い画面で記事を
+    // 出している間）は、項目に書いてある位置を使う
+    const live = this.beforeLeave?.() ?? null;
+    const list = live !== null && "list" in live ? live.list : positionOf(history.state).list;
+    const state = opened ? { opened: true, list } : {};
     this.#replaceWith(new URL(articlePath(id), location.href), state);
   }
 

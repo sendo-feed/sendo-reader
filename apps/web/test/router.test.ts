@@ -266,6 +266,31 @@ describe("openNotified：通知から記事を開く", () => {
     expect((await boot(history, listeners)).router.takeList("starred")).toBeNull();
   });
 
+  it("一覧を動かした直後で、まだ項目に書いていない位置も引き継ぐ（記事の位置は引き継がない）", async () => {
+    const { router, history, positionOf } = await open("/");
+    const written = { key: "all", anchor: { id: "a9", publishedAt: 100, offset: 12 } };
+    const live = { key: "all", anchor: { id: "a5", publishedAt: 60, offset: 4 } };
+    router.remember({ list: written });
+    router.openArticle("a1");
+    // 広い画面：一覧を動かしたが、書く前（Reader.svelte は、動かし終えて少ししてから書く）
+    router.beforeLeave = () => ({ list: live, article: { id: "a1", top: 640 } });
+
+    router.openNotified("a2");
+    expect(positionOf(history.state)).toEqual({ list: live });
+    expect(router.takeArticle("a1")).toBeNull();
+  });
+
+  it("画面が一覧の位置を返さないとき（狭い画面）は、項目に書いてある一覧の位置を引き継ぐ", async () => {
+    const { router, history, positionOf } = await open("/");
+    const written = { key: "all", anchor: { id: "a9", publishedAt: 100, offset: 12 } };
+    router.remember({ list: written });
+    router.openArticle("a1");
+    router.beforeLeave = () => ({ article: { id: "a1", top: 640 } });
+
+    router.openNotified("a2");
+    expect(positionOf(history.state)).toEqual({ list: written });
+  });
+
   it("一覧から開いた記事を出しているときに同じ記事を開いても、項目を足さず、閉じると履歴を戻る", async () => {
     const { router, history } = await open("/");
     router.openArticle("a1");
