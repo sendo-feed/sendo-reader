@@ -364,6 +364,26 @@ const migrations: readonly (readonly string[])[] = [
     "drop index pending_feed_bells_idx",
     "create index pending_bells_idx on pending_ops (key, id) where kind = 'setBell'",
   ],
+  [
+    // タグと記事のタグ（docs/decisions/tags.md の 1）。差分同期で届いた行を置く。記事のタグは、手元に
+    // ない記事の分も置き（記事の行と結ばない）、その行の消した印を受けたときだけ消す。attached は
+    // sendo の on（付いているか）
+    `create table tags (
+      id text primary key,
+      name text not null,
+      description text not null,
+      created_at integer not null
+    ) strict, without rowid`,
+    `create table article_tags (
+      id text primary key,
+      tag_id text not null,
+      article_id text not null,
+      kind text not null,
+      attached integer not null
+    ) strict, without rowid`,
+    "create unique index article_tags_pair_idx on article_tags (article_id, tag_id)",
+    "create index article_tags_tag_idx on article_tags (tag_id, article_id)",
+  ],
 ];
 
 export const SCHEMA_VERSION = migrations.length;

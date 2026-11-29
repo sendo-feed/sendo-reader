@@ -56,6 +56,14 @@ import {
   setSettingsSeed,
 } from "./db/synced-settings";
 import {
+  clearTags,
+  getTagBackfillProgress,
+  listArticleTagLabels,
+  putArticleTag,
+  setTagBackfillProgress,
+  type TagBackfillProgress,
+} from "./db/tags";
+import {
   getStoredTranslatedContent,
   putStoredTranslatedContent,
   type StoredTranslatedContent,
@@ -72,6 +80,7 @@ import {
 import {
   type Article,
   type ArticleContent,
+  type ArticleTagLabel,
   type Bell,
   DEVICE_TYPES,
   type DeviceType,
@@ -292,6 +301,8 @@ export class ReaderCore {
   readonly #feedTimesRefreshes = new Map<string, Promise<FeedFetchTimes | null>>();
   readonly #prefetchContents: number;
   #prefetching: Promise<number> | null = null;
+  /** 古い記事の記事のタグを補っている回（docs/decisions/tags.md の 2） */
+  #backfilling: Promise<void> | null = null;
   /** 先読みが走っている間に、また頼まれた（終わったあとに、もう一度だけ回す） */
   #prefetchAgain = false;
   /**
@@ -504,6 +515,7 @@ export class ReaderCore {
     this.#prefetching = null;
     this.#prefetchAgain = false;
     this.#prefetchFailures.clear();
+    this.#backfilling = null;
     this.#openList = null;
     this.#openedAt.clear();
     this.#translationRequests.clear();
@@ -531,6 +543,11 @@ export class ReaderCore {
       },
     );
     this.#syncing = running;
+    // 同期を終えたら、裏で、古い記事の記事のタグを補う（補う印があるときだけ。tags.md の 2）
+    running.then(
+      () => void this.backfillArticleTags().catch(() => undefined),
+      () => undefined,
+    );
     // 同期を終えたら、裏で、未読の記事の全文を取っておく（同期の結果は待たせない）
     if (this.#prefetchContents > 0) {
       running.then(
@@ -1461,6 +1478,11 @@ export class ReaderCore {
     return listSavedPages(this.#db, hideStarred);
   }
 
+  /** 記事に付いているタグを、タグを作った順に返す（docs/decisions/tags.md の 5） */
+  listArticleTags(articleId: string): Promise<ArticleTagLabel[]> {
+    return listArticleTagLabels(this.#db, articleId);
+  }
+
   /** 手元に見えるベル（まだ送っていない付け外しを重ねたもの）を、作った順に返す */
   listBells(): Promise<Bell[]> {
     return listBells(this.#db);
@@ -1700,6 +1722,99 @@ export class ReaderCore {
       return this.#prefetching;
     }
     return this.#startPrefetch(limit, []);
+  }
+
+  /**
+   * 古い記事の記事のタグを補う（docs/decisions/tags.md の 2）。補う印があり、補う対象を決めて
+   * あれば（同期を最後まで取り終えていれば）、残りのタグごとに GET /articles?tagId を 1 ページずつ
+   * 読み、手元にある記事の記事のタグを置く。1 ページの読み書きは、同期と同じ列（#exclusive）で
+   * 流すので、その間に差分の取り込みは入らない。ページの間には、ほかの同期や操作が入る。
+   * 届かないなどで失敗したら投げて、次の同期のあとに、残した進み具合の続きから読む（タグが
+   * なくなったときと、残したカーソルを断られたときの扱いは #backfillTagPage）。同期のあとに
+   * sync が呼ぶ。走っている最中に頼まれたら、その結果を返す
+   */
+  backfillArticleTags(): Promise<void> {
+    if (this.#backfilling !== null) return this.#backfilling;
+    const session = this.#session.signal;
+    // この回でカーソルを断られて 1 ページめから読み直したタグ（2 度めは飛ばす）
+    const restarted = new Set<string>();
+    const running = (async () => {
+      while (await this.#exclusive(() => this.#backfillTagPage(session, restarted))) {
+        // 1 ページごとに列を明け渡す
+      }
+    })().finally(() => {
+      if (this.#backfilling === running) this.#backfilling = null;
+    });
+    this.#backfilling = running;
+    return running;
+  }
+
+  /**
+   * 補う 1 ページを読んで書く。続きがあれば true。タグがない（404）なら、そのタグを飛ばす。残した
+   * カーソルを断られたら、この回で 1 度だけ、そのタグを 1 ページめから読み直す。そのほかの失敗
+   * （届かない、sendo の 5xx、読み直してもまた断られた、など）は投げて、次の同期のあとに同じ
+   * ところから読む（docs/decisions/tags.md の 2）
+   */
+  async #backfillTagPage(session: AbortSignal, restarted: Set<string>): Promise<boolean> {
+    if (session.aborted || this.#user === null) return false;
+    const progress = await getTagBackfillProgress(this.#db);
+    if (progress === null) return false;
+    const save = (next: TagBackfillProgress) =>
+      this.#db.transaction(async (tx) => {
+        session.throwIfAborted();
+        await setTagBackfillProgress(tx, next);
+      });
+    const [tagId, ...rest] = progress.tagIds;
+    if (tagId === undefined) {
+      await save(progress);
+      return false;
+    }
+    let page: Awaited<ReturnType<SendoApi["taggedArticles"]>>;
+    try {
+      page = await this.#api.taggedArticles(tagId, progress.cursor, session);
+    } catch (error) {
+      // そのあいだにタグが消えたら、そのタグは飛ばす
+      if (error instanceof ApiError && error.kind === "not_found") {
+        await save({ tagIds: rest, cursor: null });
+        return true;
+      }
+      // 残したカーソルを断られたら（sendo の更新で形が変わった、など）、そのタグを最初から読む。
+      // この回で読み直したのにまた断られたら、この回は止める（行き来を繰り返さない）
+      if (
+        error instanceof ApiError &&
+        error.status === 400 &&
+        progress.cursor !== null &&
+        !restarted.has(tagId)
+      ) {
+        restarted.add(tagId);
+        await save({ tagIds: progress.tagIds, cursor: null });
+        return true;
+      }
+      throw error;
+    }
+    const wrote = await this.#db.transaction(async (tx) => {
+      session.throwIfAborted();
+      let wrote = false;
+      for (const item of page.items) {
+        // 記事そのものは足さない。手元にある記事の分だけを置く
+        const [local] = await tx.all("select 1 from articles where id = ?", [item.articleId]);
+        if (local === undefined) continue;
+        for (const row of item.tags) {
+          if (row.articleId !== item.articleId) continue;
+          await putArticleTag(tx, row);
+          wrote = true;
+        }
+      }
+      await setTagBackfillProgress(
+        tx,
+        page.nextCursor === null
+          ? { tagIds: rest, cursor: null }
+          : { tagIds: progress.tagIds, cursor: page.nextCursor },
+      );
+      return wrote;
+    });
+    if (wrote) this.#emit(new Set<Table>(["tags"]));
+    return true;
   }
 
   /**
@@ -2043,6 +2158,7 @@ async function clearAll(tx: Executor): Promise<void> {
   await tx.run("delete from synced_settings");
   await clearSavedPages(tx);
   await clearBells(tx);
+  await clearTags(tx);
   // 本文を置く量の上限は、端末ごとの設定なので残す。通知の登録の解除待ちの印も、画面が登録を
   // 外し終えるまで残す（来たユーザーを入れる前に消すときも）
   await tx.run("delete from settings where key not in (?, ?)", [

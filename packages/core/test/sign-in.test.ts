@@ -66,7 +66,7 @@ describe("ログイン（sendo のセッション）", () => {
       { key: "push.unsubscribePending" },
     ]);
     expect(changes).toEqual([
-      ["articles", "bells", "feeds", "folders", "savedPages", "settings", "workspaces"],
+      ["articles", "bells", "feeds", "folders", "savedPages", "settings", "tags", "workspaces"],
     ]);
 
     expect(await core.sendPendingSignOut()).toBe(true);
@@ -197,7 +197,7 @@ describe("送る前に、セッションのユーザーを確かめる", () => {
     expect(core.currentUser()).toEqual(USER_B);
     expect(server.requests).toEqual([
       "GET /me",
-      "GET /sync?includeSaved=true&includeWorkspaces=true&includeBells=true",
+      "GET /sync?includeSaved=true&includeWorkspaces=true&includeBells=true&includeTags=true",
     ]);
     expect(await core.listArticles()).toEqual([]);
     expect(await core.listFeeds()).toMatchObject([{ id: feed.id }]);
@@ -209,6 +209,7 @@ describe("送る前に、セッションのユーザーを確かめる", () => {
       "folders",
       "savedPages",
       "settings",
+      "tags",
       "workspaces",
     ]);
   });
@@ -250,7 +251,7 @@ describe("ログアウトと中断", () => {
     const syncing = core.sync();
     await vi.waitFor(() =>
       expect(server.requests.at(-1)).toBe(
-        "GET /sync?includeSaved=true&includeWorkspaces=true&includeBells=true",
+        "GET /sync?includeSaved=true&includeWorkspaces=true&includeBells=true&includeTags=true",
       ),
     );
 
@@ -327,7 +328,7 @@ describe("ログアウトと中断", () => {
     const syncing = core.sync();
     await vi.waitFor(() =>
       expect(server.requests).toContain(
-        "GET /sync?includeSaved=true&includeWorkspaces=true&includeBells=true",
+        "GET /sync?includeSaved=true&includeWorkspaces=true&includeBells=true&includeTags=true",
       ),
     );
 

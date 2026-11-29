@@ -1,11 +1,13 @@
 import type {
   Article,
+  ArticleTag,
   Bell,
   DeviceType,
   Feed,
   Folder,
   JsonValue,
   SavedPage,
+  Tag,
   Workspace,
 } from "../models";
 
@@ -37,6 +39,10 @@ export interface SyncPage {
   defaultWorkspaceOnSubscribe: boolean;
   /** 通知のベル。deleted なら、外した印。ベルに対応する前の sendo からは null */
   bells: SyncBell[] | null;
+  /** タグ。deleted なら、消した印。タグに対応する前の sendo からは null（空の配列とは別） */
+  tags: SyncTag[] | null;
+  /** 記事のタグ。deleted なら、消した印。タグに対応する前の sendo からは null */
+  articleTags: SyncArticleTag[] | null;
 }
 
 export type SyncSetting =
@@ -50,3 +56,7 @@ export type SyncSavedPage = (SavedPage & { deleted: false }) | { id: string; del
 export type SyncWorkspace = (Workspace & { deleted: false }) | { id: string; deleted: true };
 
 export type SyncBell = (Bell & { deleted: false }) | { id: string; deleted: true };
+
+export type SyncTag = (Tag & { deleted: false }) | { id: string; deleted: true };
+
+export type SyncArticleTag = (ArticleTag & { deleted: false }) | { id: string; deleted: true };

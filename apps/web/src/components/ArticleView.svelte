@@ -2,6 +2,7 @@
   import {
     type Article,
     type ArticleContent,
+    type ArticleTagLabel,
     type TranslatedContent,
     toSafeHttpUrl,
   } from "@sendo-reader/core";
@@ -53,6 +54,8 @@
   );
   let article = $state<Article | null>(null);
   let missing = $state(false);
+  /** 記事に付いているタグ（docs/decisions/tags.md の 5）と、それを読んだ記事 */
+  let tags = $state<{ articleId: string; items: ArticleTagLabel[] } | null>(null);
   /**
    * 手元にない記事を開いたときに、同期を頼んで待っている記事（docs/decisions/push-receive.md の 5）。
    * 頼んだあとに始まった同期が終わるまで「記事を同期しています…」と出す。頼むのは記事ごとに 1 度
@@ -680,7 +683,9 @@
     const pending = translatedBody
       ? translatedState === "checking" || translatedState === "loading"
       : contentState === "checking" || contentState === "loading" || pageLoading;
-    if (article === null || translationFor !== articleId || pending) return;
+    // 見出しの下のタグも高さに効くので、読み終えるまで待つ
+    if (article === null || translationFor !== articleId || tags?.articleId !== articleId) return;
+    if (pending) return;
     untrack(() => {
       const top = restoreTop;
       restoreTop = null;
@@ -715,6 +720,26 @@
       if (articleId !== null) void load(articleId);
     });
   });
+
+  // タグは、記事を替えたときと、手元のタグか記事のタグが変わったときに読み直す
+  $effect(() => {
+    void reader.tagsVersion;
+    const id = articleId;
+    untrack(() => {
+      if (id !== null) void loadTags(id);
+    });
+  });
+
+  async function loadTags(id: string) {
+    // 読めなくても、読み終えたことにする（位置を戻すのは、タグを読み終えるのを待つ）
+    const items = await reader.client.listArticleTags(id).catch(() => []);
+    if (id !== articleId) return;
+    tags = { articleId: id, items };
+  }
+
+  const articleTags = $derived(
+    article !== null && tags?.articleId === article.id ? tags.items : [],
+  );
 
   /**
    * 押したらすぐ画面に出し（楽観的な更新）、手元の DB への書き込みはそのあとに待つ
@@ -1355,6 +1380,13 @@
               </button>
             {/if}
           </p>
+          {#if articleTags.length > 0}
+            <ul class="tags" aria-label="Tags">
+              {#each articleTags as tag (tag.tagId)}
+                <li>{tag.name}</li>
+              {/each}
+            </ul>
+          {/if}
           {#if translateError !== null}
             <p class="content-note" role="alert">{translateError}</p>
           {:else if article.translationRequest === "failed" && !translating && failureText === null}
@@ -1693,6 +1725,26 @@
     margin: 0;
     color: var(--muted);
     font-size: 0.875rem;
+  }
+
+  /* 記事に付いているタグ。名前は文字のまま出す（利用者が付けた名前でも、HTML として扱わない） */
+  .tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.375rem;
+    margin: 0.5rem 0 0;
+    padding: 0;
+    list-style: none;
+    font-size: 0.8125rem;
+  }
+
+  .tags li {
+    min-width: 0;
+    padding: 0.0625rem 0.5rem;
+    border: 1px solid var(--border-strong);
+    border-radius: 999px;
+    color: var(--muted);
+    overflow-wrap: anywhere;
   }
 
   .feed {

@@ -89,6 +89,7 @@ describe("手元の DB のスキーマ", () => {
       "article_contents",
       "article_page_contents",
       "article_page_misses",
+      "article_tags",
       "article_translation_contents",
       "articles",
       "bells",
@@ -100,6 +101,7 @@ describe("手元の DB のスキーマ", () => {
       "settings",
       "sqlite_sequence",
       "synced_settings",
+      "tags",
       "workspaces",
     ]);
   });

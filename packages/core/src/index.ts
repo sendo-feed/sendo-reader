@@ -52,6 +52,8 @@ export { wrapSqliteWasm } from "./db/sqlite-wasm";
 export type {
   Article,
   ArticleContent,
+  ArticleTag,
+  ArticleTagLabel,
   ArticleTranslation,
   Bell,
   ContentElement,
@@ -66,6 +68,7 @@ export type {
   SettingItem,
   SettingsChange,
   Table,
+  Tag,
   TranslatedContent,
   TranslationFailure,
   TranslationStatus,

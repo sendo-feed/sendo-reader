@@ -84,6 +84,8 @@ export class ReaderState {
   readToday = $state(0);
   /** 記事が変わるたびに増える。一覧や記事の画面は、これを見て読み直す */
   articlesVersion = $state(0);
+  /** 手元のタグか記事のタグが変わるたびに増える（記事の画面のタグを読み直す） */
+  tagsVersion = $state(0);
   /**
    * 版の違うタブが開いていて、代表のワーカーとやり取りできない（docs/decisions/local-first.md
    * の 5）。どの呼び出しの失敗でも覚え、番号の合う代表に替わって同期の様子が届いたら消す
@@ -129,6 +131,7 @@ export class ReaderState {
         void this.#loadUnread();
         this.articlesVersion += 1;
       }
+      if (tables.has("tags")) this.tagsVersion += 1;
     });
     client.onStatus((status) => {
       // 同期の様子は、番号の合う代表（か自分）からしか届かない

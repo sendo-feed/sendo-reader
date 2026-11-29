@@ -13,6 +13,15 @@ import {
 } from "../db/synced";
 import { clearSyncedSettings, putSyncedSetting, removeSyncedSetting } from "../db/synced-settings";
 import {
+  clearTags,
+  fixTagBackfillTargets,
+  noteTagsPage,
+  putArticleTag,
+  putTag,
+  removeArticleTag,
+  removeTag,
+} from "../db/tags";
+import {
   CONFIRMED_WORKSPACE_DEFAULT_KEY,
   finishWorkspaceDefaults,
   putWorkspace,
@@ -97,6 +106,8 @@ export async function pull(db: Database, api: SendoApi, options: PullOptions): P
       // ので、ここで確かめれば、ログアウトの消去のあとに書き戻すことはない）
       options.signal?.throwIfAborted();
       const changed = await applyPage(tx, page);
+      // 古い記事の記事のタグを補うかは、タグが初めて載ったページの求め方で決める（tags.md の 2）
+      if (page.tags !== null) await noteTagsPage(tx, cursor !== null);
       if (await reconcilePendingMarkRead(tx, page.articles, !page.hasMore)) {
         changed.add("articles");
       }
@@ -110,6 +121,7 @@ export async function pull(db: Database, api: SendoApi, options: PullOptions): P
       await setSetting(tx, CURSOR_KEY, page.cursor);
       if (!page.hasMore) {
         await markSyncComplete(tx, page.cursor);
+        await fixTagBackfillTargets(tx);
         const more = await options.onComplete?.(tx, { settings: page.settings !== null });
         for (const table of more ?? []) changed.add(table);
       }
@@ -165,6 +177,12 @@ async function resync(
     if (settings) await clearSyncedSettings(tx);
     if (pages.some((page) => page.savedPages !== null)) await clearSavedPages(tx);
     if (pages.some((page) => page.bells !== null)) await clearBells(tx);
+    // タグも置き換える（回収されて届かない消した印の行を残さない）。取り直しはカーソルなしで
+    // 始めるので、補う印がまだなければ補わない（tags.md の 2）
+    if (pages.some((page) => page.tags !== null)) {
+      await clearTags(tx);
+      await noteTagsPage(tx, false);
+    }
     for (const page of pages) {
       await applyPage(tx, page);
       await reconcilePendingMarkRead(tx, page.articles);
@@ -183,6 +201,7 @@ async function resync(
     if (cursor !== null) {
       await setSetting(tx, CURSOR_KEY, cursor);
       await markSyncComplete(tx, cursor);
+      await fixTagBackfillTargets(tx);
       await options.onComplete?.(tx, { settings });
     }
     await deleteSetting(tx, RESYNC_KEY);
@@ -240,6 +259,16 @@ async function applyPage(tx: Executor, page: SyncPage): Promise<Set<Table>> {
     else await putBell(tx, bell);
   }
   if ((page.bells?.length ?? 0) > 0) changed.add("bells");
+  for (const tag of page.tags ?? []) {
+    if (tag.deleted) await removeTag(tx, tag.id);
+    else await putTag(tx, tag);
+  }
+  // 記事のタグは、その行の消した印でだけ消す（記事の消した記録からは消さない。tags.md の 1）
+  for (const row of page.articleTags ?? []) {
+    if (row.deleted) await removeArticleTag(tx, row.id);
+    else await putArticleTag(tx, row);
+  }
+  if ((page.tags?.length ?? 0) > 0 || (page.articleTags?.length ?? 0) > 0) changed.add("tags");
   return changed;
 }
 
