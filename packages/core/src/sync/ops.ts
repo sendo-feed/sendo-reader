@@ -534,8 +534,8 @@ export async function send(api: SendoApi, op: Operation, signal: AbortSignal): P
           body: { autoTagging: op.autoTagging },
         }),
       );
-      // 対応する前の sendo は、知らない項目を読まずに受けることがある。値が返らなければ断られた
-      // ものとして戻す（undo が、選べないことを手元に置く）
+      // 対応する前の sendo は、ほかの項目のない本文を 400 で断る（undo が、選べないことを手元に
+      // 置く）。念のため、受け付けても値が返らなければ、同じく断られたものとして戻す
       if (typeof (data?.feed as { autoTagging?: unknown } | undefined)?.autoTagging !== "boolean") {
         throw new ApiError(
           "invalid",

@@ -93,6 +93,8 @@ test("autoTagging に対応する前の sendo が相手なら、切り替えを�
   await routeFakeSendo(context, server);
   await page.goto("/manage");
   await signIn(page);
+  // 値のない購読を sendo に確かめ終えてから見る
+  await expect.poll(() => server.requests.includes("GET /feeds")).toBe(true);
   const dialog = await openOptions(page, "Blog");
   await expect(dialog.getByRole("checkbox", { name: "Notify new articles" })).toBeVisible();
   await expect(dialog.getByRole("checkbox", { name: "Skip auto-tagging" })).toHaveCount(0);

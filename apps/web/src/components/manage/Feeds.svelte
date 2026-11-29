@@ -545,21 +545,25 @@
         {/if}
       </section>
       {#if reader.autoTaggingAvailable}
-        <section class="settings-section" aria-labelledby="feed-tags">
-          <h3 id="feed-tags">Tags</h3>
-          <label class="notify">
-            <input
-              type="checkbox"
-              checked={feed.autoTagging === false}
-              aria-describedby="feed-auto-tagging-note"
-              onchange={(event) => setAutoTagging(feed, event.currentTarget)}
-            >
-            Skip auto-tagging
-          </label>
-          <p id="feed-auto-tagging-note" class="words-note">
-            オンにすると、このフィードの記事には自動でタグを付けず、自動で付いたタグも外します。手で付けたタグは残ります。
-          </p>
-        </section>
+        <!-- 窓は閉じても中身を残すので、購読が替わったら作り直す（押したばかりのチェックを、
+             別の購読に持ち越さない） -->
+        {#key feed.id}
+          <section class="settings-section" aria-labelledby="feed-tags">
+            <h3 id="feed-tags">Tags</h3>
+            <label class="notify">
+              <input
+                type="checkbox"
+                checked={feed.autoTagging === false}
+                aria-describedby="feed-auto-tagging-note"
+                onchange={(event) => setAutoTagging(feed, event.currentTarget)}
+              >
+              Skip auto-tagging
+            </label>
+            <p id="feed-auto-tagging-note" class="words-note">
+              オンにすると、このフィードの記事には自動でタグを付けず、自動で付いたタグも外します。手で付けたタグは残ります。
+            </p>
+          </section>
+        {/key}
       {/if}
       <div class="unsubscribe">
         <button

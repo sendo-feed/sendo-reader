@@ -169,6 +169,20 @@ describe("autoTagging に対応する前の sendo", () => {
     expect(await available(again)).toBe(false);
   });
 
+  test("購読したときの応答に autoTagging がなければ、切り替えを出さなくなる", async () => {
+    const { server, core } = await setup();
+    server.subscribe({ url: "https://example.com/feed" });
+    await core.sync();
+    expect(await available(core)).toBe(true);
+
+    // 対応する前の sendo に戻った
+    server.autoTaggingSupported = false;
+    server.fetchable.set("https://example.com/other", "別");
+    const feed = await core.subscribe("https://example.com/other");
+    expect(feed).not.toHaveProperty("autoTagging");
+    expect(await available(core)).toBe(false);
+  });
+
   test("切り替えを積んだあとで対応する前の sendo に戻ったら、戻して切り替えを出さない", async () => {
     const { server, core } = await setup();
     const feed = server.subscribe({ url: "https://example.com/feed" });
@@ -221,27 +235,63 @@ describe("項目を受け取る前に同期し終えていた端末", () => {
     expect(feedListRequests(server)).toBe(requests);
   });
 
-  test("確かめている間に同期で届いた値は、古い応答で上書きしない", async () => {
-    const context = await syncedBefore();
-    const { server, skipped } = context;
-    const core = await reopen(context);
+  test("開いたまま sendo が対応した版に替わったら、そのセッションのうちに確かめ直してそろえる", async () => {
+    const { server, core, kept, skipped } = await syncedBefore();
+    // 対応する前の sendo で、このセッションの確かめは済んでいる
+    expect(feedListRequests(server)).toBe(1);
+    expect(await available(core)).toBe(false);
+
+    // 購読が 1 つ変わると、同期の購読の項目で選べると分かる。変わっていない購読は届かない
+    server.renameFeed(kept.id, "変えた");
+    await core.sync();
+    expect(feedListRequests(server)).toBe(2);
+    expect(await available(core)).toBe(true);
+    expect((await core.listFeeds()).find((feed) => feed.id === skipped.id)).toMatchObject({
+      autoTagging: false,
+    });
+  });
+
+  test("同じセッションで、対応する前の sendo に戻ってからまた対応した版に替わっても、確かめ直す", async () => {
+    const { server, core } = await setup();
+    const kept = server.subscribe({ url: "https://example.com/kept" });
+    const skipped = server.subscribe({ url: "https://example.com/skipped" });
+    await core.sync();
+    expect(await available(core)).toBe(true);
+
+    // 版を戻している間に、ほかの端末が切り替えた。この端末には値のない購読の行が届く
+    server.autoTaggingSupported = false;
+    server.setFeedAutoTagging(skipped.id, false);
+    await core.sync();
+    expect(await available(core)).toBe(false);
+
+    server.autoTaggingSupported = true;
+    server.renameFeed(kept.id, "変えた");
+    const requests = feedListRequests(server);
+    await core.sync();
+    expect(feedListRequests(server)).toBe(requests + 1);
+    expect((await core.listFeeds()).find((feed) => feed.id === skipped.id)).toMatchObject({
+      autoTagging: false,
+    });
+  });
+
+  test("確かめている間に手元で切り替えた値は、古い応答で上書きしない", async () => {
+    const { server, core, kept, skipped } = await syncedBefore();
+    server.renameFeed(kept.id, "変えた");
     server.onRequest = async (path) => {
       if (path !== "GET /feeds") return;
       server.onRequest = null;
-      // 応答を作る前に、ほかの端末が切り替え、この端末が先にその差分を取り込む
-      server.setFeedAutoTagging(skipped.id, true);
-      await pullOnly(context);
-      server.setFeedAutoTagging(skipped.id, false);
+      // 応答を待っている間に、まだ値を受け取っていない購読を切り替える（sendo の値は false）
+      await core.setFeedAutoTagging(skipped.id, true);
     };
     await core.sync();
-    // GET /feeds の応答は false だが、手元には同期で届いた値（true）が先にある
     expect((await core.listFeeds()).find((feed) => feed.id === skipped.id)).toMatchObject({
       autoTagging: true,
     });
-    // 最後の変更は、次の同期で届く
+    expect(await core.countPending()).toBe(1);
     await core.sync();
+    expect(skipped.autoTagging).toBe(true);
     expect((await core.listFeeds()).find((feed) => feed.id === skipped.id)).toMatchObject({
-      autoTagging: false,
+      autoTagging: true,
     });
   });
 

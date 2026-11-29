@@ -341,8 +341,11 @@ export class ReaderCore {
   #translationTimer: ReturnType<typeof setTimeout> | undefined;
   /** これまでに始めた同期の数（頼んだあとに始めた同期かを見分ける） */
   #startedSyncs = 0;
-  /** 自動のタグを付けるかを sendo に確かめ終えたセッション（の中断の合図） */
-  #autoTaggingConfirmed: AbortSignal | null = null;
+  /**
+   * 自動のタグを付けるかを sendo に確かめ終えたセッション（の中断の合図）と、そのときに選べたか。
+   * 選べないと確かめたあとで選べるようになったら（sendo が対応した版に替わった）、確かめ直す
+   */
+  #autoTaggingConfirmed: { session: AbortSignal; available: boolean } | null = null;
 
   private constructor(options: ReaderCoreOptions) {
     this.#db = options.db;
@@ -611,14 +614,22 @@ export class ReaderCore {
       pushed.rejected.push(...again.rejected);
       pushed.remapped.push(...again.remapped);
     }
-    // 自動のタグを付けるかを受け取っていない購読があれば、sendo に確かめる（セッションに 1 回。
-    // 届かなくても同期は失敗にせず、次の同期でやり直す）
-    if (this.#autoTaggingConfirmed !== signal) {
+    // 自動のタグを付けるかを受け取っていない購読があれば、sendo に確かめる（セッションに 1 回と、
+    // 選べるようになったとき。届かなくても同期は失敗にせず、次の同期でやり直す）
+    const confirmed = this.#autoTaggingConfirmed;
+    const nowAvailable = await autoTaggingAvailable(this.#db);
+    // 選べなくなったこと（対応する前の sendo に戻った）も覚え、また選べるようになったら確かめ直す
+    if (confirmed?.session === signal && confirmed.available && !nowAvailable) {
+      this.#autoTaggingConfirmed = { session: signal, available: false };
+    } else if (confirmed?.session !== signal || (!confirmed.available && nowAvailable)) {
       try {
         if (await confirmAutoTagging(this.#db, this.#api, signal)) {
           this.#emit(new Set<Table>(["feeds"]));
         }
-        this.#autoTaggingConfirmed = signal;
+        this.#autoTaggingConfirmed = {
+          session: signal,
+          available: await autoTaggingAvailable(this.#db),
+        };
       } catch (error) {
         if (signal.aborted) throw error;
       }
