@@ -461,7 +461,7 @@ test("古い版のタブで画面を読めなかった表示の間は、知ら�
   expect(await version(page)).toBe("b");
 });
 
-test("Manage semantic tags で答えを待っている間は知らせず、答えが来たら知らせる", async ({
+test("Manage semantic tags で押した操作を送り終えるまでは、ほかの画面に移っても知らせず、送り終えたら知らせる", async ({
   page,
   context,
 }) => {
@@ -482,15 +482,18 @@ test("Manage semantic tags で答えを待っている間は知らせず、答�
   await page.getByRole("link", { name: "Manage semantic tags" }).click();
   const main = page.locator("main.manage-tags");
   await main.getByRole("button", { name: "Add as tag: Rust" }).click();
-  await expect(main.getByRole("status")).toHaveText("処理しています…");
+  await expect(main.locator(".notice")).toHaveText("送っています（残り 1）");
+  // 並びは画面ではなくタブのメモリーにあるので、ほかの画面に移っても印は外れない
+  await page.getByRole("link", { name: "All", exact: true }).click();
+  await expect(main).toHaveCount(0);
   const before = loads();
   await switchToVersionB(page);
   await page.waitForTimeout(500);
   await expect(updateNotice(page)).toHaveCount(0);
   expect(loads()).toBe(before);
-  // 答えが来たら、同じ画面のまま知らせる（読み込み直してはいない）
+  // 送り終えたら、同じ画面のまま知らせる（読み込み直してはいない）
   release();
-  await expect(main.getByRole("status")).toContainText("をタグにしました");
+  await expect.poll(() => [...server.tags.values()].map((tag) => tag.name)).toEqual(["Rust"]);
   await expect(updateNotice(page)).toBeVisible();
   expect(loads()).toBe(before);
 });

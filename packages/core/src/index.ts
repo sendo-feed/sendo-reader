@@ -90,7 +90,14 @@ export type {
   Workspace,
 } from "./models";
 export { feedName } from "./models";
-export type { FeedCandidate, OpmlImportResult, TagCandidate } from "./online";
+export type {
+  FeedCandidate,
+  OpmlImportResult,
+  TagCandidate,
+  TagCandidateAction,
+  TagCandidateResult,
+} from "./online";
+export { ACCOUNT_CHANGED } from "./online";
 export {
   type ChangeListener,
   MAX_BELLS,

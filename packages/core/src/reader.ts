@@ -103,6 +103,7 @@ import {
   type Workspace,
 } from "./models";
 import {
+  ACCOUNT_CHANGED,
   createTag,
   discoverFeeds,
   type FeedCandidate,
@@ -114,6 +115,8 @@ import {
   requestTranslation,
   subscribe,
   type TagCandidate,
+  type TagCandidateAction,
+  type TagCandidateResult,
 } from "./online";
 import {
   normalizeSavedUrl,
@@ -1510,29 +1513,54 @@ export class ReaderCore {
   }
 
   /**
-   * 候補を除外する（sendo の却下）。sendo に届いてから返る。送る前に、sendo のセッションのユーザーを
-   * 確かめる。手元に書かず、積んである操作とも関わらないので、同期の列には並ばない（長い同期や、
-   * ほかの操作の失敗に待たされない）。断られるか届かなければ ApiError（上限は conflict と code の
-   * tag_rejection_limit_reached）
+   * Manage semantic tags で押した候補への操作を、渡された順に 1 件ずつ sendo に送り、1 件ごとの結果を
+   * 返す（docs/decisions/tags.md の 4）。画面は押した分をタブのメモリーに並べ、そのとき並んでいる分を
+   * まとめて渡す。
+   *
+   * - 1 件ごとに、送る前に sendo のセッションのユーザーを確かめる（docs/decisions/local-first.md の 6）。
+   *   まとめて 1 回にすると、送る間に別のタブで別のユーザーでログインしたとき、残りがそのユーザーに
+   *   書かれる
+   * - userId は、画面が押したときの手元のユーザー。確かめたあとの手元のユーザーが userId でなければ
+   *   （送っている途中に別のユーザーに替わった）送らない。手元を消す知らせより先に結果が届いても、
+   *   前のユーザーの候補を次のユーザーに書かない
+   * - 1 件の失敗（上限、届かない）では、残りを止めない。401 なら、残りは送らずに同じ失敗で返す。
+   *   送っている途中に手元の DB を消したら（ログアウト、ユーザーの切り替え）、残りは送らずに
+   *   code が account_changed の失敗で返す（画面は一覧に戻さずに捨てる）
+   * - 手元には書かず、積んである操作とも関わらないので、同期の列には並ばない（長い同期や、ほかの操作の
+   *   失敗に待たされない）。作ったタグと、自動で付いた記事のタグは同期で手元に入る（Web では、タグに
+   *   する操作が 1 つでも成功したら、送り終えたあとに同期を 1 回頼む）
    */
-  async rejectTagCandidate(key: string): Promise<void> {
+  async applyTagCandidates(
+    userId: string,
+    actions: readonly TagCandidateAction[],
+  ): Promise<TagCandidateResult[]> {
     this.#requireSignedIn();
     const session = this.#session.signal;
-    await this.#confirmSameUser(session);
-    await rejectTagCandidate(this.#api, key, session);
-  }
-
-  /**
-   * 候補の見出しでタグを作る。sendo に届いてから返る。作ったタグと、自動で付いた記事のタグは、
-   * 同期で手元に入る（Web ではすぐに同期を頼む。docs/decisions/tags.md の 4）。除外と同じく、送る前に
-   * ユーザーを確かめ、同期の列には並ばない。断られるか届かなければ ApiError（上限は conflict と
-   * code の tag_limit_reached）
-   */
-  async createTag(name: string): Promise<Tag> {
-    this.#requireSignedIn();
-    const session = this.#session.signal;
-    await this.#confirmSameUser(session);
-    return createTag(this.#api, name, session);
+    const results: TagCandidateResult[] = [];
+    let stopped: TagCandidateResult | null = null;
+    for (const action of actions) {
+      if (stopped === null && (session.aborted || this.#user?.id !== userId)) {
+        stopped = toCandidateFailure(sessionEnded());
+      }
+      if (stopped !== null) {
+        results.push(stopped);
+        continue;
+      }
+      try {
+        await this.#confirmSameUser(session);
+        if (this.#user?.id !== userId) throw sessionEnded();
+        if (action.kind === "promote") await createTag(this.#api, action.label, session);
+        else await rejectTagCandidate(this.#api, action.key, session);
+        results.push({ ok: true });
+      } catch (error) {
+        const failure = toCandidateFailure(
+          session.aborted || this.#user?.id !== userId ? sessionEnded() : error,
+        );
+        results.push(failure);
+        if (session.aborted || failure.kind === "unauthorized") stopped = failure;
+      }
+    }
+    return results;
   }
 
   /**
@@ -2343,6 +2371,33 @@ function toBellWords(parsed: ReturnType<typeof parseBellWords>): BellWords {
 /** 書き込みを始めたときのログインが、もう終わっていたら投げる */
 function throwIfSessionEnded(session: AbortSignal): void {
   if (session.aborted) throw new ApiError("unauthorized", "ログインし直したので書き込まなかった");
+}
+
+/**
+ * 送っている途中で手元の DB を消した（ログアウト、ユーザーの切り替え）か、押したときのユーザーと
+ * 違うので、送らなかった
+ */
+function sessionEnded(): ApiError {
+  return new ApiError(
+    "unauthorized",
+    "ユーザーが替わったので送らなかった",
+    undefined,
+    ACCOUNT_CHANGED,
+  );
+}
+
+/** 候補への操作の失敗を、ワーカーを越えて渡せる形にする */
+function toCandidateFailure(error: unknown): Extract<TagCandidateResult, { ok: false }> {
+  if (error instanceof ApiError) {
+    return {
+      ok: false,
+      kind: error.kind,
+      message: error.message,
+      ...(error.code === undefined ? {} : { code: error.code }),
+    };
+  }
+  // ApiError でない失敗（不具合など）は、届かなかったのではないので server にする
+  return { ok: false, kind: "server", message: String(error) };
 }
 
 /** 手元に置いたユーザーを読む。形が違えば（壊れていれば）、ログインしていないことにする */

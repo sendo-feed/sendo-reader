@@ -1,6 +1,7 @@
 import { ApiError } from "../api/errors";
 import type { Database } from "../db/database";
 import { TABLES, type Table } from "../models";
+import type { TagCandidateAction, TagCandidateResult } from "../online";
 import { DEFAULT_PREFETCH_CONTENTS, ReaderCore } from "../reader";
 import { SyncScheduler, type SyncStatus } from "../sync/scheduler";
 import { SyncUpdates, syncUpdatesUrl, type WebSocketLike } from "../sync/updates";
@@ -383,6 +384,11 @@ async function dispatch(
         );
       }
       if (SYNC_NOW_METHODS.has(method)) leader.scheduler.requestNow();
+      // タグにする操作が 1 つでも成功したら、作ったタグと自動で付いた記事のタグを取り込む
+      // （docs/decisions/tags.md の 4。まとまりごとに 1 回）
+      if (method === "applyTagCandidates" && promotedAny(args, value)) {
+        leader.scheduler.requestNow();
+      }
     }
     return { ok: true, value };
   } catch (error) {
@@ -397,6 +403,13 @@ async function dispatch(
     }
     return { ok: false, error: serializeError(error) };
   }
+}
+
+/** applyTagCandidates の結果に、成功したタグにする操作があるか */
+function promotedAny(args: unknown[], value: unknown): boolean {
+  const actions = args[1] as readonly TagCandidateAction[];
+  const results = value as readonly TagCandidateResult[];
+  return actions.some((action, i) => action.kind === "promote" && results[i]?.ok === true);
 }
 
 function callCore(core: ReaderCore, method: ReaderMethod, args: unknown[]): Promise<unknown> {

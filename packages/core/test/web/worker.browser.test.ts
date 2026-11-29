@@ -135,6 +135,48 @@ describe("1 つのタブ", () => {
     expect(server.inbox.get(article.id)?.readAt).not.toBeNull();
   });
 
+  test("候補への操作は、タグにする操作が成功したときだけ、送り終えたあとに同期を頼む", async () => {
+    const { server, open, signIn } = world();
+    server.tagsSupported = true;
+    server.subscribe({ url: "https://example.com/feed.xml" });
+    const { client } = open();
+    await signIn({ client } as Tab);
+    await client.syncNow();
+    const syncs = () => server.requests.filter((r) => r.startsWith("GET /sync")).length;
+    const before = syncs();
+
+    // 除外だけのまとまりと、タグにする操作が失敗したまとまりでは、同期を頼まない
+    expect(
+      await client.applyTagCandidates("user-1", [
+        { kind: "exclude", key: "share", label: "Share" },
+      ]),
+    ).toEqual([{ ok: true }]);
+    server.maxTags = 0;
+    expect(
+      await client.applyTagCandidates("user-1", [{ kind: "promote", key: "rust", label: "Rust" }]),
+    ).toEqual([expect.objectContaining({ ok: false, code: "tag_limit_reached" })]);
+    // 続けてタグにする操作が成功すると、送り終えたあとに 1 回だけ頼む
+    server.maxTags = 100;
+    expect(
+      await client.applyTagCandidates("user-1", [
+        { kind: "promote", key: "ai", label: "AI" },
+        { kind: "promote", key: "gpu", label: "GPU" },
+      ]),
+    ).toEqual([{ ok: true }, { ok: true }]);
+    await vi.waitFor(() => expect(syncs()).toBe(before + 1));
+    const afterExclude = server.requests.indexOf("POST /tags/rejections");
+    const lastPromote = server.requests.lastIndexOf("POST /tags");
+    expect(
+      server.requests.slice(afterExclude, lastPromote).filter((r) => r.startsWith("GET /sync")),
+    ).toEqual([]);
+    await vi.waitFor(async () =>
+      expect((await client.listTags()).map((t) => t.name)).toEqual(["AI", "GPU"]),
+    );
+    // 頼んだのは 1 回だけ
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(syncs()).toBe(before + 1);
+  });
+
   test("失敗は、種類（kind）と理由（code）の付いた ApiError として届く", async () => {
     const { server, open } = world();
     const { client } = open();
