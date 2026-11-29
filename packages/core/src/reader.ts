@@ -2224,6 +2224,8 @@ function normalizeOpenList(scope: ArticleScope | null): ArticleScope | null {
     throw new TypeError("開いている一覧の形が違う");
   }
   if (scope.search !== undefined && searchTerms(scope.search).length === 0) return null;
+  // タグの一覧は、先読みの順の一覧に入れない（docs/decisions/local-first.md の「記事の本文」）
+  if (scope.tagId !== undefined) return null;
   const normalized: ArticleScope = {};
   if (scope.workspaceIds !== undefined) normalized.workspaceIds = [...new Set(scope.workspaceIds)];
   if (scope.feedId !== undefined) normalized.feedId = scope.feedId;

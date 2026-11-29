@@ -173,6 +173,8 @@ export class ReaderState {
       } else if (syncFinished && this.workspaceIds !== undefined) {
         void this.#loadUnread();
       }
+      // タグを読めなかった（版の違う代表だった、など）ままなら、同期のあとに読み直す
+      if (syncFinished && status.signedIn && !this.tagsReady) void this.#loadTags();
     });
   }
 
@@ -300,6 +302,9 @@ export class ReaderState {
     this.workspaceIds = ids;
     this.unread = emptyUnread();
     this.readToday = 0;
+    // 前の範囲で数えたタグの数は出さない（範囲の外のタグの箱と名前を出さない）
+    ++this.#tagCountRead;
+    this.tagCounts = new Map();
     void this.#loadUnread();
   }
 

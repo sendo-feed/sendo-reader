@@ -12,8 +12,12 @@ describe("openListScope", () => {
   });
 
   test("Recently Read と、一覧を出さない画面は null", () => {
-    for (const kind of ["recentlyRead", "manage", "add", "settings"] as const) {
+    for (const kind of ["recentlyRead", "manage", "manageTags", "add", "settings"] as const) {
       expect(openListScope({ kind }, "rust")).toBeNull();
     }
+  });
+
+  test("タグの一覧は、先読みの順の一覧に入れない（null）", () => {
+    expect(openListScope({ kind: "tag", id: "t1" }, "")).toBeNull();
   });
 });

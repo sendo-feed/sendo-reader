@@ -236,9 +236,18 @@ test.describe("サイドバーのタグの箱", () => {
     await expect(list.locator(".row")).toHaveCount(1);
     await expect(list.locator(".row")).toContainText("家の記事");
 
-    // 範囲の外の記事にしか付いていないタグの一覧では、名前を出さない
+    // 範囲の外の記事にしか付いていないタグの一覧では、名前を出さない（その場で範囲を替えたときも）
+    await animeBox.click();
+    await expect(list.locator("h2")).toContainText("アニメ");
     await select("Only Work");
-    await page.goto(`/tags/${anime.id}`);
+    await expect(aiBox).toContainText("1");
+    await expect(animeBox).toHaveCount(0);
+    await expect(list.locator("h2")).toContainText("Tags");
+    await expect(list.locator("h2")).not.toContainText("アニメ");
+    await expect(page).not.toHaveTitle(/アニメ/);
+    // 読み込み直しても同じ
+    await page.reload();
+    await expect(aiBox).toContainText("1");
     await expect(list.locator("h2")).toContainText("Tags");
     await expect(list.locator("h2")).not.toContainText("アニメ");
     await expect(page).not.toHaveTitle(/アニメ/);
@@ -263,7 +272,12 @@ test.describe("サイドバーのタグの箱", () => {
     const list = page.locator(".article-list");
     await expect(list.locator("h2")).toContainText("AI");
     await expect(list.locator(".row")).toHaveCount(1);
+    // 同期を取り終えたあとも、開いたまま
+    await expect(page.getByRole("button", { name: "Sync now" })).toBeEnabled();
+    await page.getByRole("button", { name: "Sync now" }).click();
+    await expect(page.getByRole("button", { name: "Sync now" })).toBeEnabled();
     await expect(page).toHaveURL(new RegExp(`/tags/${ai.id}$`));
+    await expect(list.locator(".row")).toHaveCount(1);
   });
 
   test("手元にないタグの一覧を開くと、同期を取り終えたあとに All に戻す", async ({
@@ -271,7 +285,11 @@ test.describe("サイドバーのタグの箱", () => {
     context,
   }) => {
     const server = new FakeSendo();
-    server.subscribe({ url: "https://blog.example/feed.xml", title: "Blog" });
+    const feed = server.subscribe({ url: "https://blog.example/feed.xml", title: "Blog" });
+    server.deliver(feed.id, { title: "記事 1" });
+    server.deliver(feed.id, { title: "記事 2" });
+    // 1 ページに 1 行ずつ送り、最後のページには購読もフォルダもワークスペースも載らない
+    server.pageSize = 1;
     await routeFakeSendo(context, server);
     await page.goto("/tags/tag-gone");
     await signIn(page);
