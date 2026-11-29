@@ -309,6 +309,8 @@ export class FakeSendo {
   readonly tags = new Map<string, TagRow>();
   /** 記事のタグ（消したものも、消した印を付けて残す） */
   readonly articleTags = new Map<string, ArticleTagRow>();
+  /** 受けた記事のタグの手の操作（"PUT 記事 タグ on" ／ "DELETE 記事 タグ"） */
+  readonly articleTagRequests: string[] = [];
   /** 受けた GET /articles の URL（パスとクエリ） */
   readonly articleListRequests: string[] = [];
   /**
@@ -621,6 +623,22 @@ export class FakeSendo {
     current.deleted = false;
     current.seq = this.#bump("articleTags");
     return current;
+  }
+
+  /** ほかの端末で手直しを取り消したことにする（手で付け外しした行だけを自動に戻して消した印を付ける） */
+  revertArticleTag(articleId: string, tagId: string): void {
+    for (const row of this.articleTags.values()) {
+      if (
+        row.articleId === articleId &&
+        row.tagId === tagId &&
+        row.kind === "manual" &&
+        !row.deleted
+      ) {
+        row.kind = "auto";
+        row.deleted = true;
+        row.seq = this.#bump("articleTags");
+      }
+    }
   }
 
   /** 記事のタグに消した印を付ける（自動で付いていたものが外れた、など） */
@@ -953,6 +971,12 @@ export class FakeSendo {
         this.bellsSupported && url.searchParams.get("includeBells") === "true",
         this.tagsSupported && url.searchParams.get("includeTags") === "true",
       );
+    }
+    const articleTag = /^\/articles\/([^/]+)\/tags\/([^/]+)$/.exec(path);
+    if (this.tagsSupported && articleTag !== null) {
+      const articleId = decodeURIComponent(articleTag[1] ?? "");
+      const tagId = decodeURIComponent(articleTag[2] ?? "");
+      return this.#articleTagRequest(request, articleId, tagId);
     }
     if (request.method === "GET" && path === "/articles") {
       this.articleListRequests.push(`${url.pathname}${url.search}`);
@@ -1945,6 +1969,37 @@ export class FakeSendo {
             },
       ),
     });
+  }
+
+  /**
+   * 記事のタグの手の付け外し（PUT）と取り消し（DELETE）。本人の有効なタグと、受信箱にある記事でなければ
+   * 404。取り消しは、手で付け外しした行だけを自動に戻して消した印を付ける（それ以外は何もせず 204）
+   */
+  async #articleTagRequest(request: Request, articleId: string, tagId: string): Promise<Response> {
+    const tag = this.tags.get(tagId);
+    if (tag === undefined || tag.deleted || !this.inbox.has(articleId)) {
+      return error(404, "not_found", "article or tag not found");
+    }
+    if (request.method === "PUT") {
+      const body = (await request.json()) as { on?: unknown };
+      if (typeof body.on !== "boolean") return error(400, "invalid_request", "on is required");
+      this.articleTagRequests.push(`PUT ${articleId} ${tagId} ${body.on ? "on" : "off"}`);
+      const row = this.setArticleTag(articleId, tagId, { kind: "manual", on: body.on });
+      return json(200, { articleTag: articleTagJson(row) });
+    }
+    if (request.method === "DELETE") {
+      this.articleTagRequests.push(`DELETE ${articleId} ${tagId}`);
+      const row = [...this.articleTags.values()].find(
+        (r) => r.articleId === articleId && r.tagId === tagId,
+      );
+      if (row !== undefined && row.kind === "manual" && !row.deleted) {
+        row.kind = "auto";
+        row.deleted = true;
+        row.seq = this.#bump("articleTags");
+      }
+      return new Response(null, { status: 204 });
+    }
+    return error(405, "method_not_allowed", "method not allowed");
   }
 
   /**

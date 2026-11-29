@@ -178,10 +178,15 @@ export interface ArticleTag {
   on: boolean;
 }
 
-/** 記事に付いているタグ（記事の画面に出す形） */
-export type ArticleTagLabel = {
+/**
+ * 記事の画面に出すタグ（今あるタグごと）。attached は付いているか、manual は手直しがあるか
+ * （自動に戻せる）。まだ送っていない手の操作を重ねたもの（docs/decisions/tags.md の 3）
+ */
+export type ArticleTagView = {
   tagId: string;
   name: string;
+  attached: boolean;
+  manual: boolean;
 };
 
 export type Bell = {

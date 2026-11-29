@@ -1,5 +1,5 @@
 import { ApiError, errorFromBody, type SendoApi } from "../api/client";
-import { toBell, toSavedPage } from "../api/sync-contract";
+import { toArticleTag, toBell, toSavedPage } from "../api/sync-contract";
 import type { BellTarget } from "../bells";
 import type { Executor } from "../db/database";
 import { getSetting, setSetting } from "../db/settings";
@@ -11,7 +11,7 @@ import {
   putWorkspaceDefault,
   setWorkspacesAvailable,
 } from "../db/workspaces";
-import type { Bell, DeviceType, JsonValue, SavedPage, SettingItem } from "../models";
+import type { ArticleTag, Bell, DeviceType, JsonValue, SavedPage, SettingItem } from "../models";
 import { MAX_SETTINGS_PER_REQUEST } from "../settings";
 
 /**
@@ -72,10 +72,19 @@ export type Operation =
   | ({ kind: "setBell"; bellId: string; on: boolean; at: number } & BellTarget)
   | { kind: "recordArticleOpens"; events: ArticleOpenEvent[] }
   /**
+   * 記事のタグを手で付ける（on）／外す（off）／手直しを取り消して自動に戻す（auto）
+   * （docs/decisions/tags.md の 3）。手元の行は書き換えず、手元の見え方（db/tags.ts）が、組ごとに
+   * 最後に積んだ操作を、届いた行の上に重ねて読む
+   */
+  | { kind: "setArticleTag"; articleId: string; tagId: string; state: ArticleTagState }
+  /**
    * 設定を置く ／ 消す（docs/decisions/settings.md）。同じ名前は、put と remove のどちらか一方に
    * 1 度だけ入れる
    */
   | { kind: "setSettings"; deviceType: DeviceType; put: SettingItem[]; remove: string[] };
+
+/** 記事のタグへの手の操作。on／off は手で付ける／外す、auto は手直しを取り消す */
+export type ArticleTagState = "on" | "off" | "auto";
 
 export type WorkspaceOperation =
   | { kind: "createWorkspace"; workspaceId: string; name: string; at: number }
@@ -172,6 +181,8 @@ export function keyOf(op: Operation): string {
       return `${op.feedId ?? ""}${op.words === null ? "" : ` ${op.words.matchKey}`}`;
     case "setSavedPage":
       return op.id;
+    case "setArticleTag":
+      return `${op.articleId} ${op.tagId}`;
     case "recordArticleOpens":
       return "articleOpens";
     case "setSettings":
@@ -181,7 +192,8 @@ export function keyOf(op: Operation): string {
 
 /**
  * 列の最後にある同じ鍵の操作に、新しい操作をまとめられるならまとめた操作を返す。
- * まとめるのは、上書きしても意味が変わらないもの（既読・スター、名前、フォルダの移動）だけ。
+ * まとめるのは、上書きしても意味が変わらないもの（既読・スター、名前、フォルダの移動、記事の
+ * タグの手の付け外し）だけ。
  */
 export function merge(previous: Operation, next: Operation): Operation | null {
   if (previous.kind === "setArticleState" && next.kind === "setArticleState") {
@@ -205,6 +217,13 @@ export function merge(previous: Operation, next: Operation): Operation | null {
   }
   if (previous.kind === "moveFeedToWorkspace" && next.kind === "moveFeedToWorkspace") {
     return previous.subscriptionId === next.subscriptionId ? next : null;
+  }
+  // setArticleTag は、次が手の付け外し（PUT で状態をそのまま送る）なら、次だけにまとめてよい。
+  // 次が取り消しならまとめない。付けてから取り消したのを取り消すだけにすると、sendo に自動で
+  // 付いていた行が残り、付いていないものとして見せる決まり（tags.md の 3）と食い違う
+  if (previous.kind === "setArticleTag" && next.kind === "setArticleTag") {
+    const same = previous.articleId === next.articleId && previous.tagId === next.tagId;
+    return same && next.state !== "auto" ? next : null;
   }
   // setBell はまとめない。付けてすぐ外したのを外すだけにすると、ほかの端末が同じ組に付けた、
   // まだ取り込んでいないベルが sendo に残る（付ければ sendo のベルの ID が返り、外す操作をそれに
@@ -334,6 +353,9 @@ export async function applyLocally(tx: Executor, op: Operation, pendingId?: numb
     case "setBell":
       // 操作キューの行を、手元に見えるベル（db/bells.ts）が重ねて読む。届いた行は上書きしない
       return;
+    case "setArticleTag":
+      // 操作キューの行を、手元の記事のタグの見え方（db/tags.ts）が重ねて読む
+      return;
     case "recordArticleOpens":
       return;
     case "setSettings":
@@ -358,6 +380,8 @@ export type SendResult = {
   savedPage?: SavedPage;
   /** 付けたベル（sendo に同じ組のベルがもうあったら、その ID のベル） */
   bell?: Bell;
+  /** 手で付け外しした記事のタグ（sendo の今の行） */
+  articleTag?: ArticleTag;
 };
 
 export async function readWorkspaceDefault(
@@ -530,6 +554,21 @@ export async function send(api: SendoApi, op: Operation, signal: AbortSignal): P
     case "recordArticleOpens":
       check(await client.POST("/activity", { body: { events: op.events } }));
       return {};
+    case "setArticleTag": {
+      const path = { id: op.articleId, tagId: op.tagId };
+      if (op.state === "auto") {
+        // 手直しのない組は、sendo が何も変えずに 204 を返す（何度送っても同じ）
+        check(await client.DELETE("/articles/{id}/tags/{tagId}", { params: { path } }));
+        return {};
+      }
+      const data = check(
+        await client.PUT("/articles/{id}/tags/{tagId}", {
+          params: { path },
+          body: { on: op.state === "on" },
+        }),
+      );
+      return { articleTag: toArticleTag(data?.articleTag) };
+    }
     case "setBell":
       if (op.on) {
         // 201 は付けた、200 は同じ組のベルがもうある（ほかの端末で付けた、前に送って応答だけ
@@ -747,6 +786,7 @@ export async function undo(
     }
     case "setSavedPage":
     case "setBell":
+    case "setArticleTag":
     case "recordArticleOpens":
       // 手元の行は書き換えていない。操作が消えれば、sendo の状態に戻る
       return;

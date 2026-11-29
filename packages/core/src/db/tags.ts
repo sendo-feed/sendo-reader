@@ -1,4 +1,4 @@
-import type { ArticleTag, ArticleTagLabel, Tag } from "../models";
+import type { ArticleTag, ArticleTagView, Tag } from "../models";
 import type { Executor } from "./database";
 import { deleteSetting, getSetting, setSetting } from "./settings";
 
@@ -107,15 +107,53 @@ export async function setTagBackfillProgress(
 }
 
 /**
- * 記事に付いているタグを、タグを作った順に読む。付いているのは、付け方によらず on の行。タグの行が
- * 手元にない記事のタグ（タグの行より先に届いた、タグが消えた）は出さない
+ * 送り終えた取り消しのあとに、手元の行を sendo の状態にする。手で付け外しした行だけを消す（自動の
+ * 行は、送る前に届いた sendo の今の状態なので残す。docs/decisions/tags.md の 3）
  */
-export function listArticleTagLabels(db: Executor, articleId: string): Promise<ArticleTagLabel[]> {
-  return db.all<ArticleTagLabel>(
-    `select tags.id as tagId, tags.name as name
-       from article_tags join tags on tags.id = article_tags.tag_id
-       where article_tags.article_id = ? and article_tags.attached = 1
+export async function removeManualArticleTag(
+  tx: Executor,
+  articleId: string,
+  tagId: string,
+): Promise<void> {
+  await tx.run("delete from article_tags where article_id = ? and tag_id = ? and kind = 'manual'", [
+    articleId,
+    tagId,
+  ]);
+}
+
+/**
+ * 記事の画面に出すタグを、今あるタグごとに、タグを作った順に読む（docs/decisions/tags.md の 3・5）。
+ * 届いた行に、記事とタグの組ごとに最後に積んだ手の操作（setArticleTag）を重ねる。
+ * - 付いているのは、操作があれば on、なければ届いた行が on（付け方によらない）
+ * - 手直しがあるのは、操作があれば on か off、なければ届いた行が manual
+ * 取り消し（auto）を積んだ組は、付いていない・手直しがないものとして見せる。タグの行が手元にない
+ * 記事のタグ（タグの行より先に届いた、タグが消えた）は出さない
+ */
+export async function listArticleTagViews(
+  db: Executor,
+  articleId: string,
+): Promise<ArticleTagView[]> {
+  const rows = await db.all<{ tagId: string; name: string; attached: number; manual: number }>(
+    `with ops as (
+       select json_extract(payload, '$.tagId') as tag_id, json_extract(payload, '$.state') as state
+         from pending_ops
+         where id in (
+           select max(id) from pending_ops
+             where kind = 'setArticleTag' and json_extract(payload, '$.articleId') = ?1
+             group by key
+         )
+     )
+     select tags.id as tagId, tags.name as name,
+         case when ops.state is not null then ops.state = 'on'
+           else coalesce(article_tags.attached, 0) = 1 end as attached,
+         case when ops.state is not null then ops.state <> 'auto'
+           else coalesce(article_tags.kind = 'manual', 0) end as manual
+       from tags
+         left join article_tags
+           on article_tags.tag_id = tags.id and article_tags.article_id = ?1
+         left join ops on ops.tag_id = tags.id
        order by tags.created_at, tags.id`,
     [articleId],
   );
+  return rows.map((row) => ({ ...row, attached: row.attached === 1, manual: row.manual === 1 }));
 }

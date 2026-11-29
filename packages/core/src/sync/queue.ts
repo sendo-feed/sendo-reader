@@ -2,6 +2,7 @@ import { ApiError, type SendoApi } from "../api/client";
 import { putBell, removeBell } from "../db/bells";
 import type { Database, Executor } from "../db/database";
 import { putSavedPage, removeSavedPage } from "../db/saved-pages";
+import { putArticleTag, removeManualArticleTag } from "../db/tags";
 import { invalidateWorkspaceDefault, putWorkspaceDefault } from "../db/workspaces";
 import type { Table } from "../models";
 import {
@@ -257,6 +258,13 @@ export async function push(
             await remapBellId(tx, op.bellId, sent.bell.id);
           }
         }
+        if (op.kind === "setArticleTag") {
+          // 操作を外すと重ねるものがなくなるので、次の同期を待たずに、手元の行を sendo の状態に
+          // する（docs/decisions/tags.md の 3）。取り消しの応答には中身がないので、手で付け外しした
+          // 行だけを消す（自動の行は、送る前に届いた sendo の今の状態）
+          if (sent.articleTag !== undefined) await putArticleTag(tx, sent.articleTag);
+          else await removeManualArticleTag(tx, op.articleId, op.tagId);
+        }
         if (op.kind === "deleteWorkspace") {
           const [removed] = await tx.all<{ deleted_locally: number }>(
             "delete from workspaces where id = ? returning deleted_locally",
@@ -293,6 +301,7 @@ export async function push(
       const changed = new Set<Table>();
       if (op.kind === "setSavedPage") changed.add("savedPages");
       if (op.kind === "setBell") changed.add("bells");
+      if (op.kind === "setArticleTag") changed.add("tags");
       if (workspacesChanged) changed.add("workspaces");
       if (sent.remap !== undefined) {
         result.remapped.push(sent.remap);
@@ -357,11 +366,13 @@ export async function push(
             ? ["savedPages"]
             : op.kind === "setBell"
               ? ["bells"]
-              : op.kind === "setSettings"
-                ? ["settings"]
-                : isWorkspaceOperation(op)
-                  ? ["workspaces", "feeds"]
-                  : ["folders", "feeds", "articles"],
+              : op.kind === "setArticleTag"
+                ? ["tags"]
+                : op.kind === "setSettings"
+                  ? ["settings"]
+                  : isWorkspaceOperation(op)
+                    ? ["workspaces", "feeds"]
+                    : ["folders", "feeds", "articles"],
       );
       if (workspacesChanged) changed.add("workspaces");
       if (changed.size > 0) options.onChange?.(changed);
