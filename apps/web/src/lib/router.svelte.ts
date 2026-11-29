@@ -253,7 +253,8 @@ class Router {
    * 範囲の外と分かったときに、通知の記事として知らせる。
    * 別の記事を出しているときも、履歴を足さず、その記事の項目を置き換える（一覧の中で記事から記事へ
    * 移るときと同じ）。足すと「一覧 → 前の記事 → 通知の記事」になり、最初の「戻る」で一覧に戻らない
-   * ため。一覧から開いた印は引き継ぎ（閉じると、元の一覧に履歴を戻る）、前の記事の位置は引き継がない
+   * ため。一覧から開いた印と一覧の位置は引き継ぎ（閉じると、元の一覧に履歴を戻る）、前の記事の位置は
+   * 引き継がない
    */
   openNotified(id: string): void {
     noteNotificationOpen(id);
@@ -264,7 +265,10 @@ class Router {
       return;
     }
     const opened = (history.state as { opened?: unknown } | null)?.opened === true;
-    this.#replaceWith(new URL(articlePath(id), location.href), opened ? { opened: true } : {});
+    // 一覧から開いた項目が持つ一覧の位置も引き継ぐ（読み込み直しても、広い画面の一覧の位置が戻る。
+    // 位置は一覧の鍵を持つので、違う一覧には当たらない）
+    const state = opened ? { opened: true, list: positionOf(history.state).list } : {};
+    this.#replaceWith(new URL(articlePath(id), location.href), state);
   }
 
   /**

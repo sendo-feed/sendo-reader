@@ -247,6 +247,25 @@ describe("openNotified：通知から記事を開く", () => {
     expect(router.takeArticle("a2")).toBeNull();
   });
 
+  it("一覧から開いた項目を置き換えても、一覧の位置は引き継ぎ、読み込み直しても戻る", async () => {
+    const first = await open("/");
+    const { history, listeners } = first;
+    const list = { key: "all", anchor: { id: "a9", publishedAt: 100, offset: 12 } };
+    // 一覧を動かしてから記事を開く（Reader.svelte が、離れる前に一覧の位置を書く）
+    first.router.remember({ list });
+    first.router.openArticle("a1");
+    first.router.remember({ article: { id: "a1", top: 320 } });
+
+    first.router.openNotified("a2");
+    expect(first.positionOf(history.state)).toEqual({ list });
+
+    const reloaded = await boot(history, listeners);
+    expect(reloaded.router.articleId).toBe("a2");
+    expect(reloaded.router.takeList("all")).toEqual(list.anchor);
+    // 違う一覧には当てない
+    expect((await boot(history, listeners)).router.takeList("starred")).toBeNull();
+  });
+
   it("一覧から開いた記事を出しているときに同じ記事を開いても、項目を足さず、閉じると履歴を戻る", async () => {
     const { router, history } = await open("/");
     router.openArticle("a1");
