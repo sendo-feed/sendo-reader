@@ -59,7 +59,7 @@ Sendo の公式リーダー。`packages/core`（同期エンジン）と `apps/w
     - `lib/back-forward-cache.ts`：reader の外へページごと移る前（`ReaderState` の `leave`。Google のログイン、Discord の連携）と、ページが bfcache に入るときに DB のワーカーを止め、bfcache から戻ったら読み込み直す。Safari はワーカーごとページを止めて残すので、代表のロックを持ったまま、次に開いたページを待たせる。reader の外へ移る操作を足したら `leave` を使う
     - `e2e/`：画面を通したテスト（Playwright）
     - `lib/state.svelte.ts`：画面の状態（フォルダ、フィード、未読の数、同期の様子）。手元の表が変わったら読み直す
-    - `lib/router.svelte.ts`：小さな自前のルーター（History API）。どの画面か（一覧、探す言葉、開いている記事）は URL に、その画面のどこを見ていたか（一覧と記事の位置）は履歴の項目（`history.state`）に持ち、読み込み直しても、戻る・進むでも同じところに戻す
+    - `lib/router.svelte.ts`：小さな自前のルーター（History API）。どの画面か（一覧、探す言葉、開いている記事）は URL に、その画面のどこを見ていたか（一覧と記事の位置）は履歴の項目（`history.state`）に持ち、読み込み直しても、戻る・進むでも同じところに戻す。通知から記事を開くとき（`openNotified`）は、記事を出していればその項目を置き換える。通知の URL で読み込んだ文書は、1 つ前の履歴の項目を覚え（Navigation API の鍵を `sessionStorage` に置く）、「戻る」でそこに来たときに記事を出していれば閉じて一覧にする（`docs/decisions/push-receive.md` の 3）
     - `lib/list.svelte.ts`：開いている記事の一覧（読み出し、続き、楽観的な更新、前後の記事）。一覧・記事・キーボードの操作が同じものを見る
     - `lib/prefs.svelte.ts`：表示の好み（テーマ、文字の大きさ、一覧の形など）。正は手元の DB で、sendo に預けて同じ種類の端末（スマホ ／ それ以外）に引き継ぐ（`docs/decisions/settings.md`）。項目を足すときは、既定と同じ値を預けない、別々に変わるものは別の項目にする、を守る。localStorage には、起動してすぐ当てるための写しだけを置く
     - キーボードの操作は `routes/Reader.svelte` に割り当て、一覧を `components/ShortcutHelp.svelte` に出す（足したら両方を直す）
