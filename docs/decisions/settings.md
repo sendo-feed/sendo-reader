@@ -1,7 +1,7 @@
 # 設定の同期
 
 - 状態：提案中
-- 関連：[ローカルファースト](local-first.md)（決定の 2・4・6）、[UI とツール](ui.md)、[記事の中の X の投稿](embeds.md)、sendo の[クライアントの設定](https://github.com/sendo-feed/sendo/blob/main/docs/decisions/settings.md)・[差分同期](https://github.com/sendo-feed/sendo/blob/main/docs/decisions/sync.md)
+- 関連：[ローカルファースト](local-first.md)（決定の 2・4・6）、[UI とツール](ui.md)、[記事の中の X の投稿](embeds.md)、[タグ](tags.md)、sendo の[クライアントの設定](https://github.com/sendo-feed/sendo/blob/main/docs/decisions/settings.md)・[差分同期](https://github.com/sendo-feed/sendo/blob/main/docs/decisions/sync.md)
 
 表示の設定（テーマ、文字の大きさ、未読だけを出すか、スワイプの割り当てなど）を、sendo に預けて、同じ人のほかの端末に引き継ぐ。スマホと PC では合う設定が違うので、端末の種類（`mobile` ／ `desktop`）ごとに分ける。
 
@@ -27,6 +27,9 @@
    | `reader.unreadOnly` | 真偽（未読だけを出す、の既定） | `true` |
    | `reader.markReadOnScroll` | 真偽 | `true` |
    | `reader.hideReadFeeds` | 真偽 | `false` |
+   | `reader.hideReadTags` | 真偽（サイドバーで、未読のないタグの箱を隠す。[タグ](tags.md)の 6） | `true` |
+   | `reader.sidebarCollapsed` | 真偽（広い画面のサイドバーを、アイコンだけで出す） | `false` |
+   | `reader.tagsCollapsed` ／ `feedsCollapsed` | 真偽（サイドバーの Tags ／ Feeds の見出しを畳む。[タグ](tags.md)の 6） | `false` ／ `false` |
    | `reader.collapsed` | 畳んでいるフォルダの ID の配列（200 個まで） | `[]` |
    | `reader.swipe.listLeft` ／ `listRight` | `"none"` ／ `"read"` ／ `"star"` | `"read"` ／ `"star"` |
    | `reader.swipe.articleLeft` ／ `articleRight` | `"none"` ／ `"back"` ／ `"next"` ／ `"previous"` ／ `"star"` ／ `"open"`（元のサイトを開く） | `"none"` ／ `"back"` |
