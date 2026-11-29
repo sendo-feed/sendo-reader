@@ -59,6 +59,7 @@ import {
   clearTags,
   getTagBackfillProgress,
   listArticleTagViews,
+  listTags,
   putArticleTag,
   setTagBackfillProgress,
   type TagBackfillProgress,
@@ -93,19 +94,24 @@ import {
   type SettingsChange,
   TABLES,
   type Table,
+  type Tag,
   type TranslatedContent,
   type UnreadCounts,
   type User,
   type Workspace,
 } from "./models";
 import {
+  createTag,
   discoverFeeds,
   type FeedCandidate,
   fetchFeedTimes,
+  fetchTagCandidates,
   importOpml,
   type OpmlImportResult,
+  rejectTagCandidate,
   requestTranslation,
   subscribe,
+  type TagCandidate,
 } from "./online";
 import {
   normalizeSavedUrl,
@@ -1485,6 +1491,46 @@ export class ReaderCore {
    */
   listArticleTags(articleId: string): Promise<ArticleTagView[]> {
     return listArticleTagViews(this.#db, articleId);
+  }
+
+  /** 手元のタグを、作った順に返す（Manage semantic tags の今あるタグ。docs/decisions/tags.md の 8） */
+  listTags(): Promise<Tag[]> {
+    return listTags(this.#db);
+  }
+
+  /**
+   * タグの候補を、記事の数の多い順に sendo から読む（docs/decisions/tags.md の 4・8）。届かなければ
+   * ApiError（network）
+   */
+  listTagCandidates(): Promise<TagCandidate[]> {
+    this.#requireSignedIn();
+    return fetchTagCandidates(this.#api, this.#session.signal);
+  }
+
+  /**
+   * 候補を除外する（sendo の却下）。sendo に届いてから返る。送る前に、sendo のセッションのユーザーを
+   * 確かめる。手元に書かず、積んである操作とも関わらないので、同期の列には並ばない（長い同期や、
+   * ほかの操作の失敗に待たされない）。断られるか届かなければ ApiError（上限は conflict と code の
+   * tag_rejection_limit_reached）
+   */
+  async rejectTagCandidate(key: string): Promise<void> {
+    this.#requireSignedIn();
+    const session = this.#session.signal;
+    await this.#confirmSameUser(session);
+    await rejectTagCandidate(this.#api, key, session);
+  }
+
+  /**
+   * 候補の見出しでタグを作る。sendo に届いてから返る。作ったタグと、自動で付いた記事のタグは、
+   * 同期で手元に入る（Web ではすぐに同期を頼む。docs/decisions/tags.md の 4）。除外と同じく、送る前に
+   * ユーザーを確かめ、同期の列には並ばない。断られるか届かなければ ApiError（上限は conflict と
+   * code の tag_limit_reached）
+   */
+  async createTag(name: string): Promise<Tag> {
+    this.#requireSignedIn();
+    const session = this.#session.signal;
+    await this.#confirmSameUser(session);
+    return createTag(this.#api, name, session);
   }
 
   /**

@@ -20,6 +20,7 @@ export function openListScope(view: View, searchQuery: string): ArticleScope | n
       return { search: searchQuery };
     case "recentlyRead":
     case "manage":
+    case "manageTags":
     case "add":
     case "settings":
       return null;

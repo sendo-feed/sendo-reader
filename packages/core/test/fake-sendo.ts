@@ -309,6 +309,17 @@ export class FakeSendo {
   readonly tags = new Map<string, TagRow>();
   /** 記事のタグ（消したものも、消した印を付けて残す） */
   readonly articleTags = new Map<string, ArticleTagRow>();
+  /**
+   * タグの候補（GET /tags/candidates に、却下した鍵と、有効なタグの名前と同じ鍵を外して返す）。
+   * 鍵は、見出しを小文字にしたものにしておく
+   */
+  tagCandidates: { key: string; label: string; count: number }[] = [];
+  /** 却下した鍵 */
+  readonly tagRejections = new Set<string>();
+  /** 有効なタグの上限（sendo は 100） */
+  maxTags = 100;
+  /** 却下の上限（sendo は 1000） */
+  maxTagRejections = 1000;
   /** 受けた記事のタグの手の操作（"PUT 記事 タグ on" ／ "DELETE 記事 タグ"） */
   readonly articleTagRequests: string[] = [];
   /** 受けた GET /articles の URL（パスとクエリ） */
@@ -971,6 +982,10 @@ export class FakeSendo {
         this.bellsSupported && url.searchParams.get("includeBells") === "true",
         this.tagsSupported && url.searchParams.get("includeTags") === "true",
       );
+    }
+    if (this.tagsSupported && path.startsWith("/tags")) {
+      const tagResponse = await this.#tagRequest(request, path);
+      if (tagResponse !== null) return tagResponse;
     }
     const articleTag = /^\/articles\/([^/]+)\/tags\/([^/]+)$/.exec(path);
     if (this.tagsSupported && articleTag !== null) {
@@ -1969,6 +1984,43 @@ export class FakeSendo {
             },
       ),
     });
+  }
+
+  /** タグの候補の一覧、却下、タグを作る。ほかのパスなら null */
+  async #tagRequest(request: Request, path: string): Promise<Response | null> {
+    const active = () => [...this.tags.values()].filter((row) => !row.deleted);
+    if (request.method === "GET" && path === "/tags/candidates") {
+      const names = new Set(active().map((row) => row.name.toLowerCase()));
+      const items = this.tagCandidates
+        .filter((item) => !this.tagRejections.has(item.key) && !names.has(item.key))
+        .sort((a, b) => b.count - a.count || (a.key < b.key ? -1 : 1));
+      return json(200, { items, pending: 0 });
+    }
+    if (request.method === "POST" && path === "/tags/rejections") {
+      const body = (await request.json()) as { key?: unknown };
+      if (typeof body.key !== "string" || body.key.trim() === "") {
+        return error(400, "invalid_key", "key is invalid");
+      }
+      if (this.tagRejections.has(body.key)) return json(200, { created: false });
+      if (this.tagRejections.size >= this.maxTagRejections) {
+        return error(409, "tag_rejection_limit_reached", "too many rejections");
+      }
+      this.tagRejections.add(body.key);
+      return json(200, { created: true });
+    }
+    if (request.method === "POST" && path === "/tags") {
+      const body = (await request.json()) as { name?: unknown; id?: unknown };
+      const name = typeof body.name === "string" ? body.name.trim() : "";
+      if (name === "" || [...name].length > 64) return error(400, "invalid_request", "bad name");
+      const same = active().find((row) => row.name.toLowerCase() === name.toLowerCase());
+      if (same !== undefined) return json(200, { tag: tagJson(same) });
+      if (active().length >= this.maxTags) {
+        return error(409, "tag_limit_reached", "too many tags");
+      }
+      const row = this.addTag(name, typeof body.id === "string" ? { id: body.id } : {});
+      return json(201, { tag: tagJson(row) });
+    }
+    return null;
   }
 
   /**

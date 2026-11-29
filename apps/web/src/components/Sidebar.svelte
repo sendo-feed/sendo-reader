@@ -271,6 +271,7 @@
     <SyncStatus compact={prefs.value.sidebarCollapsed} />
     <div class="links">
       {@render item({ kind: "manage" }, "Manage feeds", 0, "rss")}
+      {@render item({ kind: "manageTags" }, "Manage semantic tags", 0, "tag")}
       {@render item({ kind: "settings" }, "Settings", 0, "sliders")}
     </div>
     <div class="account">

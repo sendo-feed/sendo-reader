@@ -157,3 +157,10 @@ export async function listArticleTagViews(
   );
   return rows.map((row) => ({ ...row, attached: row.attached === 1, manual: row.manual === 1 }));
 }
+
+/** 手元のタグを、作った順に読む */
+export async function listTags(db: Executor): Promise<Tag[]> {
+  return db.all<{ id: string; name: string; description: string; createdAt: number }>(
+    `select id, name, description, created_at as createdAt from tags order by created_at, id`,
+  );
+}

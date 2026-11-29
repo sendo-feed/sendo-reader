@@ -21,7 +21,7 @@ import type { SyncStatus } from "../sync/scheduler";
  * 上げると、番号の違うタブどうしは、読み込み直すまでやり取りしない（「版が合わない」失敗を返す）。
  * ふつうの配備では上げない（版の混ざったタブも、そのまま使える）。
  */
-export const PROTOCOL_VERSION = 14;
+export const PROTOCOL_VERSION = 15;
 
 /** DB の名前、代表を決めるロックの名前、タブの間のチャンネルの名前の元の既定 */
 export const DEFAULT_NAMESPACE = "sendo-reader";
@@ -82,6 +82,10 @@ export const READER_METHODS = [
   "listBells",
   "listArticleTags",
   "setArticleTag",
+  "listTags",
+  "listTagCandidates",
+  "rejectTagCandidate",
+  "createTag",
   "setFeedBell",
   "setFeedBellWords",
   "setWordBell",
@@ -181,6 +185,8 @@ export const SYNC_NOW_METHODS = new Set<Method>([
   "disconnectDiscord",
   // 移行待ちの設定は、同期を終えたときに送る
   "seedSettings",
+  // 作ったタグの、自動で付いた記事のタグを取り込む（docs/decisions/tags.md の 4）
+  "createTag",
 ]);
 
 export type Result = { ok: true; value: unknown } | { ok: false; error: SerializedError };

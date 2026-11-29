@@ -77,7 +77,7 @@ export type {
   Workspace,
 } from "./models";
 export { feedName } from "./models";
-export type { FeedCandidate, OpmlImportResult } from "./online";
+export type { FeedCandidate, OpmlImportResult, TagCandidate } from "./online";
 export {
   type ChangeListener,
   MAX_BELLS,
