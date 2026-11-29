@@ -732,17 +732,20 @@
     });
   });
 
-  /** 読み直しの番号（古い答えを捨てる）と、書き込んでいる最中の手の操作の数 */
+  /** 読み直しの番号（古い答えを捨てる）と、記事ごとの、書き込んでいる最中の手の操作の数 */
   let tagRead = 0;
-  let tagWrites = 0;
+  const tagWrites = new Map<string, number>();
 
   async function loadTags(id: string) {
+    // 今の記事でなければ読まない（今の記事の読み直しを、古い番号にしない）
+    if (id !== articleId) return;
     const read = ++tagRead;
     // 読めなくても、読み終えたことにする（位置を戻すのは、タグを読み終えるのを待つ）
     const items = await reader.client.listArticleTags(id).catch(() => []);
     if (id !== articleId || read !== tagRead) return;
-    // 書き込んでいる間は、押した見込みを、押す前の答えで上書きしない（書き終えたら読み直す）
-    if (tagWrites > 0 && tags?.articleId === id) return;
+    // その記事に書き込んでいる間は、押した見込みを、押す前の答えで上書きしない（書き終えたら
+    // 読み直す）
+    if ((tagWrites.get(id) ?? 0) > 0 && tags?.articleId === id) return;
     tags = { articleId: id, items };
   }
 
@@ -765,14 +768,18 @@
         tag.tagId === tagId ? { ...tag, attached: state === "on", manual: state !== "auto" } : tag,
       ),
     };
-    tagWrites += 1;
+    tagWrites.set(id, (tagWrites.get(id) ?? 0) + 1);
     try {
       await reader.client.setArticleTag(id, tagId, state);
     } catch {
       // 書けなかった。手元の見え方に戻す（下で読み直す）
     } finally {
-      tagWrites -= 1;
-      if (tagWrites === 0) void loadTags(id);
+      const left = (tagWrites.get(id) ?? 1) - 1;
+      if (left > 0) tagWrites.set(id, left);
+      else {
+        tagWrites.delete(id);
+        void loadTags(id);
+      }
     }
   }
 

@@ -927,3 +927,91 @@ describe("記事のタグの手の操作が、ほかの処理と重なったと�
     expect(await core.countPending()).toBe(0);
   });
 });
+
+describe("記事のタグの手の操作のまとめ方", () => {
+  test("外すのを送っている途中に付けたら、まとめた付けるを続けて送り、その間も付いたまま見える", async () => {
+    const server = new FakeSendo();
+    const feed = server.subscribe({ url: "https://blog.example/feed.xml" });
+    const article = server.deliver(feed.id);
+    const ai = server.addTag("AI");
+    server.setArticleTag(article.id, ai.id, { kind: "auto", on: true });
+    const { core, db, hold } = await gatedCore(server);
+    await core.sync();
+    const isPut = (url: URL, method: string) => method === "PUT" && url.pathname.includes("/tags/");
+
+    await core.setArticleTag(article.id, ai.id, "off");
+    const releaseOff = hold(isPut);
+    const syncing = core.sync();
+    await vi.waitFor(() => expect(server.articleTagRequests).toHaveLength(1));
+    await core.setArticleTag(article.id, ai.id, "on");
+    expect(await core.countPending()).toBe(1);
+    const releaseOn = hold(isPut);
+    releaseOff();
+    await vi.waitFor(() => expect(server.articleTagRequests).toHaveLength(2));
+    // 外した応答は手元に書いたが、まとめた付けるを重ねるので、付いたまま見える
+    const [row] = await db.all<{ kind: string; attached: number }>(
+      "select kind, attached from article_tags",
+    );
+    expect(row).toEqual({ kind: "manual", attached: 0 });
+    expect(await tagViews(core, article.id)).toEqual([
+      { name: "AI", attached: true, manual: true },
+    ]);
+    releaseOn();
+    await syncing;
+    expect(server.articleTagRequests).toEqual([
+      `PUT ${article.id} ${ai.id} off`,
+      `PUT ${article.id} ${ai.id} on`,
+    ]);
+    expect(await core.countPending()).toBe(0);
+    expect(await tagViews(core, article.id)).toEqual([
+      { name: "AI", attached: true, manual: true },
+    ]);
+  });
+
+  test("付けてから自動に戻したら、まとめずに両方を送り、sendo でも取り消される", async () => {
+    const { server, core, article, ai } = await taggedArticle();
+    // 自動で付いているタグを手で付けてから、取り消す
+    await core.setArticleTag(article.id, ai.id, "on");
+    await core.setArticleTag(article.id, ai.id, "auto");
+    expect(await core.countPending()).toBe(2);
+    expect(await tagNames(core, article.id)).toEqual([]);
+    await core.sync();
+    expect(server.articleTagRequests).toEqual([
+      `PUT ${article.id} ${ai.id} on`,
+      `DELETE ${article.id} ${ai.id}`,
+    ]);
+    expect([...server.articleTags.values()]).toMatchObject([{ kind: "auto", deleted: true }]);
+    expect(await tagNames(core, article.id)).toEqual([]);
+  });
+
+  test("自動に戻してから付けたら、付けるだけにまとめる", async () => {
+    const { server, core, article, ai } = await taggedArticle();
+    await core.setArticleTag(article.id, ai.id, "off");
+    await core.sync();
+    await core.setArticleTag(article.id, ai.id, "auto");
+    await core.setArticleTag(article.id, ai.id, "on");
+    expect(await core.countPending()).toBe(1);
+    await core.sync();
+    expect(server.articleTagRequests).toEqual([
+      `PUT ${article.id} ${ai.id} off`,
+      `PUT ${article.id} ${ai.id} on`,
+    ]);
+    expect(await tagNames(core, article.id)).toEqual(["AI"]);
+  });
+
+  test("間にほかの組の操作があれば、まとめずに順に送る", async () => {
+    const { server, core, article, ai, gpu } = await taggedArticle();
+    await core.setArticleTag(article.id, gpu.id, "on");
+    await core.setArticleTag(article.id, ai.id, "off");
+    await core.setArticleTag(article.id, gpu.id, "off");
+    expect(await core.countPending()).toBe(3);
+    expect(await tagNames(core, article.id)).toEqual([]);
+    await core.sync();
+    expect(server.articleTagRequests).toEqual([
+      `PUT ${article.id} ${gpu.id} on`,
+      `PUT ${article.id} ${ai.id} off`,
+      `PUT ${article.id} ${gpu.id} off`,
+    ]);
+    expect(await tagNames(core, article.id)).toEqual([]);
+  });
+});

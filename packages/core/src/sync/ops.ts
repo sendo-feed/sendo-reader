@@ -192,7 +192,8 @@ export function keyOf(op: Operation): string {
 
 /**
  * 列の最後にある同じ鍵の操作に、新しい操作をまとめられるならまとめた操作を返す。
- * まとめるのは、上書きしても意味が変わらないもの（既読・スター、名前、フォルダの移動）だけ。
+ * まとめるのは、上書きしても意味が変わらないもの（既読・スター、名前、フォルダの移動、記事の
+ * タグの手の付け外し）だけ。
  */
 export function merge(previous: Operation, next: Operation): Operation | null {
   if (previous.kind === "setArticleState" && next.kind === "setArticleState") {
