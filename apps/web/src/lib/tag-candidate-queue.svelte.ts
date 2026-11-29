@@ -1,4 +1,5 @@
 import {
+  ACCOUNT_CHANGED,
   ApiError,
   type TagCandidate,
   type TagCandidateAction,
@@ -8,10 +9,11 @@ import type { ReaderClient } from "@sendo-reader/core/web";
 import { describeError } from "./errors";
 import { reloadGuard } from "./reload-guard.svelte";
 
-/** 押した候補と、その操作 */
+/** 押した候補と、その操作と、押したときの手元のユーザー */
 export interface QueuedCandidate {
   candidate: TagCandidate;
   kind: TagCandidateAction["kind"];
+  userId: string;
 }
 
 /** 送れずに一覧に戻した候補と、その理由 */
@@ -24,9 +26,14 @@ export interface ReturnedCandidate {
  * Manage semantic tags で押した、候補の除外とタグにする操作の並び（docs/decisions/tags.md の 4）。
  *
  * 押した分はタブのメモリーに並べ、そのとき並んでいる分をまとめて core に渡す（core が 1 件ごとに
- * 同じ人かを確かめて順に送る）。Manage semantic tags を離れても残り、並びが空になるまで送る。送り
- * 終えていない分があるうちは、読み込み直さない（reloadGuard。docs/decisions/ui.md の 5）。
- * ログアウトとユーザーの切り替えでは、並びも戻した候補も捨てる
+ * 同じ人かを確かめて順に送る。押したときのユーザーと違えば送らない）。Manage semantic tags を離れても
+ * 残り、並びが空になるまで送る。送り終えていない分があるうちは、読み込み直さない（reloadGuard。
+ * docs/decisions/ui.md の 5）。
+ *
+ * - ログアウトとユーザーの切り替えでは、並びも戻した候補も捨てる（onCleared か、core が返す
+ *   account_changed の、先に届いたほうで）
+ * - 401（セッションが切れた）なら、まとまりの残りと並んでいる分を送らずに戻し、ログインし直すまで
+ *   （読み込み直すか、手元を消すまで）押した分もその場で戻す
  */
 export class TagCandidateQueue {
   /** 並んでいて、まだ core に渡していない分 */
@@ -43,6 +50,8 @@ export class TagCandidateQueue {
   #open = 0;
   /** ログアウトとユーザーの切り替えで上げる。上がったら、待っていた結果を捨てる */
   #generation = 0;
+  /** 401 を受けた理由。ある間は送らない */
+  #stopped: string | null = null;
   #draining = false;
   #release: (() => void) | null = null;
 
@@ -65,11 +74,17 @@ export class TagCandidateQueue {
     );
   }
 
-  /** 候補を押した。その場で一覧から消え、裏で送る */
-  push(kind: QueuedCandidate["kind"], candidate: TagCandidate): void {
+  /** 候補を押した（userId は押したときの手元のユーザー）。その場で一覧から消え、裏で送る */
+  push(kind: QueuedCandidate["kind"], candidate: TagCandidate, userId: string): void {
     if (this.hides(candidate.key)) return;
     this.returned = this.returned.filter((item) => item.candidate.key !== candidate.key);
-    this.queued = [...this.queued, { candidate, kind }];
+    if (this.#stopped !== null) {
+      this.#giveBack([{ candidate, kind, userId }], this.#stopped);
+      return;
+    }
+    this.queued = [...this.queued, { candidate, kind, userId }];
+    // 前のまとまりの答えを待っている間も、押した分を読み込み直しで失わない
+    this.#release ??= reloadGuard.hold();
     void this.#drain();
   }
 
@@ -97,57 +112,68 @@ export class TagCandidateQueue {
   async #drain(): Promise<void> {
     if (this.#draining) return;
     this.#draining = true;
-    this.#release ??= reloadGuard.hold();
     try {
-      while (this.queued.length > 0) {
+      while (this.queued.length > 0 && this.#stopped === null) {
         const generation = this.#generation;
-        const batch = this.queued;
-        this.queued = [];
+        // 同じユーザーが押した分を、まとめて渡す
+        const userId = this.queued[0]?.userId ?? "";
+        const end = this.queued.findIndex((item) => item.userId !== userId);
+        const batch = end === -1 ? this.queued : this.queued.slice(0, end);
+        this.queued = end === -1 ? [] : this.queued.slice(end);
         this.sending = batch;
-        const results = await this.#send(batch);
+        const results = await this.#send(userId, batch);
         // 送っている間にログアウトしたか、ユーザーが替わった。前のユーザーの候補は出さない
         if (generation !== this.#generation) return;
-        const user = await this.#client.currentUser().catch(() => undefined);
-        if (generation !== this.#generation) return;
-        // 手元のユーザーがいない（ログアウトの知らせより先に結果が届いた）。知らせと同じに捨てる
-        if (user === null) {
+        if (results.some((result) => !result.ok && result.code === ACCOUNT_CHANGED)) {
           this.#clear();
           return;
         }
-        const returned: ReturnedCandidate[] = [];
+        const failed: { item: QueuedCandidate; reason: string }[] = [];
         batch.forEach((item, i) => {
           const result = results[i];
           if (result?.ok === true) this.#sent.add(item.candidate.key);
-          else if (this.#open > 0) {
-            returned.push({ candidate: item.candidate, reason: describeFailure(result) });
-          }
+          else failed.push({ item, reason: describeFailure(result) });
         });
         this.sending = [];
-        if (returned.length > 0) this.returned = [...this.returned, ...returned];
+        for (const { item, reason } of failed) this.#giveBack([item], reason);
+        const expired = results.find((result) => !result.ok && result.kind === "unauthorized");
+        if (expired !== undefined) {
+          // セッションが切れた。並んでいる分も送らずに戻す
+          this.#stopped = describeFailure(expired);
+          const rest = this.queued;
+          this.queued = [];
+          this.#giveBack(rest, this.#stopped);
+        }
       }
     } finally {
       this.#draining = false;
       // 捨てたあとに押された分は、続けて送る
-      if (this.queued.length > 0) void this.#drain();
+      if (this.queued.length > 0 && this.#stopped === null) void this.#drain();
       else this.#settle();
     }
   }
 
   /** 並びを渡して、1 件ごとの結果を受け取る。呼び出しごと失敗したら、どれも同じ失敗にする */
-  async #send(batch: readonly QueuedCandidate[]): Promise<TagCandidateResult[]> {
+  async #send(userId: string, batch: readonly QueuedCandidate[]): Promise<TagCandidateResult[]> {
     const actions = batch.map(({ candidate, kind }) => ({
       kind,
       key: candidate.key,
       label: candidate.label,
     }));
     try {
-      return await this.#client.applyTagCandidates(actions);
+      return await this.#client.applyTagCandidates(userId, actions);
     } catch (error) {
       // 版の違うタブの代表に当たったときなど。文は describeError で作り、そのまま出す（invalid は、
       // code がなければ message をそのまま出す）
       const reason = describeError(error);
       return actions.map(() => ({ ok: false, kind: "invalid", message: reason }) as const);
     }
+  }
+
+  /** 送れなかった候補を、開いていれば理由と一緒に一覧に戻す（離れていれば、開き直すと出る） */
+  #giveBack(items: readonly QueuedCandidate[], reason: string): void {
+    if (this.#open === 0 || items.length === 0) return;
+    this.returned = [...this.returned, ...items.map(({ candidate }) => ({ candidate, reason }))];
   }
 
   /** 送り終えたら、読み込み直しの印を外す */
@@ -159,6 +185,7 @@ export class TagCandidateQueue {
 
   #clear(): void {
     this.#generation += 1;
+    this.#stopped = null;
     this.queued = [];
     this.sending = [];
     this.returned = [];

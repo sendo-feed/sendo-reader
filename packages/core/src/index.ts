@@ -85,6 +85,7 @@ export type {
   TagCandidateAction,
   TagCandidateResult,
 } from "./online";
+export { ACCOUNT_CHANGED } from "./online";
 export {
   type ChangeListener,
   MAX_BELLS,

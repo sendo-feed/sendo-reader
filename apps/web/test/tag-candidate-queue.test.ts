@@ -1,11 +1,12 @@
-import type {
-  TagCandidate,
-  TagCandidateAction,
-  TagCandidateResult,
-  User,
+import {
+  ACCOUNT_CHANGED,
+  type TagCandidate,
+  type TagCandidateAction,
+  type TagCandidateResult,
 } from "@sendo-reader/core";
-import type { ReaderClient } from "@sendo-reader/core/web";
+import { ProtocolMismatchError, type ReaderClient } from "@sendo-reader/core/web";
 import { describe, expect, test, vi } from "vitest";
+import { describeError } from "../src/lib/errors";
 import { reloadGuard } from "../src/lib/reload-guard.svelte";
 import { TagCandidateQueue } from "../src/lib/tag-candidate-queue.svelte";
 
@@ -25,26 +26,27 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
-const USER: User = { id: "user-1", email: "you@example.com" };
+const ME = "user-1";
+
+interface Call {
+  userId: string;
+  actions: TagCandidateAction[];
+  reply: ReturnType<typeof deferred<TagCandidateResult[]>>;
+}
 
 /**
- * 代表のワーカーの窓口のにせもの。applyTagCandidates は、テストが答えるまで返さない。onCleared は
- * ログアウトとユーザーの切り替えを知らせる
+ * 代表のワーカーの窓口のにせもの。applyTagCandidates は、テストが答えるまで返さない。clear() は
+ * ログアウトとユーザーの切り替え（onCleared の知らせ）
  */
 function client() {
-  const calls: {
-    actions: TagCandidateAction[];
-    reply: ReturnType<typeof deferred<TagCandidateResult[]>>;
-  }[] = [];
+  const calls: Call[] = [];
   const cleared = new Set<() => void>();
-  let user: User | null = USER;
   const fake = {
-    applyTagCandidates: (actions: TagCandidateAction[]) => {
+    applyTagCandidates: (userId: string, actions: TagCandidateAction[]) => {
       const reply = deferred<TagCandidateResult[]>();
-      calls.push({ actions, reply });
+      calls.push({ userId, actions, reply });
       return reply.promise;
     },
-    currentUser: async () => user,
     onCleared: (listener: () => void) => {
       cleared.add(listener);
       return () => cleared.delete(listener);
@@ -53,9 +55,7 @@ function client() {
   return {
     fake,
     calls,
-    /** ログアウトか、ユーザーの切り替えで、手元の DB を消した */
-    clear(next: User | null = null) {
-      user = next;
+    clear() {
       for (const listener of cleared) listener();
     },
   };
@@ -71,6 +71,14 @@ async function flush() {
 }
 
 const OK: TagCandidateResult = { ok: true };
+const EXPIRED: TagCandidateResult = { ok: false, kind: "unauthorized", message: "401" };
+const CHANGED: TagCandidateResult = {
+  ok: false,
+  kind: "unauthorized",
+  code: ACCOUNT_CHANGED,
+  message: "ユーザーが替わったので送らなかった",
+};
+const EXPIRED_TEXT = "ログインが切れました。ログインし直してください。";
 
 describe("Manage semantic tags の並び", () => {
   test("押した候補はすぐ隠れ、送っている間に押した分は次のまとまりで送り、送り終えたら印を外す", async () => {
@@ -79,19 +87,18 @@ describe("Manage semantic tags の並び", () => {
     const close = queue.open();
     expect(reloadGuard.held).toBe(false);
 
-    queue.push("exclude", candidate("share"));
+    queue.push("exclude", candidate("share"), ME);
     expect(queue.hides("share")).toBe(true);
     expect(queue.remaining).toBe(1);
     expect(reloadGuard.held).toBe(true);
-    expect(calls.map((c) => c.actions)).toEqual([
-      [{ kind: "exclude", key: "share", label: "SHARE" }],
+    expect(calls.map((c) => [c.userId, c.actions])).toEqual([
+      [ME, [{ kind: "exclude", key: "share", label: "SHARE" }]],
     ]);
 
-    // 送っている間に 2 つ押した
-    queue.push("promote", candidate("ai"));
-    queue.push("exclude", candidate("click"));
-    // 同じ候補をもう一度押しても、並べ直さない
-    queue.push("promote", candidate("ai"));
+    // 送っている間に 2 つ押した。同じ候補をもう一度押しても、並べ直さない
+    queue.push("promote", candidate("ai"), ME);
+    queue.push("exclude", candidate("click"), ME);
+    queue.push("promote", candidate("ai"), ME);
     expect(queue.remaining).toBe(3);
     expect(calls).toHaveLength(1);
 
@@ -123,8 +130,8 @@ describe("Manage semantic tags の並び", () => {
     const { fake, calls } = client();
     const queue = new TagCandidateQueue(fake);
     const close = queue.open();
-    queue.push("promote", candidate("rust", 3));
-    queue.push("exclude", candidate("share", 40));
+    queue.push("promote", candidate("rust", 3), ME);
+    queue.push("exclude", candidate("share", 40), ME);
     calls[0]?.reply.resolve([
       { ok: false, kind: "conflict", code: "tag_limit_reached", message: "limit" },
     ]);
@@ -139,7 +146,7 @@ describe("Manage semantic tags の並び", () => {
     expect(reloadGuard.held).toBe(false);
 
     // もう一度押すと、その候補の理由は消える
-    queue.push("promote", candidate("rust", 3));
+    queue.push("promote", candidate("rust", 3), ME);
     expect(queue.returned.map((item) => item.candidate.key)).toEqual(["share"]);
     calls[2]?.reply.resolve([OK]);
     await flush();
@@ -152,8 +159,8 @@ describe("Manage semantic tags の並び", () => {
     const { fake, calls } = client();
     const queue = new TagCandidateQueue(fake);
     const close = queue.open();
-    queue.push("promote", candidate("rust"));
-    queue.push("exclude", candidate("share"));
+    queue.push("promote", candidate("rust"), ME);
+    queue.push("exclude", candidate("share"), ME);
     close();
     calls[0]?.reply.resolve([{ ok: false, kind: "network", message: "fetch failed" }]);
     await flush();
@@ -169,40 +176,73 @@ describe("Manage semantic tags の並び", () => {
     const { fake, calls } = client();
     const queue = new TagCandidateQueue(fake);
     const close = queue.open();
-    queue.push("promote", candidate("rust"));
-    calls[0]?.reply.reject(new RangeError("bad"));
+    queue.push("promote", candidate("rust"), ME);
+    const mismatch = new ProtocolMismatchError(99);
+    calls[0]?.reply.reject(mismatch);
     await flush();
     expect(queue.returned).toEqual([
-      { candidate: candidate("rust"), reason: "名前を入れてください。" },
+      { candidate: candidate("rust"), reason: describeError(mismatch) },
     ]);
     expect(reloadGuard.held).toBe(false);
     close();
   });
 
-  test("送っている間にログアウトかユーザーの切り替えがあれば、並びも結果も捨て、そのあと押した分は送る", async () => {
+  test("セッションが切れたら（401）、まとまりの残りと並んでいる分を送らずに戻し、そのあと押した分もその場で戻す", async () => {
     const { fake, calls, clear } = client();
     const queue = new TagCandidateQueue(fake);
     const close = queue.open();
-    queue.push("promote", candidate("rust"));
-    queue.push("exclude", candidate("share"));
+    queue.push("exclude", candidate("share"), ME);
+    queue.push("promote", candidate("ai"), ME);
+    queue.push("exclude", candidate("click"), ME);
+    calls[0]?.reply.resolve([EXPIRED]);
+    await flush();
+    // 並んでいた ai と click は送らない
+    expect(calls).toHaveLength(1);
+    expect(queue.returned).toEqual([
+      { candidate: candidate("share"), reason: EXPIRED_TEXT },
+      { candidate: candidate("ai"), reason: EXPIRED_TEXT },
+      { candidate: candidate("click"), reason: EXPIRED_TEXT },
+    ]);
+    expect(queue.remaining).toBe(0);
+    expect(reloadGuard.held).toBe(false);
+
+    queue.push("exclude", candidate("rust"), ME);
+    expect(calls).toHaveLength(1);
+    expect(queue.returned.at(-1)).toEqual({ candidate: candidate("rust"), reason: EXPIRED_TEXT });
+    expect(reloadGuard.held).toBe(false);
+
+    // 手元を消したら（ログインし直して別のユーザーになったなど）、また送る
+    clear();
+    queue.push("exclude", candidate("rust"), "user-2");
+    expect(calls[1]?.userId).toBe("user-2");
+    calls[1]?.reply.resolve([OK]);
+    await flush();
+    close();
+  });
+
+  test("送っている間に手元を消した知らせが来たら、並びも結果も捨て、そのあと押した分は送る", async () => {
+    const { fake, calls, clear } = client();
+    const queue = new TagCandidateQueue(fake);
+    const close = queue.open();
+    queue.push("promote", candidate("rust"), ME);
+    queue.push("exclude", candidate("share"), ME);
     expect(reloadGuard.held).toBe(true);
 
-    clear({ id: "user-2", email: "b@example.com" });
+    clear();
     expect(queue.remaining).toBe(0);
     expect(queue.hides("share")).toBe(false);
     expect(reloadGuard.held).toBe(false);
+    // 新しいユーザーで、前の答えを待っている間に押した分も、印を付けて並べる
+    queue.push("exclude", candidate("click"), "user-2");
+    expect(reloadGuard.held).toBe(true);
     // 前のユーザーの結果が遅れて届いても、一覧に戻さない
-    calls[0]?.reply.resolve([
-      { ok: false, kind: "unauthorized", message: "ログインし直したので送らなかった" },
-    ]);
+    calls[0]?.reply.resolve([CHANGED]);
     await flush();
     expect(queue.returned).toEqual([]);
-    expect(calls).toHaveLength(1);
-
-    // 新しいユーザーで押した分は送る
-    queue.push("exclude", candidate("click"));
-    await flush();
-    expect(calls[1]?.actions).toEqual([{ kind: "exclude", key: "click", label: "CLICK" }]);
+    expect(calls[1]).toMatchObject({
+      userId: "user-2",
+      actions: [{ kind: "exclude", key: "click", label: "CLICK" }],
+    });
     calls[1]?.reply.resolve([OK]);
     await flush();
     expect(queue.remaining).toBe(0);
@@ -210,20 +250,36 @@ describe("Manage semantic tags の並び", () => {
     close();
   });
 
-  test("結果が届いたときに手元のユーザーがいなければ（知らせより先に結果が来た）、一覧に戻さない", async () => {
+  test("知らせより先に、ユーザーが替わった結果が届いたら、並んでいる分も渡さずに捨てる", async () => {
     const { fake, calls } = client();
     const queue = new TagCandidateQueue(fake);
     const close = queue.open();
-    queue.push("promote", candidate("rust"));
-    // 手元の DB は消えたが、知らせはまだ届いていない
-    (fake as unknown as { currentUser: () => Promise<User | null> }).currentUser = async () => null;
-    calls[0]?.reply.resolve([
-      { ok: false, kind: "unauthorized", message: "ログインし直したので送らなかった" },
-    ]);
+    queue.push("promote", candidate("rust"), ME);
+    queue.push("exclude", candidate("share"), ME);
+    calls[0]?.reply.resolve([CHANGED]);
     await flush();
+    expect(calls).toHaveLength(1);
     expect(queue.returned).toEqual([]);
     expect(queue.remaining).toBe(0);
     expect(reloadGuard.held).toBe(false);
     close();
+  });
+
+  test("押したときのユーザーが違う分は、別のまとまりで渡す", async () => {
+    const { fake, calls } = client();
+    const queue = new TagCandidateQueue(fake);
+    queue.push("exclude", candidate("share"), ME);
+    queue.push("exclude", candidate("click"), ME);
+    queue.push("exclude", candidate("rust"), "user-2");
+    calls[0]?.reply.resolve([OK]);
+    await flush();
+    expect(calls[1]?.userId).toBe(ME);
+    expect(calls[1]?.actions.map((a) => a.key)).toEqual(["click"]);
+    calls[1]?.reply.resolve([OK]);
+    await flush();
+    expect(calls[2]?.userId).toBe("user-2");
+    calls[2]?.reply.resolve([OK]);
+    await flush();
+    expect(reloadGuard.held).toBe(false);
   });
 });

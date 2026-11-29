@@ -146,17 +146,19 @@ describe("1 つのタブ", () => {
     const before = syncs();
 
     // 除外だけのまとまりと、タグにする操作が失敗したまとまりでは、同期を頼まない
+    expect(
+      await client.applyTagCandidates("user-1", [
+        { kind: "exclude", key: "share", label: "Share" },
+      ]),
+    ).toEqual([{ ok: true }]);
     server.maxTags = 0;
     expect(
-      await client.applyTagCandidates([
-        { kind: "exclude", key: "share", label: "Share" },
-        { kind: "promote", key: "rust", label: "Rust" },
-      ]),
-    ).toEqual([{ ok: true }, expect.objectContaining({ ok: false, code: "tag_limit_reached" })]);
+      await client.applyTagCandidates("user-1", [{ kind: "promote", key: "rust", label: "Rust" }]),
+    ).toEqual([expect.objectContaining({ ok: false, code: "tag_limit_reached" })]);
     // 続けてタグにする操作が成功すると、送り終えたあとに 1 回だけ頼む
     server.maxTags = 100;
     expect(
-      await client.applyTagCandidates([
+      await client.applyTagCandidates("user-1", [
         { kind: "promote", key: "ai", label: "AI" },
         { kind: "promote", key: "gpu", label: "GPU" },
       ]),
@@ -170,6 +172,9 @@ describe("1 つのタブ", () => {
     await vi.waitFor(async () =>
       expect((await client.listTags()).map((t) => t.name)).toEqual(["AI", "GPU"]),
     );
+    // 頼んだのは 1 回だけ
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(syncs()).toBe(before + 1);
   });
 
   test("失敗は、種類（kind）と理由（code）の付いた ApiError として届く", async () => {

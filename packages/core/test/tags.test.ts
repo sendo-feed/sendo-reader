@@ -1,8 +1,8 @@
 import { describe, expect, test, vi } from "vitest";
-import { ApiError, ReaderCore, type Table, type TagCandidateAction } from "../src";
+import { ACCOUNT_CHANGED, ApiError, ReaderCore, type Table, type TagCandidateAction } from "../src";
 import { getSetting } from "../src/db/settings";
 import { TAGS_BACKFILL_KEY, TAGS_BACKFILL_PROGRESS_KEY } from "../src/db/tags";
-import { FakeSendo } from "./fake-sendo";
+import { FakeSendo, USER } from "./fake-sendo";
 import { DAY, openMemoryDb, setup } from "./helpers";
 
 const USER_B = { id: "user-b", email: "b@example.com" };
@@ -1018,6 +1018,9 @@ describe("記事のタグの手の操作のまとめ方", () => {
   });
 });
 
+/** 押したときの手元のユーザー */
+const ME = USER.id;
+
 /** Manage semantic tags で押す操作（docs/decisions/tags.md の 4） */
 function promote(label: string): TagCandidateAction {
   return { kind: "promote", key: label.toLowerCase(), label };
@@ -1047,10 +1050,10 @@ describe("Manage semantic tags（候補とタグを作る）", () => {
       { key: "ai", label: "AI", count: 12 },
       { key: "rust", label: "Rust", count: 3 },
     ]);
-    expect(await core.applyTagCandidates([exclude("share")])).toEqual([{ ok: true }]);
+    expect(await core.applyTagCandidates(ME, [exclude("share")])).toEqual([{ ok: true }]);
     expect((await core.listTagCandidates()).map((c) => c.key)).toEqual(["ai", "rust"]);
     // 却下済みをもう一度除外しても成功する（送り直しても壊れない）
-    expect(await core.applyTagCandidates([exclude("share")])).toEqual([{ ok: true }]);
+    expect(await core.applyTagCandidates(ME, [exclude("share")])).toEqual([{ ok: true }]);
     expect(await core.countPending()).toBe(0);
   });
 
@@ -1062,7 +1065,7 @@ describe("Manage semantic tags（候補とタグを作る）", () => {
     const changes: Table[][] = [];
     core.onChange((tables) => changes.push([...tables]));
 
-    expect(await core.applyTagCandidates([promote("AI")])).toEqual([{ ok: true }]);
+    expect(await core.applyTagCandidates(ME, [promote("AI")])).toEqual([{ ok: true }]);
     expect(await core.listTagCandidates()).toEqual([]);
     // 手元には書かず、作ったタグも、自動で付いた記事のタグも、同期で手元に入る
     expect(await core.listTags()).toEqual([]);
@@ -1078,7 +1081,7 @@ describe("Manage semantic tags（候補とタグを作る）", () => {
   test("まとめて渡した分を順に送り、1 件ごとに送る前に同じ人かを確かめる", async () => {
     const { server, core } = await subscribed();
     server.requests.length = 0;
-    const results = await core.applyTagCandidates([
+    const results = await core.applyTagCandidates(ME, [
       exclude("share"),
       promote("AI"),
       exclude("click"),
@@ -1099,7 +1102,7 @@ describe("Manage semantic tags（候補とタグを作る）", () => {
   test("空で渡せば何も送らない", async () => {
     const { server, core } = await subscribed();
     server.requests.length = 0;
-    expect(await core.applyTagCandidates([])).toEqual([]);
+    expect(await core.applyTagCandidates(ME, [])).toEqual([]);
     expect(candidateRequests(server)).toEqual([]);
   });
 
@@ -1107,7 +1110,7 @@ describe("Manage semantic tags（候補とタグを作る）", () => {
     const { server, core } = await subscribed();
     server.addTag("AI");
     await core.sync();
-    expect(await core.applyTagCandidates([promote("ai")])).toEqual([{ ok: true }]);
+    expect(await core.applyTagCandidates(ME, [promote("ai")])).toEqual([{ ok: true }]);
     await core.sync();
     expect(await core.listTags()).toHaveLength(1);
   });
@@ -1118,7 +1121,7 @@ describe("Manage semantic tags（候補とタグを作る）", () => {
     server.maxTagRejections = 1;
     server.addTag("AI");
     await core.sync();
-    const results = await core.applyTagCandidates([
+    const results = await core.applyTagCandidates(ME, [
       promote("Rust"),
       exclude("share"),
       exclude("click"),
@@ -1142,7 +1145,7 @@ describe("Manage semantic tags（候補とタグを作る）", () => {
     server.requests.length = 0;
     // 1 件目は確かめが届かず、2 件目は送るのが届かず、3 件目は送れる
     server.failNext("network", null, "network", null, null);
-    const results = await core.applyTagCandidates([
+    const results = await core.applyTagCandidates(ME, [
       promote("AI"),
       exclude("share"),
       exclude("click"),
@@ -1188,10 +1191,10 @@ describe("Manage semantic tags（候補とタグを作る）", () => {
     });
     server.signInAs();
     await core.restoreSession();
-    expect(await core.applyTagCandidates([promote("AI")])).toEqual([
+    expect(await core.applyTagCandidates(ME, [promote("AI")])).toEqual([
       expect.objectContaining({ ok: false, kind: "network" }),
     ]);
-    expect(await core.applyTagCandidates([promote("AI")])).toEqual([{ ok: true }]);
+    expect(await core.applyTagCandidates(ME, [promote("AI")])).toEqual([{ ok: true }]);
     expect([...server.tags.values()].map((t) => t.name)).toEqual(["AI"]);
     await core.sync();
     expect((await core.listTags()).map((t) => t.name)).toEqual(["AI"]);
@@ -1201,7 +1204,7 @@ describe("Manage semantic tags（候補とタグを作る）", () => {
     const { server, core } = await subscribed();
     server.requests.length = 0;
     server.failNext(null, 401);
-    const results = await core.applyTagCandidates([exclude("share"), promote("AI")]);
+    const results = await core.applyTagCandidates(ME, [exclude("share"), promote("AI")]);
     expect(results).toEqual([
       expect.objectContaining({ ok: false, kind: "unauthorized" }),
       expect.objectContaining({ ok: false, kind: "unauthorized" }),
@@ -1211,10 +1214,34 @@ describe("Manage semantic tags（候補とタグを作る）", () => {
     expect(core.currentUser()).not.toBeNull();
   });
 
+  test("確かめが 401 でも、残りは送らずに unauthorized で返す", async () => {
+    const { server, core } = await subscribed();
+    server.requests.length = 0;
+    server.failNext(401);
+    const results = await core.applyTagCandidates(ME, [exclude("share"), promote("AI")]);
+    expect(results).toEqual([
+      expect.objectContaining({ ok: false, kind: "unauthorized" }),
+      expect.objectContaining({ ok: false, kind: "unauthorized" }),
+    ]);
+    expect(results[0]).not.toHaveProperty("code", ACCOUNT_CHANGED);
+    expect(candidateRequests(server)).toEqual(["GET /me"]);
+    expect([...server.tagRejections]).toEqual([]);
+  });
+
+  test("押したときのユーザーが手元のユーザーと違えば（もう替わっていた）、どれも送らない", async () => {
+    const { server, core } = await subscribed();
+    server.requests.length = 0;
+    const results = await core.applyTagCandidates("user-before", [exclude("share")]);
+    expect(results).toEqual([
+      expect.objectContaining({ ok: false, kind: "unauthorized", code: ACCOUNT_CHANGED }),
+    ]);
+    expect(candidateRequests(server)).toEqual([]);
+  });
+
   test("別のユーザーに替わっていたら、どれも送らない", async () => {
     const { server, core } = await subscribed();
     server.signInAs(USER_B);
-    const results = await core.applyTagCandidates([exclude("ai"), promote("AI")]);
+    const results = await core.applyTagCandidates(ME, [exclude("ai"), promote("AI")]);
     expect(results).toEqual([
       expect.objectContaining({ ok: false, kind: "unauthorized" }),
       expect.objectContaining({ ok: false, kind: "unauthorized" }),
@@ -1228,7 +1255,7 @@ describe("Manage semantic tags（候補とタグを作る）", () => {
     server.onRequest = async (path) => {
       if (path === "POST /tags/rejections") server.signInAs(USER_B);
     };
-    const results = await core.applyTagCandidates([
+    const results = await core.applyTagCandidates(ME, [
       exclude("share"),
       promote("AI"),
       exclude("click"),
@@ -1236,8 +1263,8 @@ describe("Manage semantic tags（候補とタグを作る）", () => {
     server.onRequest = null;
     expect(results).toEqual([
       { ok: true },
-      expect.objectContaining({ ok: false, kind: "unauthorized" }),
-      expect.objectContaining({ ok: false, kind: "unauthorized" }),
+      expect.objectContaining({ ok: false, kind: "unauthorized", code: ACCOUNT_CHANGED }),
+      expect.objectContaining({ ok: false, kind: "unauthorized", code: ACCOUNT_CHANGED }),
     ]);
     // 新しいユーザーには、何も書かない
     expect([...server.tags.values()]).toEqual([]);
@@ -1250,10 +1277,12 @@ describe("Manage semantic tags（候補とタグを作る）", () => {
     server.onRequest = async (path) => {
       if (path === "POST /tags/rejections" && signingOut === null) signingOut = core.signOut();
     };
-    const results = await core.applyTagCandidates([exclude("share"), promote("AI")]);
+    const results = await core.applyTagCandidates(ME, [exclude("share"), promote("AI")]);
     server.onRequest = null;
     await signingOut;
-    expect(results[1]).toEqual(expect.objectContaining({ ok: false, kind: "unauthorized" }));
+    expect(results[1]).toEqual(
+      expect.objectContaining({ ok: false, kind: "unauthorized", code: ACCOUNT_CHANGED }),
+    );
     expect([...server.tags.values()]).toEqual([]);
   });
 
@@ -1281,7 +1310,7 @@ describe("Manage semantic tags の操作と、積んである操作", () => {
     await expect(core.sync()).rejects.toMatchObject({ kind: "server" });
     expect(await core.countPending()).toBe(1);
 
-    expect(await core.applyTagCandidates([exclude("share"), promote("AI")])).toEqual([
+    expect(await core.applyTagCandidates(ME, [exclude("share"), promote("AI")])).toEqual([
       { ok: true },
       { ok: true },
     ]);

@@ -42,6 +42,12 @@
     return shown.sort((a, b) => b.count - a.count || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
   });
 
+  /** 押した。押したときの手元のユーザーに結んで並べる（替わったあとは送らない） */
+  function press(kind: "promote" | "exclude", candidate: TagCandidate) {
+    const userId = reader.user?.id;
+    if (userId !== undefined) queue.push(kind, candidate, userId);
+  }
+
   // 開いている間だけ、開いてから送り終えた候補を覚え、戻した候補の理由を持つ
   $effect(() => queue.open());
 
@@ -125,7 +131,7 @@
                 class="primary"
                 disabled={loading}
                 aria-label={`Add as tag: ${candidate.label}`}
-                onclick={() => queue.push("promote", candidate)}
+                onclick={() => press("promote", candidate)}
               >
                 Add as tag
               </button>
@@ -133,7 +139,7 @@
                 type="button"
                 disabled={loading}
                 aria-label={`Exclude: ${candidate.label}`}
-                onclick={() => queue.push("exclude", candidate)}
+                onclick={() => press("exclude", candidate)}
               >
                 Exclude
               </button>

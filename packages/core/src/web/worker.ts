@@ -407,7 +407,7 @@ async function dispatch(
 
 /** applyTagCandidates の結果に、成功したタグにする操作があるか */
 function promotedAny(args: unknown[], value: unknown): boolean {
-  const actions = args[0] as readonly TagCandidateAction[];
+  const actions = args[1] as readonly TagCandidateAction[];
   const results = value as readonly TagCandidateResult[];
   return actions.some((action, i) => action.kind === "promote" && results[i]?.ok === true);
 }
