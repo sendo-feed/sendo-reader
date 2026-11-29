@@ -1,6 +1,7 @@
 <script lang="ts">
   import Problem from "../components/settings/Problem.svelte";
   import History from "../components/system/History.svelte";
+  import JobRuns from "../components/system/JobRuns.svelte";
   import { admin } from "../lib/admin";
   import { formatBytes } from "../lib/content-storage.svelte";
   import { formatDateTime, fromNow, truncate } from "../lib/format";
@@ -22,7 +23,7 @@
 
   /**
    * 期間（4）。画面のメモリーにだけ持ち、開き直すと 24h に戻る。端は、開いたときと期間を選んだときに
-   * 1 回だけ決め、グラフ（と、あとで足す実行の記録）に同じ端を渡す。今の期間を選び直しても何もしない
+   * 1 回だけ決め、グラフと実行の記録に同じ端を渡す。今の期間を選び直しても何もしない
    */
   let period = $state<Period>(DEFAULT_PERIOD);
   let range = $state(periodRange(DEFAULT_PERIOD));
@@ -55,8 +56,7 @@
     {#if fatal === null}
       <p class="lead">
         Sendo の裏の仕事の今の状態と、時間の変化です。今の状態は、開いている間 15
-        秒ごとに読み直します。History
-        は、開いたときと期間を選んだときに読みます。インターネット接続が必要です。
+        秒ごとに読み直します。History（グラフと実行の記録）は、開いたときと期間を選んだときに読みます。インターネット接続が必要です。
       </p>
     {/if}
   </header>
@@ -84,6 +84,7 @@
         </fieldset>
       </div>
       <History {range} onFatal={(value) => poller.fail(value)} />
+      <JobRuns {range} onFatal={(value) => poller.fail(value)} />
     </section>
   {/if}
 </main>

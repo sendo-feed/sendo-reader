@@ -97,6 +97,53 @@ export interface AdminSamples extends AdminRange {
   samples: AdminSample[];
 }
 
+/** 仕事の 1 回の実行の結果（sendo の system-status.md の 1） */
+export type AdminJobRunResult = "succeeded" | "retrying" | "gave_up";
+
+/** 仕事の実行の記録（1 回ごとに 1 行。対象と失敗のメッセージは持たない） */
+export interface AdminJobRun {
+  id: string;
+  /** ジョブの表の行の ID（積んだときの乱数）。同じ仕事のすべての回で同じ */
+  jobId: string;
+  type: string;
+  /** 何回目か（取り出した回数） */
+  attempt: number;
+  result: AdminJobRunResult;
+  /** 失敗の種類（例外の code か名前。分からなければ unknown）。成功なら null */
+  errorKind: string | null;
+  startedAt: number;
+  finishedAt: number;
+}
+
+export interface AdminJobRunQuery {
+  type?: string | undefined;
+  result?: AdminJobRunResult | undefined;
+  jobId?: string | undefined;
+  /** この時刻以後に終えたもの */
+  since?: number | undefined;
+  /** この時刻より前に終えたもの */
+  until?: number | undefined;
+  cursor?: string | undefined;
+  /** 1〜200 */
+  limit?: number | undefined;
+}
+
+export interface AdminJobRunPage {
+  /** 新しい順（終えた時刻の降順、同じ時刻は記録の ID の降順） */
+  runs: AdminJobRun[];
+  nextCursor: string | null;
+}
+
+/** 種類ごとの、期間の合計（docs/decisions/system.md の 5） */
+export interface AdminJobRunTotals {
+  type: string;
+  succeeded: number;
+  retrying: number;
+  gaveUp: number;
+  totalDurationMs: number;
+  maxDurationMs: number;
+}
+
 export type AdminApi = ReturnType<typeof createAdminApi>;
 
 export function createAdminApi(options: SendoApiOptions) {
@@ -123,7 +170,189 @@ export function createAdminApi(options: SendoApiOptions) {
       if (data === undefined) throw errorFromBody(response.status, error);
       return toAdminSamples(data);
     },
+
+    /** 実行の記録を 1 ページ（新しい順） */
+    async jobRuns(query: AdminJobRunQuery, signal?: AbortSignal): Promise<AdminJobRunPage> {
+      const { data, error, response } = await api.client(signal).GET("/admin/job-runs", {
+        params: {
+          query: {
+            ...(query.type !== undefined && { type: query.type }),
+            ...(query.result !== undefined && { result: query.result }),
+            ...(query.jobId !== undefined && { jobId: query.jobId }),
+            ...(query.since !== undefined && { since: new Date(query.since).toISOString() }),
+            ...(query.until !== undefined && { until: new Date(query.until).toISOString() }),
+            ...(query.cursor !== undefined && { cursor: query.cursor }),
+            ...(query.limit !== undefined && { limit: query.limit }),
+          },
+        },
+      });
+      if (data === undefined) throw errorFromBody(response.status, error);
+      return toJobRunPage(data);
+    },
+
+    /**
+     * 期間 [since, until) に終えた実行の、種類ごとの合計。合計しか使わないので、区切りは 1 日で頼み、
+     * 区切りをまたいで足す（両端の区切りは、sendo が範囲の中の記録だけを数える）
+     */
+    async jobRunTotals(range: AdminRange, signal?: AbortSignal): Promise<AdminJobRunTotals[]> {
+      const { data, error, response } = await api.client(signal).GET("/admin/job-runs/summary", {
+        params: {
+          query: {
+            since: new Date(range.since).toISOString(),
+            until: new Date(range.until).toISOString(),
+            bucket: "1d",
+          },
+        },
+      });
+      if (data === undefined) throw errorFromBody(response.status, error);
+      return toJobRunTotals(data);
+    },
   };
+}
+
+/** 新しい順（終えた時刻の降順、同じ時刻は記録の ID の降順。sendo のページのキーと同じ向き）に比べる */
+export function compareJobRuns(a: AdminJobRun, b: AdminJobRun): number {
+  if (a.finishedAt !== b.finishedAt) return b.finishedAt - a.finishedAt;
+  return a.id < b.id ? 1 : a.id > b.id ? -1 : 0;
+}
+
+/** 失敗した実行の結果（system.md の 5） */
+const FAILED_RESULTS = ["retrying", "gave_up"] as const satisfies readonly AdminJobRunResult[];
+
+/** 失敗した実行の、結果ごとの一覧の手元の状態 */
+interface FailedStream {
+  result: AdminJobRunResult;
+  /** まだ出していない行（新しい順） */
+  buffer: AdminJobRun[];
+  /** 取った最後のページの最後の行 */
+  last: AdminJobRun | null;
+  /** 続きの位置。null は続きがない。undefined はまだ取っていない */
+  cursor: string | null | undefined;
+}
+
+/**
+ * 失敗した実行（retrying と gave_up）を、1 つの新しい順の一覧にして、少しずつ出す（system.md の 5）。
+ *
+ * sendo は結果で 1 つずつしか絞れないので、2 つの一覧を別々にページで取って混ぜる。一度に出すのは、続きの
+ * ある一覧のうち、取った最後の行がいちばん新しいものの、その行まで。それより古い行を出すと、その一覧の
+ * 次のページに、出した行より新しい行がありうるため。残りは手元に持ち、more で、その区切りを決めた一覧の
+ * 続きだけを取って、同じ決まりで出す。取るたびに区切りが古いほうへ進む。
+ *
+ * 取れなかったら投げ、手元の状態（続きの位置と、持っている行）は変えない（やり直せば同じところから）。
+ */
+export class FailedJobRuns {
+  readonly #fetch: (
+    result: AdminJobRunResult,
+    cursor: string | undefined,
+    signal?: AbortSignal,
+  ) => Promise<AdminJobRunPage>;
+  readonly #streams: FailedStream[] = FAILED_RESULTS.map((result) => ({
+    result,
+    buffer: [],
+    last: null,
+    cursor: undefined,
+  }));
+
+  constructor(
+    fetch: (
+      result: AdminJobRunResult,
+      cursor: string | undefined,
+      signal?: AbortSignal,
+    ) => Promise<AdminJobRunPage>,
+  ) {
+    this.#fetch = fetch;
+  }
+
+  /** 最初のページ。2 つの一覧を取り、片方でも取れなければ投げる（取れたほうだけを出さない） */
+  async first(signal?: AbortSignal): Promise<AdminJobRun[]> {
+    const pages = await Promise.all(
+      this.#streams.map((stream) => this.#fetch(stream.result, undefined, signal)),
+    );
+    pages.forEach((page, index) => {
+      const stream = this.#streams[index];
+      if (stream !== undefined) this.#take(stream, page);
+    });
+    return this.#release();
+  }
+
+  /** 続き。区切りを決めた一覧の続きだけを取る。続きがなければ空 */
+  async more(signal?: AbortSignal): Promise<AdminJobRun[]> {
+    const stream = this.#cutoffStream();
+    if (stream === null) return this.#release();
+    const page = await this.#fetch(stream.result, stream.cursor ?? undefined, signal);
+    this.#take(stream, page);
+    return this.#release();
+  }
+
+  /** まだ出していない行か、続きがあるか */
+  get hasMore(): boolean {
+    return this.#streams.some((stream) => stream.buffer.length > 0 || stream.cursor !== null);
+  }
+
+  #take(stream: FailedStream, page: AdminJobRunPage): void {
+    stream.buffer.push(...page.runs);
+    stream.last = page.runs.at(-1) ?? stream.last;
+    stream.cursor = page.nextCursor;
+  }
+
+  /** 続きのある一覧のうち、取った最後の行がいちばん新しいもの。まだ行を取っていない一覧を先にする */
+  #cutoffStream(): FailedStream | null {
+    let cutoff: FailedStream | null = null;
+    for (const stream of this.#streams) {
+      if (typeof stream.cursor !== "string") continue;
+      if (stream.last === null) return stream;
+      if (cutoff?.last == null || compareJobRuns(stream.last, cutoff.last) < 0) cutoff = stream;
+    }
+    return cutoff;
+  }
+
+  /** 区切りまでの行を、新しい順に出す。続きのある一覧がなければ、残りをすべて出す */
+  #release(): AdminJobRun[] {
+    const cutoff = this.#cutoffStream();
+    if (cutoff !== null && cutoff.last === null) return [];
+    const released: AdminJobRun[] = [];
+    for (const stream of this.#streams) {
+      const keep: AdminJobRun[] = [];
+      for (const run of stream.buffer) {
+        if (cutoff?.last == null || compareJobRuns(run, cutoff.last) <= 0) released.push(run);
+        else keep.push(run);
+      }
+      stream.buffer = keep;
+    }
+    return released.sort(compareJobRuns);
+  }
+}
+
+/** 同じ仕事の 1 つの回（system.md の 5）。runs が空なら、記録のない回（途中で落ちた、記録を書けなかった、消えた） */
+export interface AdminJobAttempt {
+  attempt: number;
+  /** 同じ回の記録（sendo は同じ回を 1 行しか入れないので、ふつうは 1 つ。重なっていても並べて出す） */
+  runs: AdminJobRun[];
+}
+
+/** 記録のない回を埋める、回の上限（sendo の回はふつう 4 まで。壊れた応答で画面が固まらないように） */
+const MAX_FILLED_ATTEMPTS = 100;
+
+/**
+ * 同じ仕事の記録を、1 回目から、いちばん大きい回まで、回の順に並べる。記録のない回も入れる。いちばん大きい
+ * 回が上限を超えるときは、記録のある回だけを並べる
+ */
+export function jobAttempts(runs: readonly AdminJobRun[]): AdminJobAttempt[] {
+  const max = runs.reduce((value, run) => Math.max(value, run.attempt), 0);
+  const numbers =
+    max <= MAX_FILLED_ATTEMPTS
+      ? Array.from({ length: max }, (_, index) => index + 1)
+      : [...new Set(runs.map((run) => run.attempt))].sort((a, b) => a - b);
+  const attempts: AdminJobAttempt[] = [];
+  for (const attempt of numbers) {
+    attempts.push({
+      attempt,
+      runs: runs
+        .filter((run) => run.attempt === attempt)
+        .sort((a, b) => a.finishedAt - b.finishedAt),
+    });
+  }
+  return attempts;
 }
 
 /** 管理者でない（403 admin_required）か */
@@ -176,6 +405,68 @@ function toSample(item: unknown): AdminSample {
     storage: toStorage(value.storage),
     memory: toMemory(value.memory),
   };
+}
+
+const RESULTS = new Set<string>(["succeeded", "retrying", "gave_up"]);
+
+function toJobRunPage(body: unknown): AdminJobRunPage {
+  const value = record(body, "jobRuns");
+  const cursor = value.nextCursor;
+  if (cursor !== null && (typeof cursor !== "string" || cursor === "")) {
+    throw new ShapeError("nextCursor");
+  }
+  return { runs: list(value.runs, "runs").map(toJobRun), nextCursor: cursor };
+}
+
+function toJobRun(item: unknown): AdminJobRun {
+  const value = record(item, "run");
+  const attempt = count(value.attempt, "run.attempt");
+  if (attempt === 0) throw new ShapeError("run.attempt");
+  // 結果は画面が意味で分ける値なので、知っている 3 つだけを受ける（system.md の 2）
+  if (typeof value.result !== "string" || !RESULTS.has(value.result)) {
+    throw new ShapeError("run.result");
+  }
+  const id = text(value.id, "run.id");
+  const jobId = text(value.jobId, "run.jobId");
+  if (id === "" || jobId === "") throw new ShapeError("run.id");
+  return {
+    id,
+    jobId,
+    type: text(value.type, "run.type"),
+    attempt,
+    result: value.result as AdminJobRunResult,
+    errorKind: value.errorKind === null ? null : text(value.errorKind, "run.errorKind"),
+    startedAt: time(value.startedAt, "run.startedAt"),
+    finishedAt: time(value.finishedAt, "run.finishedAt"),
+  };
+}
+
+function toJobRunTotals(body: unknown): AdminJobRunTotals[] {
+  const value = record(body, "summary");
+  const totals = new Map<string, AdminJobRunTotals>();
+  for (const item of list(value.buckets, "buckets")) {
+    const bucket = record(item, "bucket");
+    time(bucket.start, "bucket.start");
+    const type = text(bucket.type, "bucket.type");
+    const row = totals.get(type) ?? {
+      type,
+      succeeded: 0,
+      retrying: 0,
+      gaveUp: 0,
+      totalDurationMs: 0,
+      maxDurationMs: 0,
+    };
+    row.succeeded += count(bucket.succeeded, "bucket.succeeded");
+    row.retrying += count(bucket.retrying, "bucket.retrying");
+    row.gaveUp += count(bucket.gaveUp, "bucket.gaveUp");
+    row.totalDurationMs += count(bucket.totalDurationMs, "bucket.totalDurationMs");
+    row.maxDurationMs = Math.max(
+      row.maxDurationMs,
+      count(bucket.maxDurationMs, "bucket.maxDurationMs"),
+    );
+    totals.set(type, row);
+  }
+  return [...totals.values()];
 }
 
 function toBacklog(item: unknown): AdminBacklog {

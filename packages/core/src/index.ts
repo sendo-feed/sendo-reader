@@ -18,7 +18,13 @@ export {
 export {
   type AdminApi,
   type AdminBacklog,
+  type AdminJobAttempt,
   type AdminJobQueueType,
+  type AdminJobRun,
+  type AdminJobRunPage,
+  type AdminJobRunQuery,
+  type AdminJobRunResult,
+  type AdminJobRunTotals,
   type AdminMemory,
   type AdminRange,
   type AdminRunningJob,
@@ -26,9 +32,12 @@ export {
   type AdminSamples,
   type AdminStatus,
   type AdminStorage,
+  compareJobRuns,
   createAdminApi,
+  FailedJobRuns,
   isAdminRequired,
   isAdminUnavailable,
+  jobAttempts,
 } from "./admin";
 export { ApiError, type ApiErrorKind } from "./api/errors";
 export {
