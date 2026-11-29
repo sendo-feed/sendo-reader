@@ -18,6 +18,7 @@
     series,
     range,
     format,
+    integer = false,
   }: {
     /** グラフの名前（読み上げ） */
     label: string;
@@ -26,6 +27,8 @@
     range: AdminRange;
     /** 値の書き方（数、バイト） */
     format: (value: number) => string;
+    /** 値が数（整数）か。縦の目盛りを整数にする（待っている数に 0.5 を出さない） */
+    integer?: boolean;
   } = $props();
 
   const HEIGHT = 140;
@@ -34,10 +37,18 @@
   let width = $state(0);
   /** 指している標本の時刻 */
   let active = $state<number | null>(null);
+  /** 吹き出しの幅（カードの外にはみ出さない向きを選ぶ） */
+  let tooltipWidth = $state(0);
+
+  // 線が替わったら（期間を変えた、読み直した）、前の線の時刻を指したままにしない
+  $effect(() => {
+    void series;
+    active = null;
+  });
 
   const plotWidth = $derived(Math.max(0, width - PAD.left - PAD.right));
   const plotHeight = HEIGHT - PAD.top - PAD.bottom;
-  const max = $derived(axisMax(series));
+  const max = $derived(integer ? Math.max(1, Math.ceil(axisMax(series))) : axisMax(series));
   const span = $derived(Math.max(1, range.until - range.since));
   const times = $derived(sampleTimes(series));
 
@@ -68,10 +79,13 @@
     ),
   );
   const xTicks = $derived([range.since, range.since + span / 2, range.until]);
-  const yTicks = $derived([0, max / 2, max]);
+  const yTicks = $derived(
+    integer ? [...new Set([0, Math.round(max / 2), max])] : [0, max / 2, max],
+  );
 
   /** 指した位置に近い標本の時刻を指す。描く範囲の外（目盛りの文字の上など）は、端に寄せる */
   function pointAt(event: PointerEvent, target: Element) {
+    if (times.length === 0) return;
     const box = target.getBoundingClientRect();
     const offset = Math.min(Math.max(event.clientX - box.left - PAD.left, 0), plotWidth);
     active = nearestTime(series, range.since + (offset / Math.max(1, plotWidth)) * span);
@@ -83,10 +97,18 @@
     let next: number;
     switch (event.key) {
       case "ArrowLeft":
+      case "ArrowDown":
         next = Math.max(0, index - 1);
         break;
       case "ArrowRight":
+      case "ArrowUp":
         next = Math.min(times.length - 1, index + 1);
+        break;
+      case "PageDown":
+        next = Math.max(0, index - 10);
+        break;
+      case "PageUp":
+        next = Math.min(times.length - 1, index + 10);
         break;
       case "Home":
         next = 0;
@@ -115,9 +137,33 @@
     return `${formatDateTime(t)}：${values.join("、")}`;
   });
 
-  /** 吹き出しを、指した位置の左右どちらに出すか（右半分なら左に） */
+  /** 吹き出しを、指した位置の右に出す。右に収まらず、左に収まるなら左に（カードの外にはみ出さない） */
   const tooltipLeft = $derived(active === null ? 0 : x(active));
-  const flip = $derived(tooltipLeft > PAD.left + plotWidth / 2);
+  const GAP = 12;
+  const flip = $derived(
+    tooltipLeft + GAP + tooltipWidth > width && tooltipLeft - GAP - tooltipWidth >= 0,
+  );
+  /** 右にも左にも収まらない（狭い画面）なら、カードの左端にそろえる */
+  const squeezed = $derived(
+    tooltipLeft + GAP + tooltipWidth > width && tooltipLeft - GAP - tooltipWidth < 0,
+  );
+
+  /**
+   * マウスとペンは、指している間だけ出す。タッチは、離したあとも出したままにし（タッチには、離すと必ず
+   * pointerleave が来る）、ほかの場所を押して外れたら（blur）消す。縦に動かしてスクロールしたときは
+   * pointerup が来ないので、出さない
+   */
+  function onPointerMove(event: PointerEvent) {
+    if (event.pointerType !== "touch") pointAt(event, event.currentTarget as Element);
+  }
+
+  function onPointerUp(event: PointerEvent) {
+    if (event.pointerType === "touch") pointAt(event, event.currentTarget as Element);
+  }
+
+  function onPointerLeave(event: PointerEvent) {
+    if (event.pointerType !== "touch") active = null;
+  }
 </script>
 
 <div class="chart" bind:clientWidth={width}>
@@ -143,9 +189,9 @@
     tabindex={times.length > 0 ? 0 : -1}
     onkeydown={onKeydown}
     onblur={() => (active = null)}
-    onpointermove={(event) => pointAt(event, event.currentTarget)}
-    onpointerdown={(event) => pointAt(event, event.currentTarget)}
-    onpointerleave={() => (active = null)}
+    onpointermove={onPointerMove}
+    onpointerup={onPointerUp}
+    onpointerleave={onPointerLeave}
   >
     <svg aria-hidden="true" width={Math.max(0, width)} height={HEIGHT}>
       {#each yTicks as tick, index (index)}
@@ -201,7 +247,15 @@
       {/if}
     </svg>
     {#if active !== null}
-      <div class="tooltip" class:flip style:left={`${tooltipLeft}px`} role="status">
+      <!-- 読み上げは slider の値（aria-valuetext）で読むので、吹き出しは見た目だけ -->
+      <div
+        class="tooltip"
+        class:flip
+        class:squeezed
+        style:left={squeezed ? "0px" : `${tooltipLeft}px`}
+        aria-hidden="true"
+        bind:clientWidth={tooltipWidth}
+      >
         <p class="time">{formatDateTime(active)}</p>
         {#each series as line, index (index)}
           {@const value = valueAt(line, active)}
@@ -217,31 +271,10 @@
 </div>
 
 <style>
-  /*
-   * 線の色（dataviz の参考の配色の最初の 3 つ。背景の白と、暗いテーマの背景で、色覚の違いを含めて
-   * 見分けられることを確かめた）。暗いテーマは同じ色相の、暗い背景向けの段を使う
-   */
   .chart {
-    --series-1: #257de0;
-    --series-2: #f47230;
-    --series-3: #00b894;
     display: grid;
     gap: 0.375rem;
     min-width: 0;
-  }
-
-  :global(:root[data-theme="dark"]) .chart {
-    --series-1: #338ced;
-    --series-2: #e76624;
-    --series-3: #00a888;
-  }
-
-  @media (prefers-color-scheme: dark) {
-    :global(:root:not([data-theme])) .chart {
-      --series-1: #338ced;
-      --series-2: #e76624;
-      --series-3: #00a888;
-    }
   }
 
   .legend {
@@ -363,6 +396,12 @@
 
   .tooltip.flip {
     transform: translateX(calc(-100% - 0.75rem));
+  }
+
+  .tooltip.squeezed {
+    top: auto;
+    bottom: calc(100% + 0.25rem);
+    transform: none;
   }
 
   .tooltip p {

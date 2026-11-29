@@ -67,6 +67,16 @@ export class StatusPoller {
     };
   }
 
+  /**
+   * 画面のほかの読み込み（グラフなど）で、画面全体を替える失敗（403、404）を受けたとき。今の状態の読み直しも
+   * 止め、もう読み直さない（system.md の 6）
+   */
+  fail(fatal: AdminFatal): void {
+    if (this.fatal !== null) return;
+    this.fatal = fatal;
+    this.#pause();
+  }
+
   /** 待たずに、すぐ読み直す（Retry）。読み直しの途中なら、何もしない */
   retry(): void {
     if (!this.#running || this.#controller !== null || this.fatal !== null) return;

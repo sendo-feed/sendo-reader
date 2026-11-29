@@ -212,6 +212,24 @@ describe("標本（GET /admin/samples）", () => {
     expect(((await admin.samples(range).catch((e: unknown) => e)) as ApiError).kind).toBe("server");
   });
 
+  test("間隔が 0 なら server（線を区切りに割り当てられない）", async () => {
+    const body = {
+      since: "2026-11-01T00:00:00Z",
+      until: "2026-11-01T01:00:00Z",
+      stepMinutes: 0,
+      samples: [],
+    };
+    const admin = createAdminApi({
+      baseUrl: "https://sendo.test/api/v1",
+      fetch: async () =>
+        new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } }),
+    });
+    const error = (await admin
+      .samples({ since: 0, until: MINUTE })
+      .catch((e: unknown) => e)) as ApiError;
+    expect(error.kind).toBe("server");
+  });
+
   test("管理者でなければ 403、古い sendo では not_found", async () => {
     const range = { since: 0, until: 60 * MINUTE };
     const notAdmin = setup({ admin: false });

@@ -5,7 +5,7 @@
   import { formatBytes } from "../lib/content-storage.svelte";
   import { formatDateTime, fromNow, truncate } from "../lib/format";
   import { DEFAULT_PERIOD, PERIODS, type Period, periodRange } from "../lib/system-charts";
-  import { type AdminFatal, StatusPoller } from "../lib/system-status.svelte";
+  import { StatusPoller } from "../lib/system-status.svelte";
 
   /**
    * System の画面（docs/decisions/system.md）。sendo の管理者が、裏の仕事が進んでいるか、詰まっていないかを
@@ -26,9 +26,8 @@
    */
   let period = $state<Period>(DEFAULT_PERIOD);
   let range = $state(periodRange(DEFAULT_PERIOD));
-  /** グラフの読み込みで受けた、画面全体を替える失敗 */
-  let historyFatal = $state<AdminFatal | null>(null);
-  const fatal = $derived(poller.fatal ?? historyFatal);
+  /** 画面全体を替える失敗（6）。グラフの読み込みで受けたときも、poller に渡して今の状態の読み直しを止める */
+  const fatal = $derived(poller.fatal);
 
   function selectPeriod(next: Period) {
     if (next === period) return;
@@ -55,8 +54,9 @@
     <h1>System</h1>
     {#if fatal === null}
       <p class="lead">
-        Sendo の裏の仕事の今の状態です。開いている間、15
-        秒ごとに読み直します。インターネット接続が必要です。
+        Sendo の裏の仕事の今の状態と、時間の変化です。今の状態は、開いている間 15
+        秒ごとに読み直します。History
+        は、開いたときと期間を選んだときに読みます。インターネット接続が必要です。
       </p>
     {/if}
   </header>
@@ -83,7 +83,7 @@
           {/each}
         </fieldset>
       </div>
-      <History {range} onFatal={(value) => (historyFatal = value)} />
+      <History {range} onFatal={(value) => poller.fail(value)} />
     </section>
   {/if}
 </main>

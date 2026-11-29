@@ -85,19 +85,24 @@
       <div class="charts" class:refreshing={loading}>
         <div class="group">
           <h3>Backlogs</h3>
-          <div class="multiples">
-            {#each names as name (name)}
-              <figure>
-                <figcaption>{truncate(name, 64)}</figcaption>
-                <LineChart
-                  label={`Backlog ${name}`}
-                  series={[backlogSeries(data, name)]}
-                  range={data}
-                  format={formatCount}
-                />
-              </figure>
-            {/each}
-          </div>
+          {#if names.length === 0}
+            <p class="muted">この期間、仕組みの報告はありませんでした。</p>
+          {:else}
+            <div class="multiples">
+              {#each names as name (name)}
+                <figure>
+                  <figcaption>{truncate(name, 64)}</figcaption>
+                  <LineChart
+                    label={`Backlog ${name}`}
+                    series={[backlogSeries(data, name)]}
+                    range={data}
+                    format={formatCount}
+                    integer
+                  />
+                </figure>
+              {/each}
+            </div>
+          {/if}
         </div>
 
         <div class="group">
@@ -114,6 +119,7 @@
                     series={jobQueueSeries(data, type)}
                     range={data}
                     format={formatCount}
+                    integer
                   />
                 </figure>
               {/each}

@@ -110,6 +110,22 @@ describe("積み残しとジョブの表", () => {
     expect(backlogSeries(samples, "feed-fetch").segments[0]).toHaveLength(3);
   });
 
+  test("途中で消えてまた出てくる仕組みは、消えている間で線を切る", () => {
+    const samples = samplesOf(10, [
+      sample(0, { backlogs: [backlog("flaky", 1)] }),
+      sample(10, { backlogs: [backlog("flaky", 2)] }),
+      sample(20, { backlogs: [] }),
+      sample(30, { backlogs: [backlog("flaky", 4)] }),
+      sample(40, { backlogs: [backlog("flaky", 5)] }),
+    ]);
+    expect(
+      backlogSeries(samples, "flaky").segments.map((segment) => segment.map((point) => point.v)),
+    ).toEqual([
+      [1, 2],
+      [4, 5],
+    ]);
+  });
+
   test("標本があってジョブの種類がなければ 0 として描き、線を切らない", () => {
     const samples = samplesOf(10, [
       sample(0, { jobQueue: [queue("fetch-feed", 4, 1)] }),
