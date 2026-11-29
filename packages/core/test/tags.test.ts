@@ -1150,3 +1150,27 @@ describe("Manage semantic tags（候補とタグを作る）", () => {
     await expect(core.listTagCandidates()).rejects.toMatchObject({ kind: "server" });
   });
 });
+
+describe("Manage semantic tags の操作と、積んである操作", () => {
+  test("送れずに残っている操作があっても、除外とタグ作りは待たずに送る", async () => {
+    const { server, core, feed } = await subscribed();
+    const article = server.deliver(feed.id);
+    await core.sync();
+    server.tagCandidates = [
+      { key: "ai", label: "AI", count: 2 },
+      { key: "share", label: "Share", count: 1 },
+    ];
+    // 既読の操作が、sendo の不具合で送れずに残っている
+    await core.setRead(article.id, true);
+    server.failNext(null, 503);
+    await expect(core.sync()).rejects.toMatchObject({ kind: "server" });
+    expect(await core.countPending()).toBe(1);
+
+    await core.rejectTagCandidate("share");
+    await core.createTag("AI");
+    expect(server.requests.filter((r) => r.startsWith("PATCH /articles"))).toHaveLength(1);
+    expect([...server.tagRejections]).toEqual(["share"]);
+    expect([...server.tags.values()].map((t) => t.name)).toEqual(["AI"]);
+    expect(await core.countPending()).toBe(1);
+  });
+});

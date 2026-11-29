@@ -54,7 +54,7 @@
     try {
       await reader.client.createTag(candidate.label);
       candidates = candidates?.filter((item) => item.key !== candidate.key) ?? null;
-      notice = `「${candidate.label}」をタグにしました。`;
+      notice = `「${candidate.label}」をタグにしました。同期すると Tags に出ます。`;
     } catch (error) {
       actionError = describeError(error);
     } finally {

@@ -981,6 +981,12 @@
     margin: 0;
   }
 
+  @media (max-width: 56rem) {
+    .load-failed {
+      padding: 1.5rem 1rem;
+    }
+  }
+
   .tabs,
   .bar,
   .scrim {
