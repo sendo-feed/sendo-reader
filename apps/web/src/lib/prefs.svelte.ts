@@ -67,6 +67,9 @@ export interface PrefsValue {
   hideReadFeeds: boolean;
   /** 左のメニューで、未読のないタグの箱を隠す（docs/decisions/tags.md の 6） */
   hideReadTags: boolean;
+  /** 左のメニューで、Tags ／ Feeds の見出しを畳む（docs/decisions/tags.md の 6） */
+  tagsCollapsed: boolean;
+  feedsCollapsed: boolean;
   /** 広い画面のサイドバーを、アイコンだけで出す */
   sidebarCollapsed: boolean;
   /**
@@ -98,6 +101,8 @@ const DEFAULTS: PrefsValue = {
   markReadOnScroll: true,
   hideReadFeeds: false,
   hideReadTags: true,
+  tagsCollapsed: false,
+  feedsCollapsed: false,
   sidebarCollapsed: false,
   xPosts: true,
   collapsed: [],
@@ -128,6 +133,8 @@ export function parsePrefs(text: string | null): PrefsValue {
     markReadOnScroll: flag("markReadOnScroll"),
     hideReadFeeds: flag("hideReadFeeds"),
     hideReadTags: flag("hideReadTags"),
+    tagsCollapsed: flag("tagsCollapsed"),
+    feedsCollapsed: flag("feedsCollapsed"),
     sidebarCollapsed: flag("sidebarCollapsed"),
     xPosts: flag("xPosts"),
     collapsed: Array.isArray(raw.collapsed)
@@ -177,6 +184,8 @@ const SIMPLE_NAMES = {
   markReadOnScroll: "reader.markReadOnScroll",
   hideReadFeeds: "reader.hideReadFeeds",
   hideReadTags: "reader.hideReadTags",
+  tagsCollapsed: "reader.tagsCollapsed",
+  feedsCollapsed: "reader.feedsCollapsed",
   sidebarCollapsed: "reader.sidebarCollapsed",
   xPosts: "reader.xPosts",
 } as const;
