@@ -108,16 +108,25 @@ async function copyDist(
   await writeFile(versionFile, JSON.stringify({ ...built, builtAt }));
   await writeFile(path.join(target, asset), script.replaceAll(built.builtAt, builtAt));
   await rm(path.join(target, entry));
-  // 開いたときに読み込む画面のファイルは、入口の JS を名前で import する。名前を替えたほうを指す
+  // 開いたときに読み込む画面のファイルも、版ごとに別の名前にする（本番で版が替わると、古い版の
+  // ファイルは Service Worker のキャッシュにもサーバーにもなくなる）。ファイルどうしは名前で import
+  // するので、どのファイルの中でも、替えた名前を指す
   const assets = path.join(target, "assets");
+  const renames = new Map([[path.basename(entry), path.basename(asset)]]);
   for (const name of await readdir(assets)) {
-    if (!name.endsWith(".js") || `assets/${name}` === asset) continue;
-    const file = path.join(assets, name);
-    const text = await readFile(file, "utf8");
-    const renamed = text.replaceAll(path.basename(entry), path.basename(asset));
-    if (renamed !== text) await writeFile(file, renamed);
+    if (/^(?:Settings|Manage|ManageTags)-[\w-]+\.js$/.test(name)) {
+      renames.set(name, name.replace(/\.js$/, `-${version}.js`));
+    }
   }
-  manifest = manifest.replaceAll(entry, asset);
+  for (const name of await readdir(assets)) {
+    if (!name.endsWith(".js")) continue;
+    let text = await readFile(path.join(assets, name), "utf8");
+    for (const [from, to] of renames) text = text.replaceAll(from, to);
+    const renamed = renames.get(name) ?? name;
+    await writeFile(path.join(assets, renamed), text);
+    if (renamed !== name) await rm(path.join(assets, name));
+  }
+  for (const [from, to] of renames) manifest = manifest.replaceAll(from, to);
   await writeFile(sw, manifest);
   await writeFile(
     index,
@@ -372,6 +381,33 @@ test("記事の画面のタグの窓を開いている間は知らせず、閉�
   await expect(dialog).toHaveCount(0);
   await expect(updateNotice(page)).toBeVisible();
   expect(loads()).toBe(before);
+});
+
+test("新しい版に替わったあとの古い版のタブで、まだ開いていない画面は読めず、その文と Reload を出す", async ({
+  page,
+}) => {
+  const loads = await openVersionA(page, READER, true);
+  const before = loads();
+  await switchToVersionB(page);
+  await expect(updateNotice(page)).toBeVisible();
+  // 古い版のまま設定を開く。古い版のファイルは、もうどこにもない
+  await page.getByRole("link", { name: "Settings" }).click();
+  const failed = page.getByRole("alert").filter({ hasText: "この画面を読み込めませんでした" });
+  await expect(failed).toBeVisible();
+  // 表示の Reload と 2 か所に出さないよう、新しい版の知らせは出さない。裏に回っても読み込み直さない
+  await expect(updateNotice(page)).toHaveCount(0);
+  await changeVisibility(page, "hidden");
+  await changeVisibility(page, "visible");
+  await page.waitForTimeout(500);
+  expect(loads()).toBe(before);
+  expect(await version(page)).toBe("a");
+  // Reload で新しい版の設定が開く
+  await Promise.all([
+    page.waitForEvent("load"),
+    failed.getByRole("button", { name: "Reload" }).click(),
+  ]);
+  expect(await version(page)).toBe("b");
+  await expect(page.getByRole("tab", { name: "Connections", exact: true })).toBeVisible();
 });
 
 test("Manage semantic tags で答えを待っている間は知らせず、答えが来たら知らせる", async ({

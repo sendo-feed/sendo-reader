@@ -66,6 +66,7 @@ Sendo の公式リーダー。`packages/core`（同期エンジン）と `apps/w
     - sendo が中継した画像（サムネイル、フィードのアイコン、本文の中の画像）は、`components/RemoteImage.svelte` で出す（ほかの場所で `<img>` を書かない）
     - 記事の本文は、`components/ArticleBody.svelte` で出す。core が作った木から要素を組み立て、HTML の文字列は扱わない。本文の見た目（CSS）もここで決める
     - `routes/`：画面（ログイン、読む画面、購読の管理）、`components/`：部品（`components/manage/` は購読の管理の部品）
+    - 最初の画面に要らない画面（購読の管理、設定、Manage semantic tags）は、`components/LazyPage.svelte` で開いたときに読み込む（`docs/decisions/performance.md` の 1）。読み込めなかったときの表示は `components/LoadFailed.svelte`（出している間は `reloadGuard` の印を付ける。`docs/decisions/ui.md` の 5）。ほかの画面や部品を開いたときに読み込む形にするなら、先に決定を直す
     - `lib/errors.ts`：失敗（`ApiError` の `code` ／ `kind`）を、画面に出す文にする
     - 画面は `@sendo-reader/core/web` の窓口だけを使い、DB や sendo の API に直接触れない
   - `sw/sw.ts`：Service Worker（vite-plugin-pwa の injectManifest。`docs/decisions/push-receive.md` の 1）。アプリの外枠と SQLite の wasm をキャッシュし、ネットワークがなくても起動する。画像のキャッシュ（`docs/decisions/images.md` の 3・4）と新しい版への切り替え（`docs/decisions/ui.md` の 5）、push を受けて通知を出す処理（`docs/decisions/push-receive.md` の 2）もここ。通知の中身の読み方と tag の読み方は画面と分け合う（`src/lib/notification.ts`）。押された通知の記事を開かせる画面を選び、選べなければ新しい窓で開く処理は `src/lib/notification-click.ts`。出した通知の tag と時刻だけを IndexedDB に覚える（`src/lib/notification-store.ts`）。push の中で `setAppBadge` を呼ばない。Trusted Types の都合で、`importScripts` を使わず、Workbox の部品も含めて 1 つの `sw.js`（iife）にまとめる。Service Worker の型（webworker）は画面の型（dom）と混ぜられないので、`sw/tsconfig.json` で別に調べる。precache の一覧は injectManifest が差し込む JSON の形のまま入れ、コンテナはその形の `index.html` の版の印を書き換える（`x-embed-origin.ts`）

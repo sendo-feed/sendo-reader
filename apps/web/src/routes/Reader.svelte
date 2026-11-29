@@ -795,23 +795,14 @@
   {#if listing === null}
     <div class="page">
       <div class="bar">{pageTitle}</div>
-      <!-- 購読の管理と設定は、開いたときに読み込む（画面のスレッドの JS の予算） -->
+      <!-- 購読の管理、Manage semantic tags、設定は、開いたときに読み込む（docs/decisions/performance.md の 1） -->
       {#if router.view.kind === "manage"}
         {#key reader.user?.id}
           <LazyPage load={() => import("./Manage.svelte")} />
         {/key}
       {:else if router.view.kind === "manageTags"}
-        <!-- 開いたときだけ読み込む（画面のスレッドの JS の予算。docs/decisions/performance.md） -->
         {#key reader.user?.id}
-          {#await import("./ManageTags.svelte") then { default: ManageTags }}
-            <ManageTags />
-          {:catch}
-            <!-- 新しい版に替わって古い版のファイルがなくなった、など。読み込み直せば開ける -->
-            <div class="load-failed" role="alert">
-              <p>この画面を読み込めませんでした。読み込み直してください。</p>
-              <button type="button" onclick={() => location.reload()}>Reload</button>
-            </div>
-          {/await}
+          <LazyPage load={() => import("./ManageTags.svelte")} />
         {/key}
       {:else if router.view.kind === "add"}
         {#key reader.user?.id}
@@ -968,23 +959,6 @@
   .page > :global(main) {
     flex: 1;
     min-height: 0;
-  }
-
-  .load-failed {
-    display: grid;
-    gap: 0.75rem;
-    justify-items: start;
-    padding: 2rem 2.5rem;
-  }
-
-  .load-failed p {
-    margin: 0;
-  }
-
-  @media (max-width: 56rem) {
-    .load-failed {
-      padding: 1.5rem 1rem;
-    }
   }
 
   .tabs,
