@@ -1,5 +1,5 @@
 import { CAPTURE_PATH } from "./bookmarklet";
-import { takeNotificationMark } from "./notification";
+import { articlePath, takeNotificationMark } from "./notification";
 import { noteNotificationOpen } from "./notification-open";
 import { parseXPostSizes, type XPostSize } from "./x-post-size";
 
@@ -136,6 +136,18 @@ class Router {
     this.url = url;
   }
 
+  /**
+   * いまの項目を、別の画面の新しい項目として置き換える。鍵を替えるので、前の画面の位置
+   * （history.state と #memory の写し）は引き継がない
+   */
+  #replaceWith(url: URL): void {
+    this.#memory.delete(this.#key);
+    this.#key = crypto.randomUUID();
+    history.replaceState({ key: this.#key }, "", url);
+    this.#entered = {};
+    this.url = url;
+  }
+
   /** この項目に入ったときの一覧の位置（一覧の条件が同じときだけ）。一度だけ返す */
   takeList(key: string): ListAnchor | null {
     const list = this.#entered.list;
@@ -209,9 +221,32 @@ class Router {
   }
 
   /**
+   * 通知から記事を開いた回数。その記事をもう URL に持っていて、履歴を足さずに覚えだけを置き直したときも
+   * 増やし、画面（Reader.svelte）に範囲の確かめをやり直させる
+   */
+  notified = $state(0);
+
+  /**
+   * 通知から記事を開く（通知から開こうとした記事として覚えてから、記事の URL へ移る。
+   * docs/decisions/push-receive.md の 3〜5）。
+   * その記事をもう URL に持っていれば、履歴を足さない。Service Worker の知らせと消えた通知の見分けが
+   * 重なって、同じ記事を 2 回開こうとすることがあり、2 回とも項目を足すと、「戻る」で同じ記事が出るため。
+   * 覚えは置き直し、画面に確かめ直させる。記事を出していれば、確かめ直しで覚えを終える（あとで範囲を
+   * 狭めても知らせない）。まだ待っている（印のない記事の URL で開いて、記事が届いていない）なら、
+   * 範囲の外と分かったときに、通知の記事として知らせる
+   */
+  openNotified(id: string): void {
+    noteNotificationOpen(id);
+    this.notified += 1;
+    if (this.articleId !== id) this.navigate(articlePath(id));
+  }
+
+  /**
    * 開いている一覧のまま、記事を開く（null なら閉じる）。
    * 一覧から開いたときだけ履歴を足し、記事から記事へ移るときは置き換える（「戻る」で、読んだ記事を
-   * 1 つずつ戻らずに一覧に戻る）。閉じるときは、一覧から開いていたなら履歴を戻る
+   * 1 つずつ戻らずに一覧に戻る）。閉じるときは、一覧から開いていたなら履歴を戻る。
+   * 一覧から開いていない（通知から開いた、記事の URL を開いた）なら、いまの項目を一覧に置き換える。
+   * 一覧を足すと、そのあとの「戻る」（iPhone の左端からのスワイプなど）が、閉じた記事に戻るため
    */
   openArticle(id: string | null): void {
     const next = new URL(this.url);
@@ -221,7 +256,7 @@ class Router {
     if (id === null) {
       if (this.articleId === null) return;
       if (opened) history.back();
-      else this.navigate(next.href);
+      else this.#replaceWith(next);
     } else if (this.articleId !== null) {
       history.replaceState(history.state, "", next);
       this.url = next;

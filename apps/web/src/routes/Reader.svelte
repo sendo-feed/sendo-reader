@@ -79,6 +79,8 @@
     const ids = requestedWorkspaceIds;
     const complete = reader.workspaceScopeComplete;
     void reader.articlesVersion;
+    // 通知から、いま開いている記事をもう一度開いた（URL は変わらない）ときも、確かめ直す
+    void router.notified;
     if (ids === undefined) {
       lastArticleRoute = route;
       if (id === null) return;

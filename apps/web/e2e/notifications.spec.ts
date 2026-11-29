@@ -834,6 +834,100 @@ test.describe("通知を押したとき", () => {
     ).toBeVisible();
     await expect(page).toHaveURL(new RegExp(`\\?article=${fresh.id}$`));
   });
+
+  /** Public と Personal のワークスペースに 1 件ずつ記事を置き、Only Public を選ぶ */
+  async function twoWorkspaces(page: Page, context: BrowserContext) {
+    const server = new FakeSendo();
+    server.workspacesSupported = true;
+    const publicSpace = server.createWorkspace("Public");
+    const privateSpace = server.createWorkspace("Personal");
+    const ordinary = server.subscribe({
+      url: "https://public.example/feed",
+      title: "Public feed",
+      workspaceId: publicSpace.id,
+    });
+    const personal = server.subscribe({
+      url: "https://private.example/feed",
+      title: "Hidden feed",
+      workspaceId: privateSpace.id,
+    });
+    const shown = server.deliver(ordinary.id, { title: "Public article" });
+    await routeFakeSendo(context, server);
+    await page.goto("/");
+    await signIn(page);
+    await expect(page.locator(".article-list").getByText("Public article")).toBeVisible();
+    const choose = async (name: string) => {
+      const nav = page.getByRole("navigation", { name: "Feeds", exact: true });
+      await nav.getByRole("button", { name: /^Workspaces:/ }).click();
+      const dialog = page.getByRole("dialog", { name: "Workspaces", exact: true });
+      await dialog.getByRole("button", { name, exact: true }).click();
+      await dialog.getByRole("button", { name: "Close", exact: true }).click();
+    };
+    await choose("Only Public");
+    return { server, personal, shown, choose };
+  }
+
+  const outOfScope = "通知の記事は、選んでいるワークスペースに入っていないため、開きませんでした。";
+
+  test("出している記事の通知をもう一度押しても、履歴を足さず、あとで範囲を狭めても知らせない", async ({
+    page,
+    context,
+  }) => {
+    const { shown, choose } = await twoWorkspaces(page, context);
+    await deliverPush(context, page, bellPush(shown.id, "Public feed", "Public article"));
+    await expect.poll(async () => (await shownNotifications(page)).length).toBe(1);
+    await clickNotification(context, `bell:bell-1:${shown.id}`);
+    await expect(page.getByRole("heading", { name: "Public article", exact: true })).toBeVisible();
+    const length = await page.evaluate(() => history.length);
+
+    // Service Worker の知らせと消えた通知の見分けが重なったときと同じく、同じ記事をもう一度開く
+    await deliverPush(context, page, bellPush(shown.id, "Public feed", "Public article"));
+    await expect.poll(async () => (await shownNotifications(page)).length).toBe(1);
+    await clickNotification(context, `bell:bell-1:${shown.id}`);
+    await expect.poll(async () => (await shownNotifications(page)).length).toBe(0);
+    expect(await page.evaluate(() => history.length)).toBe(length);
+
+    // 出していた記事は、範囲を狭めて外れても、通知の記事として知らせない
+    await choose("Only Personal");
+    await expect(page).not.toHaveURL(/article=/);
+    await page.waitForTimeout(300);
+    await expect(page.getByText(outOfScope)).toHaveCount(0);
+
+    // 戻るで、閉じた記事に戻らない
+    await page.goBack();
+    await expect(page.getByRole("heading", { name: "Public article", exact: true })).toHaveCount(0);
+  });
+
+  test("記事の URL で開いて同期を待っている記事の通知を押したら、範囲の外と分かったときに知らせる", async ({
+    page,
+    context,
+  }) => {
+    const { server, personal } = await twoWorkspaces(page, context);
+    // sendo は受信箱に配ってから通知を送る。画面の同期はまだ
+    const fresh = server.deliver(personal.id, { title: "Fresh hidden article" });
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.onRequest = async (path) => {
+      if (path === "GET /sync") await gate;
+    };
+    // 印のない記事の URL（通知から開いたとは分からない）で、同期を待つ
+    await page.evaluate((id) => {
+      history.pushState(null, "", `/?article=${id}`);
+      dispatchEvent(new PopStateEvent("popstate"));
+    }, fresh.id);
+    await expect(page.getByText("記事を同期しています…")).toBeVisible();
+
+    await deliverPush(context, page, bellPush(fresh.id, "Hidden feed", "Fresh hidden article"));
+    await expect.poll(async () => (await shownNotifications(page)).length).toBe(1);
+    await clickNotification(context, `bell:bell-1:${fresh.id}`);
+    await expect.poll(async () => (await shownNotifications(page)).length).toBe(0);
+    release();
+    await expect(page.getByText(outOfScope)).toBeVisible();
+    await expect(page).not.toHaveURL(/article=/);
+    server.onRequest = null;
+  });
 });
 
 test.describe("通知から開いた新しい窓", () => {
