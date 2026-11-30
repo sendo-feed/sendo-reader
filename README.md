@@ -41,7 +41,7 @@ pnpm dev
 
 `http://localhost:5173` で画面が開きます。Sendo のパス（`/api`、`/mcp`、OAuth など。本番の reader のコンテナと同じ一覧）へのリクエストは、Vite の dev サーバーが `http://localhost:8787` の Sendo に中継します。最初の画面で「Google でログイン」を押すと、Sendo の Google のログインを通って戻ってきます。
 
-ログインするには、手元の Sendo の `.env` に Google の OAuth クライアントと、ログインできるメールを設定しておきます（[Sendo の README](https://github.com/sendo-feed/sendo#ブラウザでログインするgoogle)）。「承認済みのリダイレクト URI」には `http://localhost:5173/api/v1/auth/google/callback` を登録します。
+ログインするには、手元の Sendo の `.env` に Google の OAuth クライアントと、ログインできるメールを設定しておきます（[Sendo のセルフホストの手引き](https://github.com/sendo-feed/sendo/blob/main/docs/self-hosting.md#ブラウザでログインするgoogle)）。「承認済みのリダイレクト URI」には `http://localhost:5173/api/v1/auth/google/callback` を登録します。
 
 ## コマンド
 
@@ -63,42 +63,21 @@ pnpm dev
 
 ## 動かす
 
-Sendo と並べて、コンテナで動かします（[決定](docs/decisions/container.md)）。上流の CI が作ったイメージ（`ghcr.io/sendo-feed/sendo-reader`）を、Sendo の [`compose.yaml`](https://github.com/sendo-feed/sendo/blob/main/compose.yaml) で Sendo のイメージと並べて動かすので、fork もビルドも要りません。手順は [Sendo の README](https://github.com/sendo-feed/sendo#動かす) にあります。
+Sendo と並べて、コンテナで動かします（[決定](docs/decisions/container.md)）。上流の CI が作ったイメージ（`ghcr.io/sendo-feed/sendo-reader`）を、Sendo の [`compose.yaml`](https://github.com/sendo-feed/sendo/blob/main/compose.yaml) で Sendo のイメージと並べて動かすので、fork もビルドも要りません。設置の手順、手前のプロキシ（WebSocket の Upgrade）、reader のコンテナの設定（環境変数）、更新は、[Sendo のセルフホストの手引き](https://github.com/sendo-feed/sendo/blob/main/docs/self-hosting.md)にあります。
 
 - 外に出すのは reader のコンテナのポート（`127.0.0.1:8080`）だけです。reader のコンテナが画面を返し、Sendo のパス（`/api`、`/mcp`、OAuth、`/healthz`）を、compose の中の Sendo（`http://sendo:8787`）に中継します。Sendo の通知（WebSocket の `/api/v1/sync/updates`）も中継します。外からは reader のオリジン 1 つに見えます
-- Sendo の `PUBLIC_URL` と `READER_URL` には、どちらも reader のオリジン（例：`https://reader.example.com`）を入れます。Google のリダイレクト URI、REST API と MCP の URL も、このオリジンにします
 - TLS は、手前に置くリバースプロキシ（Caddy など）や Cloudflare Tunnel で終えます。コンテナは HTTP（既定はポート 8080）だけを受けます
-- 手前のプロキシは、WebSocket の Upgrade を通すようにします（Caddy と Cloudflare Tunnel は何も足さずに通します。nginx などの設定は [Sendo の README](https://github.com/sendo-feed/sendo#動かす) にあります）。通さなくても、画面は定期同期だけで動きます
-- reader は、Sendo のヘルスチェックが通ってから始まります。更新は `docker compose pull && docker compose up -d` で、Sendo と一緒に新しくなります
-
-reader のコンテナの設定（環境変数）は、次のとおりです。`SENDO_URL` と `PORT` は、ふつうは変えません。
-
-| 名前 | 既定 | 意味 |
-|---|---|---|
-| `SENDO_URL` | `http://sendo:8787` | 中継の先の Sendo（compose の中の名前） |
-| `PORT` | `8080` | 受けるポート |
-| `X_EMBED_ORIGIN` | なし | 記事の中の X の投稿を、公式ウィジェットで出すための隔離フレームのオリジン（下を参照）。なければ、X の投稿は引用と「Open on X」のリンクで出ます |
+- reader は、Sendo のヘルスチェックが通ってから始まります
 
 ### 記事の中の X の投稿（任意）
 
-記事の中の X の投稿を、X の公式ウィジェットで出せます（[決定](docs/decisions/embeds.md)）。X のスクリプトは、reader のオリジンでは動かさず、別のホスト名で配る隔離フレームの中で動かします。
+記事の中の X の投稿を、X の公式ウィジェットで出せます（[決定](docs/decisions/embeds.md)）。X のスクリプトは、reader のオリジンでは動かさず、別のホスト名で配る隔離フレームの中で動かします。隔離フレームのホスト名の用意、`X_EMBED_ORIGIN` の設定、配備したあとに確かめることは、[Sendo のセルフホストの手引きの「記事の中の X の投稿（任意）」](https://github.com/sendo-feed/sendo/blob/main/docs/self-hosting.md#記事の中の-x-の投稿任意)にあります。
 
-1. 隔離フレームのためのホスト名を 1 つ用意します（例：`x-embed.example.net`）。reader と違うホスト名にし、できれば reader と別のドメイン（登録できるドメインが違うもの）にします。同じドメインの下に置くと、ブラウザーが reader と同じプロセスで動かすことがあり、そのドメインも X に伝わります
-2. そのホスト名も、手前のリバースプロキシで reader のコンテナに向けます（reader のホスト名と、隔離フレームのホスト名の 2 つが、同じコンテナに届くようにします。`Host` のヘッダーは書き換えずに渡します）
-3. reader のコンテナに `X_EMBED_ORIGIN=https://x-embed.example.net` を設定して、起動し直します。形が合わない値（`https` でない、パスがある、など）では、理由を出して起動しません
-
-読者には、新しい版への切り替えと同じ時点で届きます（画面が前に出たとき、または開いたままなら 1 時間以内に確かめ、画面が裏にある間か、次に前に出たときに切り替わります）。
+- 隔離フレームのホスト名は、reader と違うホスト名にし、できれば reader と別のドメイン（登録できるドメインが違うもの）にします。同じドメインの下に置くと、ブラウザーが reader と同じプロセスで動かすことがあり、そのドメインも X に伝わります
+- `X_EMBED_ORIGIN` がなければ、X の投稿は引用と「Open on X」のリンクで出ます
+- 読者には、新しい版への切り替えと同じ時点で届きます（画面が前に出たとき、または開いたままなら 1 時間以内に確かめ、画面が裏にある間か、次に前に出たときに切り替わります）
 
 読み込むと、表示範囲に入った投稿ごとに、読者の IP、開いた時刻、投稿の ID、隔離フレームのホスト名が X に伝わり、投稿 1 つで約 450KB（動画付きは約 1.8MB）を通信します。
-
-配備したあとに確かめること：
-
-- 隔離フレームのホスト名の `/` が、次のヘッダーで返ること（`curl -sI https://x-embed.example.net/`）
-  - `Content-Security-Policy: default-src 'none'; script-src 'self' https://platform.twitter.com; frame-src https://platform.twitter.com; base-uri 'none'; form-action 'none'`
-  - `Referrer-Policy: no-referrer`、`X-Content-Type-Options: nosniff`
-- 隔離フレームのホスト名では、`/api/v1/me` などの Sendo のパスが 404 になること
-- reader の画面の CSP に `frame-src https://x-embed.example.net` が入ること
-- 本物の X で、記事の中の投稿が出ること：X の投稿を引いた記事を reader で開き、投稿までスクロールすると、引用が X の公式ウィジェットに置き換わります（ライトとダークのテーマで、それぞれ 1 回）。開発者ツールのコンソールに、CSP の違反が出ないこと。ウィジェットの下の「Open on X」から、投稿を開けること
 
 手元でイメージを作るときは `docker build -t sendo-reader .` です。手元で作ったイメージを Sendo の `compose.yaml` で試すときは、`reader` の `image` を `sendo-reader` に替えます。
 
