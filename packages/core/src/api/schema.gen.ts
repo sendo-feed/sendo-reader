@@ -4440,11 +4440,11 @@ export interface components {
              * @description 最後に進んだ時刻（待ちを 1 件以上減らした最後の時刻）。まだ進んでいなければ null
              */
             lastProgressAt: string | null;
-            /** @description 1 回の区切りで拾える上限。前の処理が終わったら積む（連鎖）など、1 回の上限のない仕組みは null */
+            /** @description 1 回の区切りで拾える上限。1 回の上限のない仕組みと、前の版の sendo が取った標本（state が null）では null */
             perRunCount: number | null;
             /**
              * Format: date-time
-             * @description 遅れを測る起点の時刻。いちばん古い待ちの時刻か、それが待ち始めを表さない仕組みでは、最後に進んだ時刻と sendo が起動した時刻の新しいほう。待ちがないか、起点が分からなければ null
+             * @description 遅れを測る起点の時刻。待ちがないか、起点が分からないか、前の版の sendo が取った標本（state が null）では null
              */
             waitedSince: string | null;
             /** @description 遅れとみなす長さ（分）。起点から値を集め始めた時刻までがこれを超えたら delayed。前の版の sendo が取った標本では null */
