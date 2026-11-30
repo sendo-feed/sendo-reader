@@ -293,6 +293,38 @@ describe("標本（GET /admin/samples）", () => {
     expect(result.samples[0]?.backlogs[0]?.name).toBe("feed-fetch");
   });
 
+  test("新しい sendo が返す前の版の標本の行（4 つが null）は、起点も null のまま受ける", async () => {
+    const { server, admin } = setup();
+    const until = Date.parse("2026-11-01T00:00:00.000Z");
+    server.addAdminSample(until - 10 * MINUTE, {
+      backlogs: [
+        {
+          name: "feed-fetch",
+          pending: 2,
+          oldestPendingAt: new Date(until - 30 * MINUTE).toISOString(),
+          lastProgressAt: null,
+          perRunCount: null,
+          waitedSince: null,
+          delayAfterMinutes: null,
+          state: null,
+        },
+      ],
+    });
+    const result = await admin.samples({ since: until - 60 * MINUTE, until });
+    expect(result.samples[0]?.backlogs).toEqual([
+      {
+        name: "feed-fetch",
+        pending: 2,
+        oldestPendingAt: until - 30 * MINUTE,
+        lastProgressAt: null,
+        perRunCount: null,
+        waitedSince: null,
+        delayAfterMinutes: null,
+        state: null,
+      },
+    ]);
+  });
+
   test("区切りが 1,000 を超える期間は、sendo が間引いた間隔をそのまま返す", async () => {
     const { server, admin } = setup();
     const until = Date.parse("2026-11-01T00:00:00.000Z");

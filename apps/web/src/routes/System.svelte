@@ -48,7 +48,10 @@
   };
 
   function stateBadge(state: string) {
-    return STATES[state] ?? { label: truncate(state, 64), tone: "plain" };
+    // Object.prototype の名前（constructor など）を引かないよう、自分の項目だけを見る
+    return Object.hasOwn(STATES, state)
+      ? (STATES[state] as { label: string; tone: string })
+      : { label: truncate(state, 64), tone: "plain" };
   }
 
   /** Waited の待った長さ。sendo と同じく、起点から集めた時刻までで測る（画面の時計では測らない） */
