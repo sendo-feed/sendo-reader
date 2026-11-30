@@ -8,8 +8,8 @@ import { ApiError, createSendoApi, errorFromBody, type SendoApiOptions } from ".
  * 同期と同じ API の窓口（api/client.ts）を通し、タイムアウト、中断、失敗の分け方を揃える。管理者でなければ
  * ApiError（invalid、status 403、code admin_required）、管理者の API のない古い sendo なら ApiError（not_found）。
  *
- * 応答は外から来たデータとして、ここで形を確かめる。仕組みの名前と仕事の種類は sendo が足していくので、
- * 知っている値に限らず、文字のまま受ける（system.md の 2）。時刻はミリ秒の数にする。
+ * 応答は外から来たデータとして、ここで形を確かめる。仕組みの名前、仕事の種類、積み残しの遅れの状態は sendo が
+ * 足していくので、知っている値に限らず、文字のまま受ける（system.md の 2）。時刻はミリ秒の数にする。
  */
 
 /** 裏の仕組みの積み残し（sendo の system-status.md の 2） */
@@ -21,6 +21,20 @@ export interface AdminBacklog {
   oldestPendingAt: number | null;
   /** 最後に進んだ時刻。まだ進んでいなければ null */
   lastProgressAt: number | null;
+  /** 1 回の区切りで拾える上限。1 回の上限のない仕組みと、返さない前の版の sendo では null */
+  perRunCount: number | null;
+  /** 遅れとみなす長さ（分）。返さない前の版の sendo では null */
+  delayAfterMinutes: number | null;
+  /**
+   * 遅れを測る起点の時刻（待ちがないか、分からなければ null）。返さない前の版の sendo では、いちばん古い待ちの
+   * 時刻で代える（system.md の 3）
+   */
+  waitedSince: number | null;
+  /**
+   * sendo が決めた遅れの状態（idle・on_schedule・delay_expected・delayed。知らない値もそのまま）。返さない
+   * 前の版の sendo では null
+   */
+  state: string | null;
 }
 
 /** ジョブの表の種類ごとの数（sendo の system-status.md の 3） */
@@ -471,11 +485,21 @@ function toJobRunTotals(body: unknown): AdminJobRunTotals[] {
 
 function toBacklog(item: unknown): AdminBacklog {
   const value = record(item, "backlog");
+  const oldestPendingAt = nullableTime(value.oldestPendingAt, "backlog.oldestPendingAt");
   return {
     name: text(value.name, "backlog.name"),
     pending: count(value.pending, "backlog.pending"),
-    oldestPendingAt: nullableTime(value.oldestPendingAt, "backlog.oldestPendingAt"),
+    oldestPendingAt,
     lastProgressAt: nullableTime(value.lastProgressAt, "backlog.lastProgressAt"),
+    // 前の版の sendo は、次の 4 つを返さない（system.md の 3）
+    perRunCount: optionalCount(value.perRunCount, "backlog.perRunCount"),
+    delayAfterMinutes: optionalCount(value.delayAfterMinutes, "backlog.delayAfterMinutes"),
+    waitedSince:
+      value.waitedSince === undefined
+        ? oldestPendingAt
+        : nullableTime(value.waitedSince, "backlog.waitedSince"),
+    state:
+      value.state === undefined || value.state === null ? null : text(value.state, "backlog.state"),
   };
 }
 
@@ -542,6 +566,11 @@ function count(value: unknown, what: string): number {
     throw new ShapeError(what);
   }
   return value;
+}
+
+/** ないか null なら null。前の版の sendo が返さない数に使う */
+function optionalCount(value: unknown, what: string): number | null {
+  return value === undefined || value === null ? null : count(value, what);
 }
 
 function time(value: unknown, what: string): number {

@@ -39,7 +39,7 @@ Sendo の公式リーダー。`packages/core`（同期エンジン）と `apps/w
   - `src/content/storage.ts`：手元に置く本文の量の上限（選べる値と既定。端末ごとの設定で、sendo に預けない）。同期のあとに未読の記事の全文（訳文のある記事は訳した本文）を先に取るのは `ReaderCore` の `prefetchArticleContents`（画面が `setOpenList` で知らせた、開いている一覧の、読んでいる位置のすぐ下から）、上限を超えたときに既読の分から消すのは `src/db/content.ts`（本文の大きさは、トリガーで `article_content_sizes` の表に写す）
   - `src/content/export.ts`：取得した全文（訳文を出していれば訳した本文）を、1 つのファイル（HTML か Markdown）に書き出す（`@sendo-reader/core/export`。画面は使うときだけ読み込む）。入力は `ContentNode` の木で、HTML の文字列は使わない。画像は sendo の中継から取って data: URI で埋め込む。書き出したファイルは画面に出さず、ダウンロードさせるだけ
   - `src/online.ts`：sendo に問い合わせないとできない操作（フィードの候補探し、購読、OPML の取り込み、タグの候補の一覧・却下・タグを作る）。手元にすぐ反映できないので、画面では待っている間の表示を出す。ただし、候補の却下とタグを作る操作は、画面が押したら候補の一覧から消してタブのメモリーに並べ（`apps/web/src/lib/tag-candidate-queue.svelte.ts`）、まとめて core に渡す（`ReaderCore` の `applyTagCandidates`）。core は 1 件ごとに同じ人かを確かめてから順に送り、1 件ごとの結果を返す（`docs/decisions/tags.md` の 4）
-  - `src/admin.ts`：sendo の管理者だけが読める API（`createAdminApi`。System の画面、`docs/decisions/system.md`）。手元の DB に置かず、応答の形をここで確かめる。仕組みの名前と仕事の種類は、知らない値も文字のまま受ける。管理者かどうかは、account の窓口の `isAdmin`（`GET /me`）
+  - `src/admin.ts`：sendo の管理者だけが読める API（`createAdminApi`。System の画面、`docs/decisions/system.md`）。手元の DB に置かず、応答の形をここで確かめる。仕組みの名前、仕事の種類、積み残しの遅れの状態は、知らない値も文字のまま受ける。前の版の sendo が返さない積み残しの値は null にする。管理者かどうかは、account の窓口の `isAdmin`（`GET /me`）
   - `src/sync/`：差分同期（`pull.ts`）と操作キュー（`ops.ts` が操作ごとの「手元への反映・送り方・戻し方」、`queue.ts` が積む・まとめる・送る）。操作は手元への反映と同じトランザクションで積み、同期で届いた行の上に重ね直す。どの操作も冪等にする
   - `src/sync/scheduler.ts`：いつ同期するか（起動時、書き込みのあと、一定の間隔、sendo の通知を受けたとき、届かなければ間隔を延ばしてやり直す）
   - `src/sync/updates.ts`：sendo の通知（WebSocket の `/api/v1/sync/updates`）。代表のタブのワーカーだけがつなぎ、知らせを受けたら同期を頼む。閉じるコードごとの動きは sendo の `sync.md` の 9 と OpenAPI の説明に従う。つながらなくても定期同期で動く

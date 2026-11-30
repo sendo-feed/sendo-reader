@@ -56,8 +56,21 @@ describe("今の状態（GET /admin/status）", () => {
         pending: 3,
         oldestPendingAt: server.now - 120_000,
         lastProgressAt: server.now - 60_000,
+        perRunCount: 1800,
+        waitedSince: server.now - 120_000,
+        delayAfterMinutes: 10,
+        state: "on_schedule",
       },
-      { name: "translation", pending: 0, oldestPendingAt: null, lastProgressAt: null },
+      {
+        name: "translation",
+        pending: 0,
+        oldestPendingAt: null,
+        lastProgressAt: null,
+        perRunCount: null,
+        waitedSince: null,
+        delayAfterMinutes: 120,
+        state: "idle",
+      },
     ]);
     expect(status.jobQueue).toEqual([
       {
@@ -102,6 +115,62 @@ describe("今の状態（GET /admin/status）", () => {
     expect(status.jobQueue.map((item) => item.type)).toEqual(["invalid"]);
   });
 
+  test("知らない遅れの状態も、文字のまま受ける", async () => {
+    const { server, admin } = setup();
+    const body = server.defaultAdminStatus();
+    body.backlogs = [
+      {
+        name: "feed-fetch",
+        pending: 1,
+        oldestPendingAt: null,
+        lastProgressAt: null,
+        perRunCount: 1800,
+        waitedSince: null,
+        delayAfterMinutes: 10,
+        state: "paused",
+      },
+    ];
+    server.adminStatus = body;
+    expect((await admin.status()).backlogs[0]?.state).toBe("paused");
+  });
+
+  test("前の版の sendo（1 回に拾える数、遅れとみなす長さ、起点、状態を返さない）では null にし、起点はいちばん古い待ちの時刻で代える", async () => {
+    const { server, admin } = setup();
+    const body = server.defaultAdminStatus();
+    body.backlogs = [
+      {
+        name: "feed-fetch",
+        pending: 3,
+        oldestPendingAt: new Date(server.now - 120_000).toISOString(),
+        lastProgressAt: null,
+      },
+      { name: "translation", pending: 0, oldestPendingAt: null, lastProgressAt: null },
+    ];
+    server.adminStatus = body;
+    expect((await admin.status()).backlogs).toEqual([
+      {
+        name: "feed-fetch",
+        pending: 3,
+        oldestPendingAt: server.now - 120_000,
+        lastProgressAt: null,
+        perRunCount: null,
+        waitedSince: server.now - 120_000,
+        delayAfterMinutes: null,
+        state: null,
+      },
+      {
+        name: "translation",
+        pending: 0,
+        oldestPendingAt: null,
+        lastProgressAt: null,
+        perRunCount: null,
+        waitedSince: null,
+        delayAfterMinutes: null,
+        state: null,
+      },
+    ]);
+  });
+
   test("空の文字の名前も受ける（画面は出すだけ）", async () => {
     const { server, admin } = setup();
     server.adminStatus = {
@@ -143,6 +212,33 @@ describe("今の状態（GET /admin/status）", () => {
   ])("形が違えば server（%s）", async (_, patch) => {
     const { server, admin } = setup();
     server.adminStatus = { ...server.defaultAdminStatus(), ...patch };
+    const error = (await admin.status().catch((e: unknown) => e)) as ApiError;
+    expect(error.kind).toBe("server");
+  });
+
+  test.each([
+    ["遅れの状態が文字でない", { state: 1 }],
+    ["遅れとみなす長さが負", { delayAfterMinutes: -1 }],
+    ["1 回に拾える数が小数", { perRunCount: 1.5 }],
+    ["起点が読めない", { waitedSince: "yesterday" }],
+  ])("積み残しの形が違えば server（%s）", async (_, field: Record<string, unknown>) => {
+    const { server, admin } = setup();
+    server.adminStatus = {
+      ...server.defaultAdminStatus(),
+      backlogs: [
+        {
+          name: "feed-fetch",
+          pending: 1,
+          oldestPendingAt: null,
+          lastProgressAt: null,
+          perRunCount: 10,
+          waitedSince: null,
+          delayAfterMinutes: 10,
+          state: "on_schedule",
+          ...field,
+        },
+      ],
+    };
     const error = (await admin.status().catch((e: unknown) => e)) as ApiError;
     expect(error.kind).toBe("server");
   });
