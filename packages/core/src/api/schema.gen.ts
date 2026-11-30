@@ -4365,6 +4365,20 @@ export interface components {
              * @description 最後に進んだ時刻（待ちを 1 件以上減らした最後の時刻）。まだ進んでいなければ null
              */
             lastProgressAt: string | null;
+            /** @description 1 回の区切りで拾える上限。前の処理が終わったら積む（連鎖）など、1 回の上限のない仕組みは null */
+            perRunCount: number | null;
+            /**
+             * Format: date-time
+             * @description 遅れを測る起点の時刻。いちばん古い待ちの時刻か、それが待ち始めを表さない仕組みでは、最後に進んだ時刻と sendo が起動した時刻の新しいほう。待ちがないか、起点が分からなければ null
+             */
+            waitedSince: string | null;
+            /** @description 遅れとみなす長さ（分）。起点から値を集め始めた時刻までがこれを超えたら delayed */
+            delayAfterMinutes: number;
+            /**
+             * @description 遅れの状態（docs/decisions/system-status.md の 2）。idle（待ちが 0）、delayed（待った長さが遅れとみなす長さを超える）、delay_expected（待ちが 1 回に拾える数を超える）、on_schedule（それ以外）。この順に見て、最初に当てはまるもの。値は今後増えうる
+             * @enum {string}
+             */
+            state: "idle" | "on_schedule" | "delay_expected" | "delayed";
         };
         AdminJobQueueType: {
             /** @description 仕事の種類。中身の読めない行は invalid */
@@ -4396,7 +4410,7 @@ export interface components {
              * @description 取った時刻（予定された 10 分の区切りの時刻）
              */
             takenAt: string;
-            backlogs: components["schemas"]["AdminBacklog"][];
+            backlogs: components["schemas"]["AdminSampleBacklog"][];
             jobQueue: components["schemas"]["AdminJobQueueType"][];
             storage: {
                 usedBytes: number;
@@ -4407,6 +4421,39 @@ export interface components {
                 rssBytes: number;
                 heapUsedBytes: number;
             };
+        };
+        AdminSampleBacklog: {
+            /**
+             * @description 裏の仕組みの名前
+             * @enum {string}
+             */
+            name: "feed-fetch" | "discord-fetch" | "article-language" | "article-search" | "article-analysis" | "article-analysis-backfill" | "translation" | "tag-judge" | "tag-rejudge" | "storage-measure";
+            /** @description 待っている数 */
+            pending: number;
+            /**
+             * Format: date-time
+             * @description いちばん古い待ちの時刻。待ちがないか、時刻が分からなければ null
+             */
+            oldestPendingAt: string | null;
+            /**
+             * Format: date-time
+             * @description 最後に進んだ時刻（待ちを 1 件以上減らした最後の時刻）。まだ進んでいなければ null
+             */
+            lastProgressAt: string | null;
+            /** @description 1 回の区切りで拾える上限。1 回の上限のない仕組みと、前の版の sendo が取った標本（state が null）では null */
+            perRunCount: number | null;
+            /**
+             * Format: date-time
+             * @description 遅れを測る起点の時刻。待ちがないか、起点が分からないか、前の版の sendo が取った標本（state が null）では null
+             */
+            waitedSince: string | null;
+            /** @description 遅れとみなす長さ（分）。起点から値を集め始めた時刻までがこれを超えたら delayed。前の版の sendo が取った標本では null */
+            delayAfterMinutes: number | null;
+            /**
+             * @description 遅れの状態（docs/decisions/system-status.md の 2）。idle（待ちが 0）、delayed（待った長さが遅れとみなす長さを超える）、delay_expected（待ちが 1 回に拾える数を超える）、on_schedule（それ以外）。この順に見て、最初に当てはまるもの。値は今後増えうる。前の版の sendo が取った標本では null
+             * @enum {string|null}
+             */
+            state: "idle" | "on_schedule" | "delay_expected" | "delayed" | null;
         };
         AdminJobRun: {
             id: string;

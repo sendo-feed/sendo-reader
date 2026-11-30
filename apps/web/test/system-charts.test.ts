@@ -84,6 +84,10 @@ describe("積み残しとジョブの表", () => {
     pending,
     oldestPendingAt: null,
     lastProgressAt: null,
+    perRunCount: null,
+    delayAfterMinutes: null,
+    waitedSince: null,
+    state: null,
   });
   const queue = (type: string, unclaimedDue: number, claimedDue: number) => ({
     type,

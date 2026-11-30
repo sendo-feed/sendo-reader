@@ -81,6 +81,99 @@ test("管理者はサイドバーの入口から開き、今の状態を 15 秒�
   await expect.poll(() => statusRequests(server)).toBe(3);
 });
 
+test("Backlogs は Due と Waited と、sendo が決めた遅れの状態を出す。前の版の sendo と知らない状態も出す", async ({
+  page,
+  context,
+}) => {
+  const server = new FakeSendo();
+  server.adminEmails.add(USER.email);
+  const at = (ms: number) => new Date(server.now - ms).toISOString();
+  const row = (name: string, fields: Record<string, unknown>) => ({
+    name,
+    pending: 0,
+    oldestPendingAt: null,
+    lastProgressAt: null,
+    perRunCount: null,
+    waitedSince: null,
+    delayAfterMinutes: 20,
+    state: "idle",
+    ...fields,
+  });
+  const body = server.defaultAdminStatus();
+  // 集めた時刻は、偽の sendo の今の 5 秒前
+  body.backlogs = [
+    row("feed-fetch", {
+      pending: 2,
+      perRunCount: 1800,
+      waitedSince: at(5_000 + 3 * 60_000),
+      oldestPendingAt: at(5_000 + 3 * 60_000),
+      delayAfterMinutes: 10,
+      state: "on_schedule",
+    }),
+    row("article-search", {
+      pending: 11,
+      perRunCount: 10,
+      waitedSince: at(5_000 + 4 * 60_000),
+      state: "delay_expected",
+    }),
+    row("translation", {
+      pending: 3,
+      waitedSince: at(5_000 + 150 * 60_000),
+      delayAfterMinutes: 120,
+      state: "delayed",
+    }),
+    row("tag-judge", { lastProgressAt: at(2 * 86_400_000) }),
+    row("storage-measure", { pending: 1, waitedSince: at(5_000 + 30_000), state: "paused" }),
+    row("tag-rejudge", { pending: 1, waitedSince: at(5_000), state: "constructor" }),
+    row("x-long", { pending: 1, state: "s".repeat(70) }),
+    // 前の版の sendo（2 つの値、起点、状態を返さない）
+    {
+      name: "article-language",
+      pending: 4,
+      oldestPendingAt: at(5_000 + 80 * 60_000),
+      lastProgressAt: null,
+    },
+    { name: "discord-fetch", pending: 2, oldestPendingAt: null, lastProgressAt: null },
+  ];
+  server.adminStatus = body;
+  await routeFakeSendo(context, server);
+  await page.clock.install();
+  await page.goto("/system");
+  await signIn(page);
+
+  const table = page.locator("main.system").getByRole("table").first();
+  await expect(table.locator("thead th")).toHaveText(["Name", "Due", "Waited", "Last progress"]);
+  const rows = table.locator("tbody tr");
+  await expect(rows).toHaveCount(9);
+  const cells = (index: number) => rows.nth(index).locator("th, td");
+  await expect(cells(0)).toHaveText([/^feed-fetch\s*On schedule$/, "2 / 1,800", "3m / 10m", /\S/]);
+  await expect(cells(1)).toHaveText([
+    /^article-search\s*Delay expected$/,
+    "11 / 10",
+    "4m / 20m",
+    "—",
+  ]);
+  await expect(cells(2)).toHaveText([/^translation\s*Delayed$/, "3", "2h 30m / 2h", "—"]);
+  await expect(cells(3)).toHaveText([/^tag-judge\s*Idle$/, "0", "— / 20m", /\S/]);
+  await expect(cells(4)).toHaveText([/^storage-measure\s*paused$/, "1", "<1m / 20m", "—"]);
+  await expect(cells(5)).toHaveText([/^tag-rejudge\s*constructor$/, "1", "<1m / 20m", "—"]);
+  // 知らない状態は 64 文字で切る
+  await expect(rows.nth(6).locator(".badge")).toHaveText(`${"s".repeat(64)}…`);
+  await expect(cells(7)).toHaveText(["article-language", "4", "1h 20m", "—"]);
+  // 前の版の sendo で、いちばん古い待ちの時刻もなければ —
+  await expect(cells(8)).toHaveText(["discord-fetch", "2", "—", "—"]);
+  // 色は CSS のクラスで付け、言葉は必ず出す
+  await expect(rows.nth(1).locator(".badge")).toHaveClass(/warning/);
+  await expect(rows.nth(2).locator(".badge")).toHaveClass(/danger/);
+  await expect(rows.nth(3).locator(".badge")).toHaveClass(/idle/);
+  await expect(rows.nth(4).locator(".badge")).not.toHaveClass(/warning|danger|idle/);
+  await expect(rows.nth(5).locator(".badge")).not.toHaveClass(/warning|danger|idle/);
+  await expect(rows.nth(7).locator(".badge")).toHaveCount(0);
+  // 待ちが 0 の仕組みの Last progress は薄くする
+  await expect(rows.nth(3).locator("td").last()).toHaveClass(/faded/);
+  await expect(rows.nth(0).locator("td").last()).not.toHaveClass(/faded/);
+});
+
 test("読めなかったら Retry を出し、一度出したあとで読めなければ前の値を残して読み直しを続ける", async ({
   page,
   context,

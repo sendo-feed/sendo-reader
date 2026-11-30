@@ -4,7 +4,7 @@
   import JobRuns from "../components/system/JobRuns.svelte";
   import { admin } from "../lib/admin";
   import { formatBytes } from "../lib/content-storage.svelte";
-  import { formatDateTime, fromNow, truncate } from "../lib/format";
+  import { formatDateTime, formatDuration, fromNow, truncate } from "../lib/format";
   import { DEFAULT_PERIOD, PERIODS, type Period, periodRange } from "../lib/system-charts";
   import { StatusPoller } from "../lib/system-status.svelte";
 
@@ -34,6 +34,29 @@
     if (next === period) return;
     period = next;
     range = periodRange(next);
+  }
+
+  /**
+   * sendo が決めた遅れの状態の、言葉と色のクラス（3）。画面は状態を決め直さない。知らない値は、そのままの文字で
+   * 色を付けずに出す
+   */
+  const STATES: Record<string, { label: string; tone: string }> = {
+    idle: { label: "Idle", tone: "idle" },
+    on_schedule: { label: "On schedule", tone: "plain" },
+    delay_expected: { label: "Delay expected", tone: "warning" },
+    delayed: { label: "Delayed", tone: "danger" },
+  };
+
+  function stateBadge(state: string) {
+    // Object.prototype の名前（constructor など）を引かないよう、自分の項目だけを見る
+    return Object.hasOwn(STATES, state)
+      ? (STATES[state] as { label: string; tone: string })
+      : { label: truncate(state, 64), tone: "plain" };
+  }
+
+  /** Waited の待った長さ。sendo と同じく、起点から集めた時刻までで測る（画面の時計では測らない） */
+  function waited(waitedSince: number | null, collectedAt: number): string {
+    return waitedSince === null ? "—" : formatDuration(collectedAt - waitedSince);
   }
 
   function percent(used: number, limit: number): string {
@@ -117,7 +140,13 @@
 
     <section aria-labelledby="system-backlogs">
       <h2 id="system-backlogs">Backlogs</h2>
-      <p class="note">ジョブの表の外に待ちを持つ仕組みごとの、待っている数です。</p>
+      <p class="note">
+        ジョブの表の外に待ちを持つ仕組みごとの積み残しです。Due は待っている数と 1
+        回に拾える数、Waited
+        は待った長さと遅れとみなす長さです。待った長さは、いちばん古い待ちから測ります（待ち始めを表す時刻のない仕組みは、最後に進んだ時刻か、sendo
+        が起動した時刻の新しいほうから測ります）。Delay expected は次の回で片付かない見込み、Delayed
+        は遅れとみなす長さを超えて待っていることを表します。どちらも sendo が決めます。
+      </p>
       {#if status.backlogs.length === 0}
         <p class="muted">仕組みの報告はありません。</p>
       {:else}
@@ -126,18 +155,36 @@
             <thead>
               <tr>
                 <th scope="col">Name</th>
-                <th scope="col" class="number">Pending</th>
-                <th scope="col">Oldest</th>
+                <th scope="col" class="number">Due</th>
+                <th scope="col" class="number">Waited</th>
                 <th scope="col">Last progress</th>
               </tr>
             </thead>
             <tbody>
               {#each status.backlogs as backlog, index (index)}
                 <tr>
-                  <th scope="row">{truncate(backlog.name, 64)}</th>
-                  <td class="number">{backlog.pending.toLocaleString()}</td>
-                  <td>{@render time(backlog.oldestPendingAt)}</td>
-                  <td>{@render time(backlog.lastProgressAt)}</td>
+                  <th scope="row">
+                    <span class="backlog-name">{truncate(backlog.name, 64)}</span>
+                    {#if backlog.state !== null}
+                      {@const badge = stateBadge(backlog.state)}
+                      <span class="badge {badge.tone}">{badge.label}</span>
+                    {/if}
+                  </th>
+                  <td class="number">
+                    {backlog.pending.toLocaleString()}
+                    {#if backlog.perRunCount !== null}
+                      / {backlog.perRunCount.toLocaleString()}
+                    {/if}
+                  </td>
+                  <td class="number">
+                    {waited(backlog.waitedSince, status.collectedAt)}
+                    {#if backlog.delayAfterMinutes !== null}
+                      / {formatDuration(backlog.delayAfterMinutes * 60_000)}
+                    {/if}
+                  </td>
+                  <td class:faded={backlog.state === "idle"}>
+                    {@render time(backlog.lastProgressAt)}
+                  </td>
                 </tr>
               {/each}
             </tbody>
@@ -372,6 +419,42 @@
   .number {
     text-align: right;
     font-variant-numeric: tabular-nums;
+  }
+
+  /* 積み残しの名前の下に、sendo が決めた遅れの状態を出す（docs/decisions/system.md の 3） */
+  .backlog-name {
+    display: block;
+  }
+
+  .badge {
+    display: inline-block;
+    margin-top: 0.25rem;
+    padding: 0 0.375rem;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-small);
+    font-size: 0.75rem;
+    line-height: 1.5;
+  }
+
+  /* 色だけに頼らず、言葉を必ず出す。黄と赤は、文字と枠に色を付ける */
+  .badge.idle {
+    border-color: var(--border);
+    color: var(--muted);
+  }
+
+  .badge.warning {
+    border-color: var(--warning);
+    color: var(--warning);
+  }
+
+  .badge.danger {
+    border-color: var(--danger);
+    color: var(--danger);
+  }
+
+  /* 待ちが 0 の仕組みの Last progress は、やることがなかっただけなので薄くする */
+  .faded {
+    color: var(--muted);
   }
 
   .resources {

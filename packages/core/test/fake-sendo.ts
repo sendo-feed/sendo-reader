@@ -411,8 +411,21 @@ export class FakeSendo {
           pending: 3,
           oldestPendingAt: at(this.now - 120_000),
           lastProgressAt: at(this.now - 60_000),
+          perRunCount: 1800,
+          waitedSince: at(this.now - 120_000),
+          delayAfterMinutes: 10,
+          state: "on_schedule",
         },
-        { name: "translation", pending: 0, oldestPendingAt: null, lastProgressAt: null },
+        {
+          name: "translation",
+          pending: 0,
+          oldestPendingAt: null,
+          lastProgressAt: null,
+          perRunCount: null,
+          waitedSince: null,
+          delayAfterMinutes: 120,
+          state: "idle",
+        },
       ],
       jobQueue: [
         {
