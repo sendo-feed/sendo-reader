@@ -205,7 +205,8 @@ test("期間を変えたら、前の期間の遅れた答えは使わない", as
   await page.goto("/system");
   await signIn(page);
   const history = page.getByRole("region", { name: "History" });
-  await expect(history.getByRole("status")).toHaveText("読み込んでいます…");
+  // グラフ（History の最初の区画）が読み込み中。実行の記録の区画も、答えが届くまでは読み込み中と出る
+  await expect(history.getByRole("status").first()).toHaveText("読み込んでいます…");
 
   // 24h の答えが遅れている間に 7d を選ぶ。7d の答えが先に届く
   server.addAdminSample(NOW - 60 * MINUTE, { backlogs: [backlog("from-7d", 1)] });

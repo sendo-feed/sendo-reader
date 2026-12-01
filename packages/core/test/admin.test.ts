@@ -10,6 +10,7 @@ import {
   isAdminRequired,
   isAdminUnavailable,
   jobAttempts,
+  RECENT_HEALTH_EVENTS,
 } from "../src";
 import { FakeSendo, USER } from "./fake-sendo";
 
@@ -614,5 +615,94 @@ describe("同じ仕事の回", () => {
       { ...base, id: "z", attempt: 1_000_000_000, result: "gave_up", finishedAt: 2 },
     ]);
     expect(attempts.map((item) => item.attempt)).toEqual([1, 1_000_000_000]);
+  });
+});
+
+describe("健全性の記録（GET /admin/health-events）", () => {
+  const event = (overrides: Record<string, unknown> = {}) => ({
+    id: crypto.randomUUID(),
+    metric: "backlog-delay",
+    target: "feed-fetch",
+    state: "critical",
+    lastState: "warning",
+    startedAt: "2026-12-01T00:00:00.000Z",
+    lastBadAt: "2026-12-01T00:30:00.000Z",
+    endedAt: null,
+    worstValue: 42,
+    unit: "minutes",
+    ...overrides,
+  });
+
+  test("直近の 20 件を頼み、時刻をミリ秒の数にして、sendo が返した順で返す", async () => {
+    const { server, admin } = setup();
+    for (let i = 0; i < 25; i++) {
+      server.adminHealthEvents.push(
+        event({ startedAt: new Date(Date.UTC(2026, 11, 1, 0, i)).toISOString() }),
+      );
+    }
+    const events = await admin.recentHealthEvents();
+    expect(events).toHaveLength(RECENT_HEALTH_EVENTS);
+    expect(events[0]).toMatchObject({
+      metric: "backlog-delay",
+      target: "feed-fetch",
+      state: "critical",
+      lastState: "warning",
+      startedAt: Date.UTC(2026, 11, 1, 0, 24),
+      lastBadAt: Date.parse("2026-12-01T00:30:00.000Z"),
+      endedAt: null,
+      worstValue: 42,
+      unit: "minutes",
+    });
+    expect(server.requests.filter((r) => r.startsWith("GET /admin/health-events"))).toHaveLength(1);
+  });
+
+  test("知らない指標の名前・対象・単位・状態と、空の対象、値のない行も受ける", async () => {
+    const { server, admin } = setup();
+    server.adminHealthEvents.push(
+      event({
+        metric: "storage-pressure",
+        target: "",
+        state: "severe",
+        lastState: "severe",
+        endedAt: "2026-12-01T01:00:00.000Z",
+        worstValue: null,
+        unit: null,
+      }),
+    );
+    expect(await admin.recentHealthEvents()).toEqual([
+      expect.objectContaining({
+        metric: "storage-pressure",
+        target: "",
+        state: "severe",
+        endedAt: Date.parse("2026-12-01T01:00:00.000Z"),
+        worstValue: null,
+        unit: null,
+      }),
+    ]);
+  });
+
+  test.each([
+    ["空の ID", { id: "" }],
+    ["状態が文字でない", { state: 1 }],
+    ["時刻が読めない", { startedAt: "yesterday" }],
+    ["値が負", { worstValue: -1 }],
+    ["単位が文字でない", { unit: 3 }],
+  ])("形が違えば投げる（%s）", async (_, overrides) => {
+    const { server, admin } = setup();
+    server.adminHealthEvents.push(event(overrides));
+    const error = (await admin.recentHealthEvents().catch((e: unknown) => e)) as ApiError;
+    expect(error.kind).toBe("server");
+  });
+
+  test("記録の API のない古い sendo（404）と、管理者でない（403）を見分ける", async () => {
+    const { server, admin } = setup();
+    server.adminHealthEventsSupported = false;
+    expect(isAdminUnavailable(await admin.recentHealthEvents().catch((e: unknown) => e))).toBe(
+      true,
+    );
+    const other = setup({ admin: false });
+    expect(isAdminRequired(await other.admin.recentHealthEvents().catch((e: unknown) => e))).toBe(
+      true,
+    );
   });
 });

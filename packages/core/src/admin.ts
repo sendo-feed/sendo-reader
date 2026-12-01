@@ -158,6 +158,33 @@ export interface AdminJobRunTotals {
   maxDurationMs: number;
 }
 
+/**
+ * 健全性の指標の記録（sendo の system-status.md の 8〜10）。悪い状態 1 回ごとに 1 行。指標の名前、対象、単位、
+ * 状態は sendo が足していくので、知らない値も文字のまま受ける（docs/decisions/system.md の 7）
+ */
+export interface AdminHealthEvent {
+  id: string;
+  /** 指標の名前（backlog-delay など） */
+  metric: string;
+  /** 指標の中の対象（積み残しなら仕組みの名前）。分けない指標は空文字 */
+  target: string;
+  /** この 1 回でいちばん悪かった状態（warning・critical。知らない値もそのまま） */
+  state: string;
+  /** 最後に当てた悪い標本の状態（warning・critical。知らない値もそのまま） */
+  lastState: string;
+  startedAt: number;
+  lastBadAt: number;
+  /** 終えた時刻。続いている間は null */
+  endedAt: number | null;
+  /** いちばん悪かった値。求められなければ null */
+  worstValue: number | null;
+  /** 値の単位（minutes など）。値がなければ null */
+  unit: string | null;
+}
+
+/** 直近の記録として 1 回で頼む数（docs/decisions/system.md の 7） */
+export const RECENT_HEALTH_EVENTS = 20;
+
 export type AdminApi = ReturnType<typeof createAdminApi>;
 
 export function createAdminApi(options: SendoApiOptions) {
@@ -202,6 +229,18 @@ export function createAdminApi(options: SendoApiOptions) {
       });
       if (data === undefined) throw errorFromBody(response.status, error);
       return toJobRunPage(data);
+    },
+
+    /**
+     * 健全性の指標の直近の記録（新しい順に 20 件。続きは読まない）。記録の API のない古い sendo では
+     * ApiError（not_found）
+     */
+    async recentHealthEvents(signal?: AbortSignal): Promise<AdminHealthEvent[]> {
+      const { data, error, response } = await api.client(signal).GET("/admin/health-events", {
+        params: { query: { limit: RECENT_HEALTH_EVENTS } },
+      });
+      if (data === undefined) throw errorFromBody(response.status, error);
+      return toHealthEvents(data);
     },
 
     /**
@@ -500,6 +539,34 @@ function toBacklog(item: unknown): AdminBacklog {
         : nullableTime(value.waitedSince, "backlog.waitedSince"),
     state:
       value.state === undefined || value.state === null ? null : text(value.state, "backlog.state"),
+  };
+}
+
+function toHealthEvents(body: unknown): AdminHealthEvent[] {
+  const value = record(body, "healthEvents");
+  const cursor = value.nextCursor;
+  if (cursor !== null && (typeof cursor !== "string" || cursor === "")) {
+    throw new ShapeError("healthEvents.nextCursor");
+  }
+  return list(value.events, "healthEvents.events").map(toHealthEvent);
+}
+
+function toHealthEvent(item: unknown): AdminHealthEvent {
+  const value = record(item, "healthEvent");
+  const id = text(value.id, "healthEvent.id");
+  if (id === "") throw new ShapeError("healthEvent.id");
+  return {
+    id,
+    metric: text(value.metric, "healthEvent.metric"),
+    target: text(value.target, "healthEvent.target"),
+    state: text(value.state, "healthEvent.state"),
+    lastState: text(value.lastState, "healthEvent.lastState"),
+    startedAt: time(value.startedAt, "healthEvent.startedAt"),
+    lastBadAt: time(value.lastBadAt, "healthEvent.lastBadAt"),
+    endedAt: nullableTime(value.endedAt, "healthEvent.endedAt"),
+    worstValue:
+      value.worstValue === null ? null : count(value.worstValue, "healthEvent.worstValue"),
+    unit: value.unit === null ? null : text(value.unit, "healthEvent.unit"),
   };
 }
 

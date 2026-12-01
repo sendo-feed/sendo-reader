@@ -277,6 +277,15 @@ export class FakeSendo {
   adminSamplesFailures: { status: number; count: number } = { status: 500, count: 0 };
   /** 次の GET /admin/status を、この状態コードで失敗させる（数だけ。0 なら失敗させない） */
   adminStatusFailures: { status: number; count: number } = { status: 500, count: 0 };
+  /**
+   * 健全性の記録（JSON の形のまま。時刻は ISO）。GET /admin/health-events が始めた時刻の新しい順に返す
+   * （sendo の docs/decisions/system-status.md の 10）
+   */
+  readonly adminHealthEvents: Record<string, unknown>[] = [];
+  /** 健全性の記録の API に対応しているか。対応する前の sendo のふりをするなら false（その API だけ 404） */
+  adminHealthEventsSupported = true;
+  /** 次の GET /admin/health-events を、この状態コードで失敗させる（数だけ） */
+  adminHealthEventsFailures: { status: number; count: number } = { status: 500, count: 0 };
 
   workspacesSupported = false;
   /**
@@ -467,6 +476,22 @@ export class FakeSendo {
     }
     if (request.method === "GET" && path === "/admin/job-runs/summary") {
       return this.#adminJobRunSummary(new URL(request.url).searchParams);
+    }
+    if (request.method === "GET" && path === "/admin/health-events") {
+      if (!this.adminHealthEventsSupported) return error(404, "not_found", "not found");
+      if (this.adminHealthEventsFailures.count > 0) {
+        this.adminHealthEventsFailures.count--;
+        const status = this.adminHealthEventsFailures.status;
+        return error(status, status === 403 ? "admin_required" : "internal", "failed");
+      }
+      const limit = Number(new URL(request.url).searchParams.get("limit") ?? "20");
+      const sorted = [...this.adminHealthEvents].sort((a, b) =>
+        String(b.startedAt).localeCompare(String(a.startedAt)),
+      );
+      return json(200, {
+        events: sorted.slice(0, limit),
+        nextCursor: sorted.length > limit ? "next" : null,
+      });
     }
     if (request.method === "GET" && path === "/admin/samples") {
       if (this.adminSamplesFailures.count > 0) {
