@@ -88,7 +88,7 @@
             </tr>
           </thead>
           <tbody>
-            {#each events as event (event.id)}
+            {#each events as event, index (index)}
               {@const badge = stateBadge(event.state)}
               <tr>
                 <th scope="row">{metricLabel(event.metric)}</th>

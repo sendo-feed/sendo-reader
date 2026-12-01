@@ -267,9 +267,14 @@ for (const [status, code, message] of [
     await expect(main.getByRole("alert")).toHaveText(message);
     await expect(main.getByRole("region", { name: "History" })).toHaveCount(0);
     await barrier(page);
+    // 健全性の記録（docs/decisions/system.md の 7）の読み直しも止める
+    const healthSent = () =>
+      sent.filter((request) => request.startsWith("/api/v1/admin/health-events")).length;
     const before = statusSent(sent);
+    const healthBefore = healthSent();
     await page.clock.runFor(60_000);
     await barrier(page);
     expect(statusSent(sent)).toBe(before);
+    expect(healthSent()).toBe(healthBefore);
   });
 }
