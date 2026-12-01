@@ -9,7 +9,8 @@ import {
 import type { ShownTag } from "./notification-store";
 
 /**
- * 押された通知の記事を、開いている画面で開く（docs/decisions/push-receive.md の 3・4）。
+ * 押された通知の記事を、開いている画面で開く（docs/decisions/push-receive.md の 3・4）。管理者への健全性の
+ * 知らせなら、同じ道で System の画面を開く（7）。
  *
  * - 押したことが Service Worker に届いたら（notificationclick）、Service Worker が知らせてくるので、
  *   読み込み直すと消えるものを出していなければ受け、その記事へ移る

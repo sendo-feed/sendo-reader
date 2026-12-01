@@ -175,8 +175,12 @@ describe("押された管理者への知らせで System の画面を開く（do
     }
   });
 
-  test("ID のない health: と、知らない形の tag は、reader の先頭を開く（開かせる知らせは送らない）", async () => {
-    for (const tag of ["health:", "storage:x"]) {
+  test("health: で始まれば ID がなくても System の画面を開く。知らない形の tag は reader の先頭を開く（開かせる知らせは送らない）", async () => {
+    const empty = fakeWindow("/");
+    const health = setup([empty.window]);
+    await openFromNotification(health.env, "health:");
+    expect(empty.messages).toEqual([{ type: OPEN_SYSTEM, sentAt: expect.any(Number) }]);
+    for (const tag of ["storage:x"]) {
       const first = fakeWindow("/");
       const { env, events } = setup([first.window]);
       await openFromNotification(env, tag);

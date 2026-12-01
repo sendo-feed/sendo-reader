@@ -91,7 +91,7 @@ describe("tag と開く URL", () => {
     expect(notificationPath("broken")).toBe("/");
     // 管理者への知らせは System の画面（印は付けない。push-receive.md の 7）
     expect(notificationPath("health:e1")).toBe("/system");
-    expect(notificationPath("health:")).toBe("/");
+    expect(notificationPath("health:")).toBe("/system");
   });
 
   test("印を外した URL と、印の付いていた記事を返す", () => {

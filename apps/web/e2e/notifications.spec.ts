@@ -1519,6 +1519,7 @@ test.describe("管理者への知らせを押したとき（docs/decisions/push-
     await expect(main.getByRole("alert")).toHaveText("この画面は管理者だけが見られます。");
 
     // ADMIN_EMAILS を直したあとに届いた知らせを押す
+    const historyLength = await page.evaluate(() => history.length);
     server.adminEmails.add(USER.email);
     await deliverPush(context, page, healthPush("e1", "危険"));
     await expect.poll(async () => (await shownNotifications(page)).length).toBe(1);
@@ -1526,5 +1527,7 @@ test.describe("管理者への知らせを押したとき（docs/decisions/push-
     await expect(main.getByRole("region", { name: "Backlogs" })).toContainText("feed-fetch");
     await expect(main.getByRole("region", { name: "Recent issues" })).toBeVisible();
     await expect(page).toHaveURL(/\/system$/);
+    // 移らずに始め直すので、履歴は変えない
+    expect(await page.evaluate(() => history.length)).toBe(historyLength);
   });
 });

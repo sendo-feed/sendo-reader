@@ -70,12 +70,11 @@ export function articleIdFromTag(tag: string): string | null {
 }
 
 /**
- * 管理者への健全性の知らせの tag（health:<記録の ID>。sendo の system-status.md の 11）か。記録の ID は
- * 使わない（どの記録かで開く場所を変えない。push-receive.md の 7）。ID が空なら false
+ * 管理者への健全性の知らせの tag（health:<記録の ID>。sendo の system-status.md の 11）か。health: で始まれば
+ * そうとみなす。記録の ID は使わない（どの記録かで開く場所を変えない。push-receive.md の 3・7）
  */
 export function isHealthTag(tag: string): boolean {
-  const prefix = "health:";
-  return tag.startsWith(prefix) && tag.length > prefix.length;
+  return tag.startsWith("health:");
 }
 
 /** 管理者への知らせを押したときに開く、System の画面のパス（docs/decisions/system.md の 1） */
