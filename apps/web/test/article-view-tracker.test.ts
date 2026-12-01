@@ -1,0 +1,187 @@
+import type { ArticleViewStart, ArticleViewValues } from "@sendo-reader/core";
+import { describe, expect, test } from "vitest";
+import {
+  ACTIVE_WINDOW_MS,
+  ArticleViewTracker,
+  depthOf,
+  FLUSH_INTERVAL_MS,
+  IDLE_END_MS,
+} from "../src/lib/article-view-tracker";
+
+/** 時計とタイマーを手で進める環境と、呼び出しを覚える client */
+function harness() {
+  let monotonic = 0;
+  let wall = Date.parse("2026-12-01T03:00:00Z");
+  let attentive = true;
+  let timer: { fn: () => void; ms: number; next: number } | null = null;
+  const calls: { method: "record" | "touch"; values: ArticleViewValues }[] = [];
+  const begun: string[] = [];
+  let memo: ArticleViewStart | null = null;
+  const client = {
+    async beginArticleView(articleId: string): Promise<ArticleViewStart> {
+      begun.push(articleId);
+      if (memo?.articleId !== articleId) {
+        memo = {
+          userId: "user",
+          articleId,
+          eventId: `event-${begun.length}`,
+          startedAt: wall,
+          activeMs: 0,
+          depth: 0,
+          updatedAt: wall,
+        };
+      }
+      return { ...memo };
+    },
+    async touchArticleView(values: ArticleViewValues) {
+      calls.push({ method: "touch", values });
+    },
+    async recordArticleView(values: ArticleViewValues) {
+      calls.push({ method: "record", values });
+    },
+  };
+  const tracker = new ArticleViewTracker(client, {
+    monotonic: () => monotonic,
+    wall: () => wall,
+    attentive: () => attentive,
+    setInterval: (fn, ms) => {
+      timer = { fn, ms, next: monotonic + ms };
+      return timer;
+    },
+    clearInterval: (handle) => {
+      if (handle === timer) timer = null;
+    },
+  });
+  /** 時間を進め、その間に来るタイマーを流す */
+  async function advance(ms: number) {
+    const end = monotonic + ms;
+    while (timer !== null && timer.next <= end) {
+      const step = timer.next - monotonic;
+      monotonic += step;
+      wall += step;
+      const current = timer;
+      current.next += current.ms;
+      current.fn();
+      await tracker.settled();
+    }
+    wall += end - monotonic;
+    monotonic = end;
+    await tracker.settled();
+  }
+  return {
+    tracker,
+    calls,
+    begun,
+    advance,
+    setAttentive(value: boolean) {
+      attentive = value;
+    },
+    forget() {
+      memo = null;
+    },
+    now: () => wall,
+  };
+}
+
+describe("記事の閲覧を測る（docs/decisions/activity.md）", () => {
+  test("操作が続いている間だけを数え、60 秒ごとと終わりに積む", async () => {
+    const h = harness();
+    h.tracker.show("a");
+    await h.tracker.settled();
+    expect(h.calls).toEqual([]);
+
+    // 40 秒ごとに操作し、70 秒読んでから閉じる
+    await h.advance(40_000);
+    h.tracker.operation();
+    await h.advance(30_000);
+    h.tracker.show(null);
+    await h.tracker.settled();
+
+    expect(h.calls.map(({ method, values }) => [method, values.activeMs])).toEqual([
+      ["record", 60_000],
+      ["record", 70_000],
+    ]);
+    expect(h.calls.every(({ values }) => values.eventId === "event-1")).toBe(true);
+  });
+
+  test("最後の操作から 60 秒を過ぎた分と、見えていない・フォーカスのない間は数えない", async () => {
+    const h = harness();
+    h.tracker.show("a");
+    await h.advance(ACTIVE_WINDOW_MS + 30_000);
+    // フォーカスが外れている 20 秒は数えない。戻ったら、それが操作になる
+    h.setAttentive(false);
+    h.tracker.attentionChanged();
+    await h.advance(20_000);
+    h.setAttentive(true);
+    h.tracker.attentionChanged();
+    await h.advance(10_000);
+    h.tracker.hide();
+    await h.tracker.settled();
+    expect(h.calls.at(-1)?.values.activeMs).toBe(ACTIVE_WINDOW_MS + 10_000);
+  });
+
+  test("値が増えない 60 秒ごとは、積まずに覚えの更新した時刻だけを書く", async () => {
+    const h = harness();
+    h.tracker.show("a");
+    await h.advance(FLUSH_INTERVAL_MS);
+    await h.advance(FLUSH_INTERVAL_MS);
+    expect(h.calls.map(({ method }) => method)).toEqual(["record", "touch"]);
+    expect(h.calls[1]?.values.touchedAt).toBe(h.now());
+  });
+
+  test("操作のない 10 分で終え、更新した時刻は最後の操作の時刻にし、次の操作で新しく始める", async () => {
+    const h = harness();
+    h.tracker.show("a");
+    const lastOperation = h.now() + 5_000;
+    await h.advance(5_000);
+    h.tracker.operation();
+    await h.advance(IDLE_END_MS + FLUSH_INTERVAL_MS);
+    const ended = h.calls.at(-1);
+    expect(ended?.values.touchedAt).toBe(lastOperation);
+    expect(h.begun).toEqual(["a"]);
+
+    h.forget();
+    h.tracker.operation();
+    await h.tracker.settled();
+    expect(h.begun).toEqual(["a", "a"]);
+  });
+
+  test("覚えの値に、この画面で数えた分を足して積み、どこまで読んだかは大きいほうを残す", async () => {
+    const h = harness();
+    h.tracker.show("a");
+    await h.advance(10_000);
+    h.tracker.depth(60);
+    h.tracker.depth(30);
+    h.tracker.hide();
+    await h.tracker.settled();
+    // 同じ記事を開き直すと、覚えの続き（覚えの値は client が返す）
+    h.tracker.show("a");
+    await h.advance(5_000);
+    h.tracker.hide();
+    await h.tracker.settled();
+    expect(h.calls.map(({ values }) => [values.eventId, values.depth])).toEqual([
+      ["event-1", 60],
+      ["event-1", 0],
+    ]);
+  });
+
+  test("ログアウトなどで捨てた閲覧は積まない", async () => {
+    const h = harness();
+    h.tracker.show("a");
+    await h.advance(30_000);
+    h.tracker.discard();
+    h.tracker.hide();
+    await h.advance(FLUSH_INTERVAL_MS);
+    expect(h.calls).toEqual([]);
+  });
+
+  test("どこまで読んだかは、画面に入ったかたまりまでの文字数の割合", () => {
+    expect(depthOf([100, 100, 200], -1)).toBe(0);
+    expect(depthOf([100, 100, 200], 0)).toBe(25);
+    expect(depthOf([100, 100, 200], 1)).toBe(50);
+    expect(depthOf([100, 100, 200], 2)).toBe(100);
+    expect(depthOf([0, 0, 0], 1)).toBe(0);
+    expect(depthOf([0, 0, 0], 2)).toBe(100);
+    expect(depthOf([], 0)).toBe(0);
+  });
+});

@@ -1314,8 +1314,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * reader で記事を開いた記録を受け取る
-         * @description イベント ID は、同じ開封を送り直すときも同じ値を使う。応答はこのリクエストで新しく記録した件数を返す。
+         * reader での記事の閲覧を記録する
+         * @description 同じ閲覧は同じイベント ID で送り直し、読んでいた時間とどこまで読んだかを、それぞれ大きいほうに更新する。読んでいた時間が短い閲覧は記録しない。形の合わない項目は、その項目だけを記録しない。応答は、作った行と値を大きくした行の数。
          */
         post: {
             parameters: {
@@ -1327,18 +1327,12 @@ export interface paths {
             requestBody: {
                 content: {
                     "application/json": {
-                        events: {
-                            /** Format: uuid */
-                            id: string;
-                            articleId: string;
-                            /** Format: date-time */
-                            occurredAt: string;
-                        }[];
+                        events: (components["schemas"]["ArticleViewEvent"] | components["schemas"]["LegacyArticleOpenEvent"])[];
                     };
                 };
             };
             responses: {
-                /** @description このリクエストで新しく記録した件数 */
+                /** @description 作った行と値を大きくした行の数 */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -1349,7 +1343,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description 入力が正しくない */
+                /** @description events が 1〜50 件の項目の並びになっていない */
                 400: {
                     headers: {
                         [name: string]: unknown;
@@ -3437,12 +3431,17 @@ export interface paths {
                             collectedAt: string;
                             backlogs: components["schemas"]["AdminBacklog"][];
                             jobQueue: components["schemas"]["AdminJobQueueType"][];
+                            /** @description 直近 60 分に終えた実行の記録のうち、結果が gave_up のものの種類ごとの数（数が 0 の種類は載せない）。健全性の指標 job-gave-up と job-lease-expired の材料 */
+                            gaveUpRuns: components["schemas"]["AdminGaveUpRuns"][];
+                            feedActivity: components["schemas"]["AdminFeedActivity"];
                             running: components["schemas"]["AdminRunningJob"][];
                             storage: {
                                 /** @description 保存容量の見積もりの使用量（docs/decisions/retention.md の 2） */
                                 usedBytes: number;
                                 /** @description 保存容量の上限 */
                                 limitBytes: number;
+                                /** @description 使用量の集計が終わったか（docs/decisions/retention.md の 2。終わる前の使用量は小さく見える） */
+                                measured: boolean;
                                 /** @description DB ファイルの大きさ（空きのページを含み、WAL は含まない） */
                                 databaseBytes: number;
                             };
@@ -3753,6 +3752,33 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        ArticleViewEvent: {
+            /**
+             * Format: uuid
+             * @description 閲覧ごとのイベント ID。同じ閲覧を送り直すときも同じ値
+             */
+            id: string;
+            /** @enum {string} */
+            type: "article_opened";
+            articleId: string;
+            /**
+             * Format: date-time
+             * @description 閲覧を始めた時刻
+             */
+            startedAt: string;
+            /** @description 読んでいた時間（秒） */
+            activeSeconds: number;
+            /** @description どこまで読んだか（0〜100） */
+            depth: number;
+        };
+        /** @description 前の版の reader が送る形。誤りにせず受けるが、記録しない。新しいクライアントは送らない */
+        LegacyArticleOpenEvent: {
+            /** Format: uuid */
+            id: string;
+            articleId: string;
+            /** Format: date-time */
+            occurredAt: string;
+        };
         Error: {
             error: {
                 /** @example invalid_request */
@@ -4455,12 +4481,39 @@ export interface components {
              * @description 取り出したことのない、時期の来た行のうち、いちばん古い時期
              */
             oldestUnclaimedDueAt: string | null;
+            /**
+             * Format: date-time
+             * @description そのうち、Discord の待機の行（取得に失敗した Discord の購読のフィードの、次に取りにいってよい時刻がまだ来ていないために取り出さない行）を除いたもののいちばん古い時期。健全性の指標 job-queue-delay の材料。前の版の sendo が取った標本では null
+             */
+            oldestRunnableDueAt: string | null;
             /** @description 取り出したことのない行のうち、時期の来ていないもの（時刻を指定して積んだ仕事） */
             unclaimedScheduled: number;
             /** @description 一度取り出した行のうち、時期の来ていないもの（借りの途中か、やり直しを待つもの） */
             claimedPending: number;
             /** @description 一度取り出した行のうち、時期の来たもの（借りの期限が切れたか、やり直しの時期が来たもの） */
             claimedDue: number;
+        };
+        AdminGaveUpRuns: {
+            /** @description 仕事の種類 */
+            type: string;
+            /** @description 結果が gave_up で、失敗の種類が lease_expired でないもの（invalid_job を含む）の数 */
+            gaveUp: number;
+            /** @description 結果が gave_up で、失敗の種類が lease_expired のものの数 */
+            leaseExpired: number;
+        };
+        /** @description 記事の取り込みと、フィードの取得の結果。健全性の指標 article-intake と feed-fetch-failure の材料 */
+        AdminFeedActivity: {
+            /**
+             * Format: date-time
+             * @description 最後に記事を取り込んだ時刻。記事がなければ null
+             */
+            lastArticleAt: string | null;
+            /** @description 購読中のフィード（消した印のない購読が 1 つ以上あるフィード）の数 */
+            subscribedFeeds: number;
+            /** @description 購読中のフィードのうち、直近 60 分に取得を試したものの数 */
+            fetchAttempted: number;
+            /** @description そのうち、最後の試行が失敗したもの（429 を受けた回は失敗に数えない）の数。どのフィードかは出さない */
+            fetchFailed: number;
         };
         AdminRunningJob: {
             type: string;
@@ -4477,9 +4530,14 @@ export interface components {
             takenAt: string;
             backlogs: components["schemas"]["AdminSampleBacklog"][];
             jobQueue: components["schemas"]["AdminJobQueueType"][];
+            /** @description 直近 60 分に諦めた仕事の種類ごとの数（今の状態と同じ）。前の版の sendo が取った標本では null */
+            gaveUpRuns: components["schemas"]["AdminGaveUpRuns"][] | null;
+            feedActivity: components["schemas"]["AdminFeedActivity"] & (Record<string, never> | null);
             storage: {
                 usedBytes: number;
                 limitBytes: number;
+                /** @description 使用量の集計が終わったか。前の版の sendo が取った標本では null */
+                measured: boolean | null;
                 databaseBytes: number;
             };
             memory: {
@@ -4537,9 +4595,9 @@ export interface components {
         };
         AdminHealthEvent: {
             id: string;
-            /** @description 指標の名前（英語の固定の名前。今は backlog-delay だけ）。指標は今後増えるので、知らない値も文字のまま扱う */
+            /** @description 指標の名前（英語の固定の名前。docs/decisions/system-status.md の 12 の backlog-delay、storage-usage、memory、job-queue-delay など）。指標は今後増えるので、知らない値も文字のまま扱う */
             metric: string;
-            /** @description 指標の中の対象（backlog-delay なら積み残しの仕組みの名前）。分けない指標は空文字 */
+            /** @description 指標の中の対象（backlog-delay なら積み残しの仕組みの名前、job-queue-delay なら仕事の種類）。分けない指標は空文字 */
             target: string;
             /**
              * @description この 1 回でいちばん悪かった状態。warning（注意）か critical（危険）
@@ -4568,7 +4626,7 @@ export interface components {
             endedAt: string | null;
             /** @description いちばん悪かった値（悪いほど大きい）。求められなければ null */
             worstValue: number | null;
-            /** @description 値の単位（英語の固定の名前。backlog-delay は minutes）。値がなければ null。単位は今後増えうる */
+            /** @description 値の単位（英語の固定の名前。minutes、percent、mebibytes など）。値がなければ null。単位は今後増えうる */
             unit: string | null;
         };
         AdminJobRunBucket: {

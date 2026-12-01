@@ -8,6 +8,7 @@
     toSafeHttpUrl,
   } from "@sendo-reader/core";
   import { onDestroy, tick, untrack } from "svelte";
+  import { ArticleViewTracker, depthOf } from "../lib/article-view-tracker";
   import { useReader } from "../lib/context";
   import {
     describeTranslationError,
@@ -330,7 +331,6 @@
    */
   let fadeIn = $state(false);
   let shownId: string | null = null;
-  let recordedOpen: string | null = null;
   let visible = $state(document.visibilityState === "visible");
 
   $effect(() => {
@@ -340,7 +340,6 @@
       if (id !== shownId) abandon();
       fadeIn = id !== null && !settling && (shownId !== null || !layout.pageScroll);
       shownId = id;
-      recordedOpen = null;
       saveError = null;
       actionsOpen = false;
       choosingFormat = false;
@@ -399,13 +398,76 @@
     });
   });
 
-  // 実際に表示された記事だけを一度記録する。先読み、一覧の既読操作、本文の再取得では記録しない。
+  /**
+   * 記事の閲覧を測る（docs/decisions/activity.md）。見えている記事の画面に記事を出している間を
+   * 閲覧にする。先読み、一覧の既読操作、本文の取り直しでは始めない
+   */
+  const viewTracker = new ArticleViewTracker(reader.client, {
+    monotonic: () => performance.now(),
+    wall: () => Date.now(),
+    attentive: () => document.visibilityState === "visible" && document.hasFocus(),
+    setInterval: (fn, ms) => window.setInterval(fn, ms),
+    clearInterval: (handle) => window.clearInterval(handle as number),
+  });
   $effect(() => {
     const id = articleId;
-    if (!visible || scopeChecking || id === null || article?.id !== id || recordedOpen === id)
+    const shown = visible && !scopeChecking && id !== null && article?.id === id ? id : null;
+    untrack(() => viewTracker.show(shown));
+  });
+  $effect(() => {
+    // 操作のたびには時刻を覚えるだけ（DB には書かない。docs/decisions/activity.md の 2）
+    const operation = () => viewTracker.operation();
+    const attention = () => viewTracker.attentionChanged();
+    const leave = () => viewTracker.hide();
+    const options = { capture: true, passive: true } as const;
+    const operations = ["keydown", "pointerdown", "pointermove", "wheel", "touchstart"] as const;
+    for (const type of operations) window.addEventListener(type, operation, options);
+    window.addEventListener("focus", attention);
+    window.addEventListener("blur", attention);
+    document.addEventListener("visibilitychange", attention);
+    window.addEventListener("pagehide", leave);
+    const offCleared = reader.client.onCleared(() => viewTracker.discard());
+    return () => {
+      for (const type of operations) window.removeEventListener(type, operation, options);
+      window.removeEventListener("focus", attention);
+      window.removeEventListener("blur", attention);
+      document.removeEventListener("visibilitychange", attention);
+      window.removeEventListener("pagehide", leave);
+      offCleared();
+      viewTracker.destroy();
+    };
+  });
+
+  /**
+   * どこまで読んだか（docs/decisions/activity.md の 3）。本文の取得が済んでから、本文のいちばん外側の
+   * かたまりが画面に入ったかを IntersectionObserver で知り、入ったかたまりまでの文字数の割合にする。
+   * 出す本文が替わったら測り直す（大きいほうは tracker が残す）
+   */
+  $effect(() => {
+    const element = contentElement;
+    const pending = translatedBody
+      ? translatedState === "checking" || translatedState === "loading"
+      : contentState === "checking" || contentState === "loading" || pageLoading;
+    // 出す本文が替わったら、かたまりを選び直す
+    void [content, translatedContent, paragraphs, translatedParagraphs, articleId];
+    if (element === undefined || element === null || pending || article === null) return;
+    const body = element.querySelector(":scope > .body");
+    const blocks = body ? [...body.children] : [...element.querySelectorAll(":scope > p.summary")];
+    const lengths = blocks.map((block) => (block.textContent ?? "").length);
+    if (blocks.length === 0) {
+      viewTracker.depth(100);
       return;
-    recordedOpen = id;
-    void reader.client.recordArticleOpen(id).catch(() => {});
+    }
+    let deepest = -1;
+    const observer = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        deepest = Math.max(deepest, blocks.indexOf(entry.target));
+      }
+      viewTracker.depth(depthOf(lengths, deepest));
+    });
+    for (const block of blocks) observer.observe(block);
+    return () => observer.disconnect();
   });
 
   /** 本文が出たら戻す、前に見ていた位置（px） */

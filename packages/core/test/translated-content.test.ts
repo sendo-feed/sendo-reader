@@ -286,7 +286,7 @@ describe("手元の訳した本文を消す", () => {
       server.now += 1000;
       await core.setRead(id, true);
     }
-    await core.recordArticleOpen(opened);
+    await core.beginArticleView(opened);
     expect((await core.getContentStorage()).used).toBe(50 * MB);
 
     // 置いて上限を超えたので、既読の古い記事の分を消す
@@ -319,7 +319,7 @@ describe("手元の訳した本文を消す", () => {
       server.now += 1000;
       await core.setRead(id, true);
     }
-    await core.recordArticleOpen(opened);
+    await core.beginArticleView(opened);
 
     // 80MB を 50MB に。既読の古い記事から消し、未読と最後に開いた記事は残す
     expect(await core.setContentStorageLimit(50 * MB)).toEqual({ limit: 50 * MB, used: 40 * MB });

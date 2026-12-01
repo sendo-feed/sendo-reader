@@ -177,11 +177,29 @@ interface Cursor {
   done: boolean;
 }
 
-interface ActivityEvent {
+/** POST /activity の項目。閲覧（新しい形）か、前の版の開封の記録（記録しない） */
+type ActivityEvent =
+  | {
+      id: string;
+      type: "article_opened";
+      articleId: string;
+      startedAt: string;
+      activeSeconds: number;
+      depth: number;
+    }
+  | { id: string; articleId: string; occurredAt: string };
+
+/** sendo が記録した閲覧（sendo の docs/decisions/activity.md の 1〜3） */
+interface RecordedView {
   id: string;
   articleId: string;
-  occurredAt: string;
+  startedAt: string;
+  activeSeconds: number;
+  depth: number;
 }
+
+/** 短い閲覧として捨てる長さ（sendo の ACTIVITY_MIN_VIEW_SECONDS の既定） */
+const MIN_VIEW_SECONDS = 3;
 
 type Failure = "network" | number | "hang" | "hang-body" | null;
 
@@ -311,7 +329,10 @@ export class FakeSendo {
   /** 受けた「まとめて既読」の本文 */
   readonly markReadRequests: Record<string, unknown>[] = [];
   readonly activityRequests: ActivityEvent[][] = [];
-  readonly articleOpens = new Map<string, ActivityEvent>();
+  /** 記録した閲覧（鍵は「ユーザー:イベント ID」） */
+  readonly views = new Map<string, RecordedView>();
+  /** 閲覧を記録できない前の版の sendo のふりをする（新しい形の項目を 400 で断る） */
+  viewsSupported = true;
   /** サイトの URL ごとの、フィードの候補（GET /feeds/discover） */
   readonly discoverable = new Map<string, { url: string; title: string | null }[]>();
   /** 購読できるフィードの URL と、そのタイトル（POST /feeds で取得できたことにする） */
@@ -1294,12 +1315,28 @@ export class FakeSendo {
     if (request.method === "POST" && path === "/activity") {
       const { events } = (await request.json()) as { events: ActivityEvent[] };
       if (events.length > 50) return error(400, "invalid_request", "at most 50 events");
+      if (!this.viewsSupported && events.some((event) => !("occurredAt" in event))) {
+        return error(400, "invalid_request", "occurredAt is required");
+      }
       this.activityRequests.push(events);
       let recorded = 0;
       for (const event of events) {
+        // 前の版の開封の記録は、誤りにせず記録しない
+        if (!("type" in event)) continue;
         const key = `${user.id}:${event.id}`;
-        if (this.articleOpens.has(key) || !this.inbox.has(event.articleId)) continue;
-        this.articleOpens.set(key, event);
+        const existing = this.views.get(key);
+        if (existing !== undefined) {
+          if (existing.articleId !== event.articleId) continue;
+          const activeSeconds = Math.max(existing.activeSeconds, event.activeSeconds);
+          const depth = Math.max(existing.depth, event.depth);
+          if (activeSeconds === existing.activeSeconds && depth === existing.depth) continue;
+          this.views.set(key, { ...existing, activeSeconds, depth });
+          recorded += 1;
+          continue;
+        }
+        if (!this.inbox.has(event.articleId) || event.activeSeconds < MIN_VIEW_SECONDS) continue;
+        const { id, articleId, startedAt, activeSeconds, depth } = event;
+        this.views.set(key, { id, articleId, startedAt, activeSeconds, depth });
         recorded += 1;
       }
       return json(200, { recorded });

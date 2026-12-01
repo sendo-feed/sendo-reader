@@ -360,7 +360,7 @@ export async function push(
         return reapplyPending(tx);
       });
       const changed = new Set<Table>(
-        op.kind === "recordArticleOpens"
+        op.kind === "recordArticleOpens" || op.kind === "recordActivity"
           ? []
           : op.kind === "setSavedPage"
             ? ["savedPages"]

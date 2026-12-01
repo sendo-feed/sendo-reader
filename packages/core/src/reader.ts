@@ -15,6 +15,13 @@ import {
   type ContentStorage,
   parseContentStorageLimit,
 } from "./content/storage";
+import {
+  type ArticleViewMemo,
+  beginArticleView,
+  clearArticleViews,
+  pruneArticleViews,
+  updateArticleView,
+} from "./db/article-views";
 import { clearBells, listBells } from "./db/bells";
 import {
   type ContentSource,
@@ -175,6 +182,26 @@ const PUSH_UNSUBSCRIBE_PENDING_KEY = "push.unsubscribePending";
  * sendo には預けず、ログアウトで消える
  */
 const LAST_OPENED_KEY = "content.lastOpened";
+
+/** 閲覧を始めたときに返す、閲覧の覚え（docs/decisions/activity.md の 4）と、そのときのユーザー */
+export interface ArticleViewStart extends ArticleViewMemo {
+  userId: string;
+}
+
+/**
+ * 画面が積む閲覧の値。読んでいた時間は「覚えの値＋画面で数えた分」、どこまで読んだかは「覚えの値と
+ * 測った値の大きいほう」。touchedAt は覚えの更新した時刻（ふつうは今。操作のない 10 分で終えたときは
+ * 最後の操作の時刻）
+ */
+export interface ArticleViewValues {
+  userId: string;
+  articleId: string;
+  eventId: string;
+  startedAt: number;
+  activeMs: number;
+  depth: number;
+  touchedAt: number;
+}
 
 const ALL_TABLES: ReadonlySet<Table> = new Set<Table>(TABLES);
 
@@ -757,25 +784,81 @@ export class ReaderCore {
   }
 
   /**
-   * 記事の開封の記録を積む。既読の状態やフィード記事の同期とは独立して送る。あわせて、最後に
-   * 開いた記事（いま開いている記事）として手元に覚え、その本文を上限のために消さない
-   * （docs/decisions/local-first.md の「記事の本文」。画面が開封の記録を積む前は守られない）
+   * 記事の閲覧を始める（docs/decisions/activity.md の 1、4）。最後に開いた記事（いま開いている記事）
+   * として手元に覚え、その本文を上限のために消さない（docs/decisions/local-first.md の「記事の本文」）。
+   * 10 分以内に同じ記事の覚えがあれば、その続きを返す。なければ新しい閲覧を作る。操作は積まない
    */
-  async recordArticleOpen(
+  async beginArticleView(
     articleId: string,
-    id: string = crypto.randomUUID(),
-    openedAt = this.#now(),
-  ): Promise<void> {
+    eventId: string = crypto.randomUUID(),
+  ): Promise<ArticleViewStart> {
     this.#requireSignedIn();
     const session = this.#session.signal;
-    await this.#db.transaction(async (tx) => {
+    const user = this.#user;
+    if (user === null) throw new Error("ログインしていない");
+    return this.#db.transaction(async (tx) => {
       throwIfSessionEnded(session);
-      await this.#enqueue(tx, {
-        kind: "recordArticleOpens",
-        events: [{ id, articleId, occurredAt: new Date(openedAt).toISOString() }],
-      });
-      // いま開いている記事として覚える（上限のために、この記事の本文を消さない）
       await setSetting(tx, LAST_OPENED_KEY, articleId);
+      const memo = await beginArticleView(tx, { articleId, eventId, now: this.#now() });
+      return { userId: user.id, ...memo };
+    });
+  }
+
+  /**
+   * 閲覧の覚えの値と更新した時刻だけを書き、操作は積まない（積む値が増えていないときの 60 秒ごと。
+   * docs/decisions/activity.md の 4）。閲覧を始めたときと違うユーザーなら、何もしない
+   */
+  async touchArticleView(view: ArticleViewValues): Promise<void> {
+    await this.#writeArticleView(view, false);
+  }
+
+  /**
+   * 閲覧の値を、覚えと操作キューの両方に書く（docs/decisions/activity.md の 5）。閲覧を始めたときと
+   * 違うユーザーなら、何もしない
+   */
+  async recordArticleView(view: ArticleViewValues): Promise<void> {
+    await this.#writeArticleView(view, true);
+  }
+
+  async #writeArticleView(input: ArticleViewValues, enqueue: boolean): Promise<void> {
+    if (this.#user === null || this.#user.id !== input.userId) return;
+    // 画面は単調な時計で数えるので、ミリ秒に端数がある。手元の表は整数だけを受ける
+    const whole = (value: number) => (Number.isFinite(value) ? Math.max(0, Math.floor(value)) : 0);
+    const view: ArticleViewValues = {
+      ...input,
+      startedAt: whole(input.startedAt),
+      activeMs: whole(input.activeMs),
+      depth: Math.min(100, whole(input.depth)),
+      touchedAt: whole(input.touchedAt),
+    };
+    const session = this.#session.signal;
+    const userId = view.userId;
+    await this.#db.transaction(async (tx) => {
+      // 書き込みが列で待っている間にユーザーが替わったら、前の人の閲覧を書かない
+      if (session.aborted || this.#user?.id !== userId) return;
+      await updateArticleView(tx, {
+        articleId: view.articleId,
+        eventId: view.eventId,
+        startedAt: view.startedAt,
+        activeMs: view.activeMs,
+        depth: view.depth,
+        updatedAt: view.touchedAt,
+      });
+      await pruneArticleViews(tx, this.#now());
+      if (!enqueue) return;
+      await this.#enqueue(tx, {
+        kind: "recordActivity",
+        events: [
+          {
+            id: view.eventId,
+            type: "article_opened",
+            articleId: view.articleId,
+            startedAt: new Date(view.startedAt).toISOString(),
+            activeSeconds: Math.floor(view.activeMs / 1000),
+            depth: view.depth,
+          },
+        ],
+      });
     });
   }
 
@@ -2338,6 +2421,7 @@ async function clearAll(tx: Executor): Promise<void> {
   await clearSavedPages(tx);
   await clearBells(tx);
   await clearTags(tx);
+  await clearArticleViews(tx);
   // 本文を置く量の上限は、端末ごとの設定なので残す。通知の登録の解除待ちの印も、画面が登録を
   // 外し終えるまで残す（来たユーザーを入れる前に消すときも）
   await tx.run("delete from settings where key not in (?, ?)", [
