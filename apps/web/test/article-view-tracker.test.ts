@@ -362,6 +362,31 @@ describe("記事の閲覧を測る（docs/decisions/activity.md）", () => {
     expect(h.begun).toEqual(["a", "a"]);
   });
 
+  test("リンクのときの begin のやり直しも失敗したら、閲覧なしとして積む", async () => {
+    const h = harness();
+    h.failBegin(2);
+    h.tracker.show("a");
+    await h.tracker.settled();
+    h.tracker.linkOpened("a", "body", "https://example.com/x");
+    await h.tracker.settled();
+    expect(h.links).toEqual([expect.objectContaining({ viewEventId: null, userId: null })]);
+  });
+
+  test("リンクのときの begin のやり直しを待つ間にログアウトしたら、積まない", async () => {
+    const h = harness();
+    h.failBegin(1);
+    h.tracker.show("a");
+    await h.tracker.settled();
+    const release = h.holdBegin();
+    h.tracker.linkOpened("a", "body", "https://example.com/x");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    h.tracker.discard();
+    release();
+    await h.tracker.settled();
+    expect(h.begun).toEqual(["a", "a"]);
+    expect(h.links).toEqual([]);
+  });
+
   test("閲覧の begin が失敗したままリンクを開いたら、begin をやり直して閲覧のイベント ID を渡す", async () => {
     const h = harness();
     h.failBegin(1);
