@@ -1,7 +1,7 @@
 # ワークスペース
 
 - 状態：提案中
-- 関連：[UI とツール](ui.md)、[タグ](tags.md)、[ローカルファースト](local-first.md)、[通知](notifications.md)、[プッシュの受信と、押したとき](push-receive.md)、Sendo の[ワークスペース](https://github.com/sendo-feed/sendo/blob/main/docs/decisions/workspaces.md)
+- 関連：[UI とツール](ui.md)、[タグ](tags.md)、[ローカルファースト](local-first.md)、[通知](notifications.md)、[プッシュの受信と、押したとき](push-receive.md)、Sendo の[ワークスペース](https://github.com/sendo-feed/sendo/blob/main/docs/decisions/workspaces.md)、[Dashboard の画面](dashboard.md)（3）
 
 ## 決定
 
