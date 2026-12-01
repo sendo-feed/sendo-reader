@@ -333,3 +333,29 @@ export function depthOf(lengths: readonly number[], deepestSeen: number): number
   for (let index = 0; index <= deepestSeen; index++) reached += lengths[index] ?? 0;
   return Math.floor((reached / total) * 100);
 }
+
+/** 本文の入れ物の div に付ける印（ArticleBody.svelte） */
+export const DEPTH_GROUP_ATTRIBUTE = "data-depth-group";
+
+/** かたまりを選ぶのに使う、要素の形（テストで DOM なしに作れるように、使うところだけ） */
+export interface DepthBlockElement {
+  readonly children: ArrayLike<DepthBlockElement>;
+  hasAttribute(name: string): boolean;
+}
+
+/**
+ * どこまで読んだかを数えるかたまり（docs/decisions/activity.md の 3）。本文の根と、印の付いた入れ物の
+ * div の中に降り、その子の要素（入れ物でないもの）を文書の順に並べる。入れ物の中の文字は、ArticleBody が
+ * span で包んであるので、要素として並ぶ
+ */
+export function depthBlocks<T extends DepthBlockElement>(root: T): T[] {
+  const blocks: T[] = [];
+  const visit = (parent: DepthBlockElement) => {
+    for (const child of Array.from(parent.children) as T[]) {
+      if (child.hasAttribute(DEPTH_GROUP_ATTRIBUTE)) visit(child);
+      else blocks.push(child);
+    }
+  };
+  visit(root);
+  return blocks;
+}
