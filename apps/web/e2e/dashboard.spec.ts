@@ -513,7 +513,10 @@ test("ワークスペースの範囲の文：指定を知らない sendo、sendo
   work.deletedAt = null;
   server.deleteWorkspace(work.id);
   const before = summaryRequests(server).length;
+  await expect(choice).toHaveAccessibleName(/Public/);
   await page.getByRole("button", { name: "Sync now" }).click();
+  // 同期が届いて、手元の一覧から Public が消えたのを待つ（前の段の文がもう出ているため、文では待てない）
+  await expect(choice).not.toHaveAccessibleName(/Public/);
   await expect(main(page).getByText("選んだワークスペースがありません。")).toBeVisible();
   await period(page, "30d").click();
   await expect(main(page).getByText("選んだワークスペースがありません。")).toBeVisible();

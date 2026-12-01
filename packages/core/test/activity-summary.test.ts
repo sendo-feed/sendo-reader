@@ -341,6 +341,18 @@ describe("readReadingSummary の応答の確かめ", () => {
       { article: { ...base, articles: [articleRow("a1"), articleRow("a1")] } },
     ],
     ["フィードの ID が重なる", { feed: { ...base, feeds: [feedRow("f1"), feedRow("f1")] } }],
+    [
+      "曜日と時の枠が重なる",
+      {
+        weekday_hour: {
+          ...base,
+          slots: [
+            { weekday: 2, hour: 9, views: 1, activeSeconds: 60 },
+            { weekday: 2, hour: 9, views: 2, activeSeconds: 30 },
+          ],
+        },
+      },
+    ],
   ])("形が違えば server の失敗にする（%s）", async (_, override) => {
     const good = {
       article: { ...base, articles: [], truncated: false },

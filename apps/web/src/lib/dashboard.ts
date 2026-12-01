@@ -21,12 +21,14 @@ const PERIOD_DAYS: Record<DashboardPeriod, number> = { today: 1, "7d": 7, "30d":
 
 /** URL のクエリの period を読む。ないか知らない値なら Today */
 export function parsePeriod(value: string | null): DashboardPeriod {
-  return value === "7d" || value === "30d" || value === "90d" ? value : "today";
+  return (
+    PERIODS.find((item) => item.period !== "today" && item.period === value)?.period ?? "today"
+  );
 }
 
 /** URL のクエリの period が、そのまま使える値か（ないか、7d・30d・90d）。そうでなければ Today の形に置き換える */
 export function isKnownPeriodParam(value: string | null): boolean {
-  return value === null || value === "7d" || value === "30d" || value === "90d";
+  return value === null || PERIODS.some((item) => item.period !== "today" && item.period === value);
 }
 
 /** URL のクエリに書く値。Today は付けない（null） */

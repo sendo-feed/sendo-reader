@@ -231,13 +231,20 @@ function toSummaryPart(body: unknown): SummaryPart {
       value.feeds == null
         ? null
         : unique(list(value.feeds, "feeds").map(toFeed), (f) => f.feedId, "feeds"),
-    slots: value.slots == null ? null : list(value.slots, "slots").map(toSlot),
+    slots:
+      value.slots == null
+        ? null
+        : unique(
+            list(value.slots, "slots").map(toSlot),
+            (slot) => `${slot.weekday}:${slot.hour}`,
+            "slots",
+          ),
     truncated: value.truncated,
   };
 }
 
 /**
- * 同じ記事・同じフィードが 2 回あれば、形の誤りにする（sendo は切り口ごとに 1 行にまとめる。画面は ID を鍵に
+ * 同じ記事・同じフィード・同じ曜日と時の枠が 2 回あれば、形の誤りにする（sendo は切り口ごとに 1 行にまとめる。画面は ID を鍵に
  * して並べるので、重なると出せない）
  */
 function unique<T>(items: T[], key: (item: T) => string, what: string): T[] {
