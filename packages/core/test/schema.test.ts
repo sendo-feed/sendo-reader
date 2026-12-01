@@ -91,6 +91,7 @@ describe("手元の DB のスキーマ", () => {
       "article_page_misses",
       "article_tags",
       "article_translation_contents",
+      "article_views",
       "articles",
       "bells",
       "feed_fetch_times",

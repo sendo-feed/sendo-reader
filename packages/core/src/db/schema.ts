@@ -395,6 +395,19 @@ const migrations: readonly (readonly string[])[] = [
     // null のまま（その購読がもう一度届くまで）
     "alter table feeds add column auto_tagging integer",
   ],
+  [
+    // 記事ごとの閲覧の覚え（docs/decisions/activity.md の 4）。閲覧を始めたときに作り、積むときと
+    // 60 秒ごとに更新する。更新した時刻から 10 分以内に同じ記事を開いたら、同じイベント ID の続きに
+    // する。読んでいた時間はミリ秒、どこまで読んだかは 0〜100。ログアウトで消す
+    `create table article_views (
+      article_id text primary key,
+      event_id text not null,
+      started_at integer not null,
+      active_ms integer not null,
+      depth integer not null,
+      updated_at integer not null
+    ) strict`,
+  ],
 ];
 
 export const SCHEMA_VERSION = migrations.length;

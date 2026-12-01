@@ -1314,8 +1314,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * reader での記事の閲覧を記録する
-         * @description 同じ閲覧は同じイベント ID で送り直し、読んでいた時間とどこまで読んだかを、それぞれ大きいほうに更新する。読んでいた時間が短い閲覧は記録しない。形の合わない項目は、その項目だけを記録しない。応答は、作った行と値を大きくした行の数。
+         * reader での記事の閲覧と、リンクを開いたことを記録する
+         * @description 同じ閲覧は同じイベント ID で送り直し、読んでいた時間とどこまで読んだかを、それぞれ大きいほうに更新する。読んでいた時間が短い閲覧は記録しない。リンクを開いたことは、閲覧の長さによらず記録し、同じイベント ID がもうあれば何もしない。形の合わない項目は、その項目だけを記録しない。応答は、作った行と値を大きくした行の数。
          */
         post: {
             parameters: {
@@ -1327,7 +1327,7 @@ export interface paths {
             requestBody: {
                 content: {
                     "application/json": {
-                        events: (components["schemas"]["ArticleViewEvent"] | components["schemas"]["LegacyArticleOpenEvent"])[];
+                        events: (components["schemas"]["ArticleViewEvent"] | components["schemas"]["LinkOpenedEvent"] | components["schemas"]["LegacyArticleOpenEvent"])[];
                     };
                 };
             };
@@ -1354,6 +1354,66 @@ export interface paths {
                 };
             };
         };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/activity/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 読書の記録を期間で集計する
+         * @description 期間に始めた閲覧と、期間に開いたリンクを、記事ごと・フィードごと・曜日 × 時間帯で集計する。workspaceIds を渡すと、今の有効な購読がそのワークスペースに属する記録だけを数える。記事のタイトルと URL、フィードの名前は外から来たデータ。
+         */
+        get: {
+            parameters: {
+                query: {
+                    /** @description 期間の始め（含む） */
+                    since: string;
+                    /** @description 期間の終わり（含まない） */
+                    until: string;
+                    groupBy: "article" | "feed" | "weekday_hour";
+                    /** @description article と feed の件数（1〜100、既定 20）。weekday_hour には渡さない */
+                    limit?: string;
+                    /** @description weekday_hour で分けるタイムゾーン（IANA の名前） */
+                    timeZone?: string;
+                    /** @description 絞るワークスペースの ID をカンマで区切って並べる（1〜100 個、1 つ 1〜64 文字） */
+                    workspaceIds?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 集計 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ActivitySummary"];
+                    };
+                };
+                /** @description 入力が正しくない */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3773,6 +3833,31 @@ export interface components {
             /** @description どこまで読んだか（0〜100） */
             depth: number;
         };
+        LinkOpenedEvent: {
+            /**
+             * Format: uuid
+             * @description イベント ID。同じイベント ID がもうあれば何もしない
+             */
+            id: string;
+            /** @enum {string} */
+            type: "link_opened";
+            articleId: string;
+            /**
+             * Format: date-time
+             * @description 開いた時刻
+             */
+            openedAt: string;
+            /**
+             * @description 元の記事を開く操作は original、本文の中のリンクは body
+             * @enum {string}
+             */
+            kind: "original" | "body";
+            /**
+             * Format: uri
+             * @description 開いた先の URL（http ／ https。整えた形で 2,048 文字まで）
+             */
+            url: string;
+        };
         /** @description 前の版の reader が送る形。誤りにせず受けるが、記録しない。新しいクライアントは送らない */
         LegacyArticleOpenEvent: {
             /** Format: uuid */
@@ -4012,6 +4097,67 @@ export interface components {
         TranslationRequest: {
             /** @description true なら訳し直す（Opus）。false か、なければ（本文がなくてもよい）、その場で訳す */
             retranslate?: boolean;
+        };
+        ActivitySummary: {
+            totals: {
+                /** @description 閲覧の数 */
+                views: number;
+                /** @description 読んでいた時間の合計（秒） */
+                activeSeconds: number;
+                /** @description 読んだ記事の数（閲覧かリンクのどちらかがある記事） */
+                articles: number;
+                /** @description リンクを開いた数 */
+                linkOpens: number;
+            };
+            /** @description 渡したワークスペースのうち本人の有効なものに当たったもの（名前の順）。絞らなかったときは null */
+            workspaces: {
+                id: string;
+                name: string;
+            }[] | null;
+            /** @description 切り口が article のとき。読んでいた時間の合計の長い順 */
+            articles: {
+                article: {
+                    id: string;
+                    title: string | null;
+                    url: string | null;
+                };
+                feed: {
+                    id: string;
+                    title: string | null;
+                } | null;
+                views: number;
+                activeSeconds: number;
+                /** @description どこまで読んだかの最大。リンクだけの記事は null */
+                maxDepth: number | null;
+                linkOpens: number;
+                /** Format: date-time */
+                firstAt: string;
+                /** Format: date-time */
+                lastAt: string;
+                /** @description 今スターが付いているか。受信箱にもうなければ null */
+                starred: boolean | null;
+            }[] | null;
+            /** @description 切り口が feed のとき。読んでいた時間の合計の長い順 */
+            feeds: {
+                feed: {
+                    id: string;
+                    title: string | null;
+                };
+                views: number;
+                articles: number;
+                activeSeconds: number;
+                linkOpens: number;
+            }[] | null;
+            /** @description 切り口が weekday_hour のとき。閲覧のある枠だけを曜日と時の順に */
+            slots: {
+                /** @description 月曜 1〜日曜 7 */
+                weekday: number;
+                hour: number;
+                views: number;
+                activeSeconds: number;
+            }[] | null;
+            /** @description 件数を超えた分があった（続きは取れない） */
+            truncated: boolean;
         };
         Folder: {
             id: string;

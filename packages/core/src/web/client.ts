@@ -86,8 +86,9 @@ export function connectReader(worker: Worker): ReaderClient {
   // 代表が入れ替わって同じ呼び出しを送り直すときも同じ ID で作る。
   client.createFolder = (name: string) => call("createFolder", [name, crypto.randomUUID()]);
   client.createWorkspace = (name: string) => call("createWorkspace", [name, crypto.randomUUID()]);
-  client.recordArticleOpen = (articleId: string) =>
-    call("recordArticleOpen", [articleId, crypto.randomUUID(), Date.now()]);
+  // 代表が入れ替わって送り直すときも、同じイベント ID で始める（覚えがなければ、この ID で作る）
+  client.beginArticleView = (articleId: string) =>
+    call("beginArticleView", [articleId, crypto.randomUUID()]);
   client.syncNow = () => call("syncNow", []);
   client.status = () => call("status", []);
   client.onChange = (listener: (tables: ReadonlySet<Table>) => void) => {

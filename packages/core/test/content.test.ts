@@ -648,7 +648,7 @@ describe("全文を先に取っておく", () => {
     // あとで全文が抜けるようになり、開いて取る
     server.pageContents.set(article.id, "<p>全文</p>");
     await core.setRead(article.id, true);
-    await core.recordArticleOpen(article.id);
+    await core.beginArticleView(article.id);
     expect((await core.fetchArticleContent(article.id, "page"))?.source).toBe("page");
     expect(await misses()).toEqual([]);
 
@@ -1175,7 +1175,7 @@ describe("手元に置く本文の量の上限", () => {
       await core.setRead(id, true);
     }
     await core.setStarred(starred, true);
-    await core.recordArticleOpen(latest);
+    await core.beginArticleView(latest);
 
     // 90MB を 50MB に。既読でスターのない、読んだのが古い記事から消す。最後に開いた latest は
     // 消さないので、収まらずに超えたまま
@@ -1185,7 +1185,7 @@ describe("手元に置く本文の量の上限", () => {
     // 別の記事を開くと、latest は最後に開いた記事でなくなり、消せる
     server.now += 1000;
     await core.setRead(opened, true);
-    await core.recordArticleOpen(opened);
+    await core.beginArticleView(opened);
     expect(await core.setContentStorageLimit(50 * MB)).toEqual({ limit: 50 * MB, used: 45 * MB });
     expect(await pageIds(db)).toEqual([starred, unread, opened].sort());
   });
@@ -1211,7 +1211,7 @@ describe("手元に置く本文の量の上限", () => {
     server.pageContents.set(opened.id, "<p>全文</p>");
     await core.sync();
     await core.setRead(opened.id, true);
-    await core.recordArticleOpen(opened.id);
+    await core.beginArticleView(opened.id);
     expect((await core.fetchArticleContent(opened.id, "page"))?.source).toBe("page");
     // 先に取るための空き作りでも、最後に開いた記事（いま開いている記事）の本文は消さない
     expect(await core.prefetchArticleContents(10)).toBe(0);
@@ -1239,7 +1239,7 @@ describe("手元に置く本文の量の上限", () => {
     const open = async (id: string) => {
       server.now += 1000;
       await core.setRead(id, true);
-      await core.recordArticleOpen(id);
+      await core.beginArticleView(id);
       await core.fetchArticleContent(id);
       await core.fetchArticleContent(id, "page");
     };
@@ -1297,7 +1297,7 @@ describe("手元に置く本文の量の上限", () => {
     // 画面と同じ順：既読にし、開封の記録を積んでから取る
     server.now += 1000;
     await core.setRead(opened.id, true);
-    await core.recordArticleOpen(opened.id);
+    await core.beginArticleView(opened.id);
     await core.fetchArticleContent(opened.id, "page");
     await inflate(db, opened.id, 5 * MB);
 
@@ -1331,12 +1331,12 @@ describe("手元に置く本文の量の上限", () => {
     // A を開いてフィード本文を取る（全文はまだ届かない）
     server.now += 1000;
     await core.setRead(a.id, true);
-    await core.recordArticleOpen(a.id);
+    await core.beginArticleView(a.id);
     await core.fetchArticleContent(a.id);
     // B を開いて、フィード本文を取る
     server.now += 1000;
     await core.setRead(b.id, true);
-    await core.recordArticleOpen(b.id);
+    await core.beginArticleView(b.id);
     await core.fetchArticleContent(b.id);
     // 遅れて A の全文が届く
     await core.fetchArticleContent(a.id, "page");
@@ -1366,7 +1366,7 @@ describe("手元に置く本文の量の上限", () => {
     // Recently Read から reopened を開き直す（既読の時刻は変わらない）
     server.now += 1000;
     await core.setRead(reopened.id, true);
-    await core.recordArticleOpen(reopened.id);
+    await core.beginArticleView(reopened.id);
     const next = server.deliver(feed.id, { publishedAt: server.now - 3 });
     server.pageContents.set(next.id, "<p>全文</p>");
     await core.sync();
@@ -1396,7 +1396,7 @@ describe("手元に置く本文の量の上限", () => {
     // 3 件を同じ時刻に既読にし、消す順で先頭に来る（ID が一番小さい）記事を開く
     await core.setReadMany(ids, true);
     const first = [...ids].sort()[0] as string;
-    await core.recordArticleOpen(first);
+    await core.beginArticleView(first);
     expect((await core.setContentStorageLimit(50 * MB)).used).toBe(40 * MB);
     expect(await pageIds(db)).toContain(first);
   });
@@ -1405,7 +1405,7 @@ describe("手元に置く本文の量の上限", () => {
     const { server, core, feed, db } = await seeded();
     const article = server.deliver(feed.id);
     await core.sync();
-    await core.recordArticleOpen(article.id);
+    await core.beginArticleView(article.id);
     const opened = () => db.all("select value from settings where key = 'content.lastOpened'");
     expect(await opened()).toEqual([{ value: article.id }]);
     await core.signOut();
@@ -1444,7 +1444,7 @@ describe("手元に置く本文の量の上限", () => {
     const starred = ids[10] as string;
     await core.setStarred(starred, true);
     const opened = ids[149] as string;
-    await core.recordArticleOpen(opened);
+    await core.beginArticleView(opened);
 
     // 150MB を 50MB に。読んだのが古い順に、スターと開いた記事をよけて 100 件消す
     expect((await core.setContentStorageLimit(50 * MB)).used).toBe(50 * MB);
@@ -1474,7 +1474,7 @@ describe("手元に置く本文の量の上限", () => {
     server.now += 1000;
     await core.markAllRead({ all: true });
     const opened = ids[149] as string;
-    await core.recordArticleOpen(opened);
+    await core.beginArticleView(opened);
 
     // 150MB を 50MB に。先に読んだ 1 件と、同じ時刻の中から ID の順に 99 件を消す
     expect((await core.setContentStorageLimit(50 * MB)).used).toBe(50 * MB);

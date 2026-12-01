@@ -65,7 +65,24 @@
   {/each}
 {/snippet}
 
-<div class="body">{@render render(nodes)}</div>
+<!--
+  いちばん外側の文字は span で包み、ほかのかたまりと同じく要素にする（どこまで読んだかを、かたまりごとに
+  数えるため。docs/decisions/activity.md の 3）。空白だけの文字は包まない（:first-child の余白を変えず、
+  高さのないかたまりを数えないため）
+-->
+<div class="body">
+  {#each nodes as node, index (index)}
+    {#if typeof node === "string"}
+      {#if node.trim() === ""}
+        {node}
+      {:else}
+        <span>{node}</span>
+      {/if}
+    {:else}
+      {@render render([node])}
+    {/if}
+  {/each}
+</div>
 
 <style>
   .body {

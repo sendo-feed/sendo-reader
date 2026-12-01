@@ -113,6 +113,8 @@ export type {
 } from "./online";
 export { ACCOUNT_CHANGED } from "./online";
 export {
+  type ArticleViewStart,
+  type ArticleViewValues,
   type ChangeListener,
   MAX_BELLS,
   MAX_FEED_DISPLAY_NAME_LENGTH,

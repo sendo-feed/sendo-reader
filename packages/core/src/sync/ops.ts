@@ -76,7 +76,13 @@ export type Operation =
    * 手元に見えていたベルの ID と、そのベルの組。at は付けた時刻（送るまで手元に見せる作った時刻）
    */
   | ({ kind: "setBell"; bellId: string; on: boolean; at: number } & BellTarget)
+  /** 前の版で積んだ開封の記録。sendo は受けても記録しない。手元に残っていれば送って捨てる */
   | { kind: "recordArticleOpens"; events: ArticleOpenEvent[] }
+  /**
+   * 記事の閲覧の記録（docs/decisions/activity.md の 5）。同じイベント ID は値の大きいほうでまとめる。
+   * 手元の行は書き換えない
+   */
+  | { kind: "recordActivity"; events: ActivityEvent[] }
   /**
    * 記事のタグを手で付ける（on）／外す（off）／手直しを取り消して自動に戻す（auto）
    * （docs/decisions/tags.md の 3）。手元の行は書き換えず、手元の見え方（db/tags.ts）が、組ごとに
@@ -121,6 +127,40 @@ interface ArticleOpenEvent {
 }
 
 const MAX_ARTICLE_OPEN_EVENTS = 50;
+
+/** 記事の閲覧（sendo の POST /activity の ArticleViewEvent） */
+export interface ArticleViewEvent {
+  id: string;
+  type: "article_opened";
+  articleId: string;
+  startedAt: string;
+  activeSeconds: number;
+  depth: number;
+}
+
+export type ActivityEvent = ArticleViewEvent;
+
+/** 同じイベント ID の閲覧を、値ごとに大きいほうでまとめる（始めた時刻と記事は前のものを使う） */
+function mergeActivityEvents(
+  previous: readonly ActivityEvent[],
+  next: readonly ActivityEvent[],
+): ActivityEvent[] | null {
+  const events = previous.map((event) => ({ ...event }));
+  const byId = new Map(events.map((event) => [event.id, event]));
+  for (const event of next) {
+    const existing = byId.get(event.id);
+    if (existing === undefined) {
+      if (events.length === MAX_ARTICLE_OPEN_EVENTS) return null;
+      const copy = { ...event };
+      events.push(copy);
+      byId.set(copy.id, copy);
+    } else if (existing.articleId === event.articleId) {
+      existing.activeSeconds = Math.max(existing.activeSeconds, event.activeSeconds);
+      existing.depth = Math.max(existing.depth, event.depth);
+    }
+  }
+  return events;
+}
 
 /** まとめて既読の範囲 */
 export type MarkReadScope = { all: true } | { feedId: string } | { folderId: string };
@@ -192,6 +232,8 @@ export function keyOf(op: Operation): string {
       return `${op.articleId} ${op.tagId}`;
     case "recordArticleOpens":
       return "articleOpens";
+    case "recordActivity":
+      return "activity";
     case "setSettings":
       return `settings:${op.deviceType}`;
   }
@@ -246,6 +288,10 @@ export function merge(previous: Operation, next: Operation): Operation | null {
       events.push(event);
     }
     return { kind: "recordArticleOpens", events };
+  }
+  if (previous.kind === "recordActivity" && next.kind === "recordActivity") {
+    const events = mergeActivityEvents(previous.events, next.events);
+    return events === null ? null : { kind: "recordActivity", events };
   }
   if (previous.kind === "setSettings" && next.kind === "setSettings") {
     if (previous.deviceType !== next.deviceType) return null;
@@ -371,6 +417,7 @@ export async function applyLocally(tx: Executor, op: Operation, pendingId?: numb
       // 操作キューの行を、手元の記事のタグの見え方（db/tags.ts）が重ねて読む
       return;
     case "recordArticleOpens":
+    case "recordActivity":
       return;
     case "setSettings":
       for (const name of op.remove) await removeSyncedSetting(tx, op.deviceType, name);
@@ -586,6 +633,9 @@ export async function send(api: SendoApi, op: Operation, signal: AbortSignal): P
       }
       return {};
     case "recordArticleOpens":
+      check(await client.POST("/activity", { body: { events: op.events } }));
+      return {};
+    case "recordActivity":
       check(await client.POST("/activity", { body: { events: op.events } }));
       return {};
     case "setArticleTag": {
@@ -831,6 +881,7 @@ export async function undo(
     case "setBell":
     case "setArticleTag":
     case "recordArticleOpens":
+    case "recordActivity":
       // 手元の行は書き換えていない。操作が消えれば、sendo の状態に戻る
       return;
     case "markWorkspaceRead":

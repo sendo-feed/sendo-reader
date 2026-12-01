@@ -329,7 +329,8 @@ test("悪意のある本文でも、スクリプトは動かず、画面のス�
     }
     return { tags: [...tags].sort(), attributes: [...attributes].sort() };
   });
-  expect(found.tags).toEqual(["div", "img", "p"]);
+  // span は、いちばん外側の文字を reader が包んだもの（どこまで読んだかを測るため。属性は付けない）
+  expect(found.tags).toEqual(["div", "img", "p", "span"]);
   expect(found.attributes).toEqual(["alt", "class", "decoding", "loading", "src"]);
   // class は、reader が付けたものだけ（本文の class は使わない）
   expect(await body.locator(".toolbar, .article-view, #app").count()).toBe(0);
