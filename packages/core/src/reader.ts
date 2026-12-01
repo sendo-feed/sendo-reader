@@ -837,16 +837,20 @@ export class ReaderCore {
    * 元の記事を開いたこと、本文のリンクを押したことを積む（docs/decisions/activity.md の 6）。
    * URL は整えた文字列にし、http ／ https でないものと 2,048 文字を超えるものは積まない。閲覧の中で
    * 開いたなら（viewEventId がある）、イベント ID は閲覧のイベント ID と URL から決め、同じ組なら
-   * 同じ ID にする。閲覧がなければ、押すたびに新しい ID にする。userId を渡したら、そのユーザーの
-   * ときだけ積む（閲覧を始めたときのユーザー）
+   * 同じ ID にする。閲覧がなければ、押すたびに新しい ID（eventId。代表が入れ替わって送り直すときも
+   * 同じ ID になるよう、画面の窓口が作って渡す）にする。userId を渡したら、そのユーザーのときだけ
+   * 積む（閲覧を始めたときのユーザー）
    */
-  async recordLinkOpen(input: LinkOpenInput): Promise<void> {
+  async recordLinkOpen(
+    input: LinkOpenInput,
+    eventId: string = crypto.randomUUID(),
+  ): Promise<void> {
     const url = normalizeLinkUrl(input.url);
     if (url === null || this.#user === null) return;
     const userId = input.userId ?? this.#user.id;
     if (this.#user.id !== userId) return;
     const id =
-      input.viewEventId === null ? crypto.randomUUID() : await linkEventId(input.viewEventId, url);
+      input.viewEventId === null ? eventId : await linkEventId(input.viewEventId, url);
     const openedAt = new Date(this.#now()).toISOString();
     const session = this.#session.signal;
     await this.#db.transaction(async (tx) => {

@@ -305,3 +305,24 @@ test("閲覧を始めたときと違うユーザーなら、リンクを開い�
   });
   expect(await core.countPending()).toBe(0);
 });
+
+test("閲覧のないリンクは、送り直しで同じイベント ID を渡されたら 1 件にまとまる", async () => {
+  const { core, server } = await setup();
+  const feed = server.subscribe({ url: "https://example.com/feed" });
+  const article = server.deliver(feed.id);
+  await core.sync();
+  const input = {
+    articleId: article.id,
+    kind: "original" as const,
+    url: "https://example.com/post",
+    viewEventId: null,
+    userId: null,
+  };
+  // 代表が入れ替わって、同じ呼び出しを同じ ID で送り直す
+  await core.recordLinkOpen(input, "00000000-0000-4000-8000-000000000001");
+  await core.recordLinkOpen(input, "00000000-0000-4000-8000-000000000001");
+  await core.sync();
+  expect(server.activityRequests.flat().map((event) => event.id)).toEqual([
+    "00000000-0000-4000-8000-000000000001",
+  ]);
+});

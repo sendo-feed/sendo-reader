@@ -1,5 +1,5 @@
 import type { Table } from "../models";
-import type { ReaderCore } from "../reader";
+import type { LinkOpenInput, ReaderCore } from "../reader";
 import type { SyncStatus } from "../sync/scheduler";
 import {
   deserializeError,
@@ -89,6 +89,9 @@ export function connectReader(worker: Worker): ReaderClient {
   // 代表が入れ替わって送り直すときも、同じイベント ID で始める（覚えがなければ、この ID で作る）
   client.beginArticleView = (articleId: string) =>
     call("beginArticleView", [articleId, crypto.randomUUID()]);
+  // 閲覧のないリンクも、送り直すときに同じイベント ID にする
+  client.recordLinkOpen = (input: LinkOpenInput) =>
+    call("recordLinkOpen", [input, crypto.randomUUID()]);
   client.syncNow = () => call("syncNow", []);
   client.status = () => call("status", []);
   client.onChange = (listener: (tables: ReadonlySet<Table>) => void) => {

@@ -144,6 +144,15 @@ export class ArticleViewTracker {
     const generation = this.#generation;
     this.#queue(async () => {
       if (generation !== this.#generation) return;
+      // 閲覧の中なのに begin が失敗したままなら、やり直してから積む（同じリンクを同じ ID にするため）
+      if (view !== null && view.start === null) {
+        try {
+          view.start = await this.#client.beginArticleView(view.articleId);
+        } catch {
+          // 始められなければ、閲覧なしとして積む
+        }
+        if (generation !== this.#generation) return;
+      }
       const start = view?.start ?? null;
       await this.#client.recordLinkOpen({
         articleId,
