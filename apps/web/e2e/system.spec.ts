@@ -864,3 +864,125 @@ test("緑の文字は、ライトとダークのどちらのテーマでも、�
     await expect(conclusion).toHaveCSS("color", green);
   }
 });
+
+test("Health のカードは、どれも同じ 3 行・同じ高さで、バッジと値の位置がそろう（スマートフォンの幅）", async ({
+  page,
+  context,
+}) => {
+  const server = new FakeSendo();
+  server.adminEmails.add(USER.email);
+  const body = server.defaultAdminStatus();
+  const old = new Date(server.now - 4 * 60_000).toISOString();
+  // 知っている呼び名と、知っている状態と単位の組のうち、幅を取るもの
+  body.health = [
+    healthItem(server, {
+      metric: "backlog-delay",
+      state: "critical",
+      value: 3000,
+      unit: "minutes",
+      targets: [
+        { target: "article-analysis", state: "critical", value: 3000, unit: "minutes" },
+        { target: "translation", state: "warning", value: 30, unit: "minutes" },
+      ],
+    }),
+    healthItem(server, { metric: "storage-usage", state: "critical", value: 100, unit: "percent" }),
+    healthItem(server, { metric: "job-queue-delay", state: "warning", value: 45, unit: "minutes" }),
+    healthItem(server, { metric: "job-gave-up", state: "warning", value: 1000, unit: "runs" }),
+    healthItem(server, { metric: "job-lease-expired", state: "critical", value: 12, unit: "runs" }),
+    healthItem(server, { metric: "memory", state: "critical", value: 1600, unit: "mebibytes" }),
+    healthItem(server, {
+      metric: "article-intake",
+      state: "critical",
+      value: 1440,
+      unit: "minutes",
+    }),
+    healthItem(server, {
+      metric: "feed-fetch-failure",
+      state: "unknown",
+      value: 100,
+      unit: "percent",
+    }),
+    healthItem(server, {
+      metric: "external-service",
+      state: "unknown",
+      judgedAt: old,
+      targets: [{ target: "claude-api", state: "unknown", value: null, unit: null }],
+    }),
+    healthItem(server, {
+      metric: "sampling-stall",
+      state: "ok",
+      value: 10,
+      unit: "minutes",
+      judgedAt: old,
+    }),
+    // 知らない長い呼び名・状態・単位は、1 行で切れ、全文は title に入る
+    healthItem(server, {
+      metric: "a-very-long-metric-name-that-sendo-might-add-someday",
+      state: "a-very-long-unknown-state-name",
+      value: 123456,
+      unit: "very-long-unit-name-for-testing",
+    }),
+  ];
+  server.adminStatus = body;
+  await page.setViewportSize({ width: 390, height: 844 });
+  await routeFakeSendo(context, server);
+  await page.goto("/system");
+  await signIn(page);
+
+  const health = page.locator("main.system").getByRole("region", { name: "Health" });
+  await expect(health.locator(".metrics > li")).toHaveCount(11);
+  const layout = await health.locator(".metric").evaluateAll((cards) =>
+    cards.map((card) => {
+      const box = card.getBoundingClientRect();
+      const part = (selector: string) => {
+        const element = card.querySelector(selector) as HTMLElement;
+        const rect = element.getBoundingClientRect();
+        return {
+          left: rect.left - box.left,
+          top: rect.top - box.top,
+          right: box.right - rect.right,
+          cut: element.scrollWidth > element.clientWidth,
+          title: element.getAttribute("title"),
+        };
+      };
+      return {
+        height: box.height,
+        name: part(".name"),
+        badge: part(".badge"),
+        value: part(".value"),
+        detail: part(".detail"),
+      };
+    }),
+  );
+  const first = layout[0];
+  if (first === undefined) throw new Error("no cards");
+  for (const [index, card] of layout.entries()) {
+    // どのカードも同じ高さで、バッジは 2 行目の左端、値は 2 行目の右端、補足は 3 行目に来る
+    expect(card.height, `card ${index}`).toBeCloseTo(first.height, 0);
+    expect(card.badge.left, `card ${index}`).toBeCloseTo(first.badge.left, 0);
+    expect(card.badge.top, `card ${index}`).toBeCloseTo(first.badge.top, 0);
+    expect(card.value.right, `card ${index}`).toBeCloseTo(first.value.right, 0);
+    expect(card.detail.top, `card ${index}`).toBeCloseTo(first.detail.top, 0);
+  }
+  // 知っている呼び名と、知っている状態と単位の組は切れない
+  for (const card of layout.slice(0, 10)) {
+    expect(card.name.cut, card.name.title ?? "").toBe(false);
+    expect(card.badge.cut, card.badge.title ?? "").toBe(false);
+    expect(card.value.cut, card.value.title ?? "").toBe(false);
+  }
+  // 補足：対象と判定した時刻を 1 行につなぐ。なければ空の行で、title を付けない
+  const cards = health.locator(".metrics > li");
+  await expect(cards.nth(8).locator(".detail")).toHaveText(/^1 unknown\s+·\s+Judged\s/);
+  await expect(cards.nth(1).locator(".detail")).toHaveText("");
+  await expect(cards.nth(1).locator(".detail")).not.toHaveAttribute("title");
+  // 知らない長い値は 1 行で切れ、title に全文が入る
+  const last = layout[10];
+  expect(last?.name.cut).toBe(true);
+  expect(last?.name.title).toBe("a-very-long-metric-name-that-sendo-might-add-someday");
+  expect(last?.value.cut).toBe(true);
+  expect(last?.value.title).toBe("123,456 very-long-unit-name-for-testing");
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  );
+  expect(overflow).toBe(0);
+});

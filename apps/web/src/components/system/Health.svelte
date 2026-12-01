@@ -31,25 +31,43 @@
   const conclusion = $derived(healthConclusion(health));
 </script>
 
+<!--
+  どのカードも同じ 3 行にする（決定の 8）。1 行目は呼び名、2 行目は状態のバッジ（左）と今の値（右）、3 行目は補足
+  （対象と判定した時刻）。どの行も 1 行で「…」で切る。切るのは見た目だけ（CSS）で、読み上げでは全文を読み、
+  全文はいつも title で出す。補足がなくても行の高さは取る（中身も title も付けない）
+-->
 {#snippet card(item: AdminCurrentHealth)}
   {@const badge = healthStateBadge(item.state)}
+  {@const label = metricLabel(item.metric)}
+  {@const value = formatWorst(item.value, item.unit)}
   {@const targets = healthTargets(item.targets)}
-  <span class="head">
-    <span class="name">{metricLabel(item.metric)}</span>
-    <span class="badge {badge.tone}">{badge.label}</span>
+  {@const judged = showJudgedAt(item.judgedAt, collectedAt) ? item.judgedAt : null}
+  {@const detail = [targets, judged === null ? null : `Judged ${fromNow(judged)}`]
+    .filter((part) => part !== null)
+    .join(" · ")}
+  <span class="name" title={label}>{label}</span>
+  <span class="state">
+    <span class="badge {badge.tone}" title={badge.label}>{badge.label}</span>
+    <span class="value" title={value}>{value}</span>
   </span>
-  <span class="value">{formatWorst(item.value, item.unit)}</span>
-  {#if targets !== null}
-    <span class="detail">{targets}</span>
-  {/if}
-  {#if showJudgedAt(item.judgedAt, collectedAt)}
-    <span class="detail">
+  <span
+    class="detail"
+    title={detail === "" ? undefined : detail}
+    aria-hidden={detail === "" ? "true" : undefined}
+  >
+    {#if targets !== null}
+      {targets}
+    {/if}
+    {#if targets !== null && judged !== null}
+      {" · "}
+    {/if}
+    {#if judged !== null}
       Judged
-      <time datetime={new Date(item.judgedAt).toISOString()} title={formatDateTime(item.judgedAt)}
-        >{fromNow(item.judgedAt)}</time
+      <time datetime={new Date(judged).toISOString()} title={formatDateTime(judged)}
+        >{fromNow(judged)}</time
       >
-    </span>
-  {/if}
+    {/if}
+  </span>
 {/snippet}
 
 <section aria-labelledby="system-health">
@@ -129,25 +147,30 @@
     min-width: 0;
   }
 
+  /* 3 行の高さを固定し、どのカードも同じ形・同じ高さにする */
   .metric {
     position: relative;
     display: grid;
+    grid-template-rows: repeat(3, auto);
     gap: 0.25rem;
     align-content: start;
     min-width: 0;
-    padding: 0.625rem 0.75rem;
+    padding: 0.5rem;
     border: 1px solid var(--border);
     border-radius: var(--radius-small);
     background: transparent;
     color: var(--text);
     font: inherit;
     text-align: left;
-    overflow-wrap: anywhere;
   }
 
   button.metric {
-    padding-right: 1.75rem;
     cursor: pointer;
+  }
+
+  /* 矢印は 1 行目の右端にだけ幅を取る。2・3 行目はカードの幅いっぱいを使う */
+  button.metric .name {
+    padding-right: 1.25rem;
   }
 
   button.metric:hover {
@@ -156,24 +179,52 @@
 
   .arrow {
     position: absolute;
-    top: 0.625rem;
+    top: 0.5rem;
     right: 0.375rem;
     color: var(--muted);
   }
 
-  .head {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.25rem 0.5rem;
-    align-items: center;
+  .name,
+  .value,
+  .detail,
+  .state .badge {
+    display: block;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
   }
 
   .name {
     font-size: 0.875rem;
   }
 
+  /*
+   * バッジが値より先に幅を取り、値を右端にそろえる。入りきらなければ値を切り、バッジだけで収まらないとき（知らない
+   * 長い状態）はバッジも切る
+   */
+  .state {
+    display: flex;
+    gap: 0.25rem;
+    align-items: center;
+    min-width: 0;
+  }
+
+  .state .badge {
+    flex: 0 1 auto;
+  }
+
   .value {
+    flex: 1 1 0;
+    font-size: 0.875rem;
+    text-align: right;
     font-variant-numeric: tabular-nums;
+  }
+
+  /* 補足がなくても 1 行分の高さを取る */
+  .detail {
+    min-height: calc(0.75rem * 1.5);
+    line-height: 1.5;
   }
 
   .detail,
