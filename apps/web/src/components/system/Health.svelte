@@ -187,7 +187,7 @@
     font-size: 0.875rem;
   }
 
-  /* 色だけに頼らず、言葉を必ず出す。緑・黄・赤は、文字と枠に色を付ける（Recent issues の State、Backlogs と同じ色） */
+  /* 色だけに頼らず、言葉を必ず出す。緑・黄・赤は、文字と枠に色を付ける（緑・黄・赤は Backlogs と、黄と赤は Recent issues の State と同じ色） */
   .badge {
     display: inline-block;
     padding: 0 0.375rem;

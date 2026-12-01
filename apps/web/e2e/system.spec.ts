@@ -852,4 +852,15 @@ test("緑の文字は、ライトとダークのどちらのテーマでも、�
     });
     expect(ratio, scheme).toBeGreaterThanOrEqual(4.5);
   }
+  // テーマを明示したとき（OS の設定と逆でも）も、そのテーマの緑で出る
+  for (const [theme, scheme, green] of [
+    ["dark", "light", "rgb(139, 209, 95)"],
+    ["light", "dark", "rgb(53, 122, 26)"],
+  ] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.evaluate((value) => {
+      document.documentElement.dataset.theme = value;
+    }, theme);
+    await expect(conclusion).toHaveCSS("color", green);
+  }
 });
