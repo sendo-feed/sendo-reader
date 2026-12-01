@@ -332,7 +332,7 @@ test("Recent issues は見出しのすぐ下に、sendo が返した健全性の
       lastState: "severe",
       startedAt: at(5 * 3_600_000),
       worstValue: 91,
-      unit: "percent",
+      unit: "items",
     }),
     // 値のない行
     event({
@@ -341,6 +341,33 @@ test("Recent issues は見出しのすぐ下に、sendo が返した健全性の
       endedAt: at(5 * 3_600_000),
       worstValue: null,
       unit: null,
+    }),
+    // sendo の決定 12 の指標と単位（呼び名、%、MiB、1 なら単数）
+    event({
+      metric: "storage-usage",
+      target: "",
+      startedAt: at(7 * 3_600_000),
+      endedAt: at(6 * 3_600_000),
+      worstValue: 91,
+      unit: "percent",
+    }),
+    event({
+      metric: "memory",
+      target: "",
+      startedAt: at(8 * 3_600_000),
+      endedAt: at(7 * 3_600_000),
+      worstValue: 1600,
+      unit: "mebibytes",
+    }),
+    event({
+      metric: "job-gave-up",
+      target: "extract-page",
+      state: "warning",
+      lastState: "warning",
+      startedAt: at(9 * 3_600_000),
+      endedAt: at(8 * 3_600_000),
+      worstValue: 1,
+      unit: "runs",
     }),
   );
   await routeFakeSendo(context, server);
@@ -372,7 +399,7 @@ test("Recent issues は見出しのすぐ下に、sendo が返した健全性の
     "Worst",
   ]);
   const rows = table.locator("tbody tr");
-  await expect(rows).toHaveCount(4);
+  await expect(rows).toHaveCount(7);
   const cells = (index: number) => rows.nth(index).locator("th, td");
   await expect(cells(0)).toHaveText([
     "Backlog delay",
@@ -396,9 +423,19 @@ test("Recent issues は見出しのすぐ下に、sendo が返した健全性の
     "severe",
     /\S/,
     "Ongoing",
-    "91 percent",
+    "91 items",
   ]);
   await expect(cells(3)).toHaveText(["Backlog delay", "translation", "Critical", /\S/, "1h", "—"]);
+  await expect(cells(4)).toHaveText(["Storage usage", "—", "Critical", /\S/, "1h", "91%"]);
+  await expect(cells(5)).toHaveText(["Memory", "—", "Critical", /\S/, "1h", "1,600 MiB"]);
+  await expect(cells(6)).toHaveText([
+    "Job gave up",
+    "extract-page",
+    "Warning",
+    /\S/,
+    "1h",
+    "1 run",
+  ]);
   // 色は CSS のクラスで付け、言葉は必ず出す。続いている行は最後の状態の色
   await expect(rows.nth(0).locator(".badge")).toHaveClass(/danger/);
   await expect(rows.nth(0).locator(".ongoing")).toHaveClass(/warning/);
@@ -418,7 +455,7 @@ test("Recent issues は見出しのすぐ下に、sendo が返した健全性の
   await expect(issues.locator(".stale")).toContainText(
     "読み直せませんでした。前の値を出しています。",
   );
-  await expect(rows).toHaveCount(4);
+  await expect(rows).toHaveCount(7);
   await expect(main.getByRole("region", { name: "Backlogs" })).toContainText("feed-fetch");
   await page.clock.runFor(15_000);
   await expect(issues.locator(".stale")).toHaveCount(0);
