@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { AdminHealthEvent } from "@sendo-reader/core";
   import { formatDateTime, formatDuration, fromNow, truncate } from "../../lib/format";
+  import { formatWorst, metricLabel } from "../../lib/health-events";
   import type { StatusPoller } from "../../lib/system-status.svelte";
   import Problem from "../settings/Problem.svelte";
 
@@ -14,19 +15,11 @@
 
   const events = $derived(poller.status);
 
-  /** 知っている指標の短い呼び名 */
-  const METRICS: Record<string, string> = { "backlog-delay": "Backlog delay" };
-
   /** 状態の言葉と色のクラス。知らない値は、そのままの文字で色を付けずに出す */
   const STATES: Record<string, { label: string; tone: string }> = {
     critical: { label: "Critical", tone: "danger" },
     warning: { label: "Warning", tone: "warning" },
   };
-
-  function metricLabel(metric: string): string {
-    // Object.prototype の名前（constructor など）を引かないよう、自分の項目だけを見る
-    return Object.hasOwn(METRICS, metric) ? (METRICS[metric] as string) : truncate(metric, 64);
-  }
 
   function stateBadge(state: string) {
     return Object.hasOwn(STATES, state)
@@ -38,12 +31,9 @@
     return Object.hasOwn(STATES, state) ? (STATES[state] as { tone: string }).tone : "plain";
   }
 
-  /** いちばん悪かった値。minutes は Waited と同じ書き方。知らない単位は数と単位をそのまま */
+  /** いちばん悪かった値（書き方は lib/health-events.ts） */
   function worst(event: AdminHealthEvent): string {
-    if (event.worstValue === null) return "—";
-    if (event.unit === "minutes") return formatDuration(event.worstValue * 60_000);
-    if (event.unit === null || event.unit === "") return event.worstValue.toLocaleString();
-    return `${event.worstValue.toLocaleString()} ${truncate(event.unit, 64)}`;
+    return formatWorst(event.worstValue, event.unit);
   }
 </script>
 
