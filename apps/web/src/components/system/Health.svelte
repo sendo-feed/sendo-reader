@@ -212,18 +212,27 @@
 
   .state .badge {
     flex: 0 1 auto;
+    padding: 0 0.3125rem;
   }
 
   .value {
     flex: 1 1 0;
-    font-size: 0.875rem;
+    font-size: 0.8125rem;
     text-align: right;
     font-variant-numeric: tabular-nums;
   }
 
-  /* 補足がなくても 1 行分の高さを取る */
+  /*
+   * 呼び名と補足は、行の高さを決めて固定する。補足がなくても 1 行分の高さを取り、ほかの文字（日本語など）の
+   * フォントで描いても、カードの高さが変わらないようにする
+   */
+  .name {
+    height: calc(0.875rem * 1.5);
+    line-height: 1.5;
+  }
+
   .detail {
-    min-height: calc(0.75rem * 1.5);
+    height: calc(0.75rem * 1.5);
     line-height: 1.5;
   }
 

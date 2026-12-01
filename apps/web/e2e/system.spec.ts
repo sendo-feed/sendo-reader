@@ -882,7 +882,7 @@ test("Health のカードは、どれも同じ 3 行・同じ高さで、バッ�
       unit: "minutes",
       targets: [
         { target: "article-analysis", state: "critical", value: 3000, unit: "minutes" },
-        { target: "translation", state: "warning", value: 30, unit: "minutes" },
+        { target: "翻訳の仕組み", state: "warning", value: 30, unit: "minutes" },
       ],
     }),
     healthItem(server, { metric: "storage-usage", state: "critical", value: 100, unit: "percent" }),
@@ -975,14 +975,70 @@ test("Health のカードは、どれも同じ 3 行・同じ高さで、バッ�
   await expect(cards.nth(8).locator(".detail")).toHaveText(/^1 unknown\s+·\s+Judged\s/);
   await expect(cards.nth(1).locator(".detail")).toHaveText("");
   await expect(cards.nth(1).locator(".detail")).not.toHaveAttribute("title");
+  await expect(cards.nth(1).locator(".detail")).toHaveAttribute("aria-hidden", "true");
+  await expect(cards.nth(8).locator(".detail")).not.toHaveAttribute("aria-hidden");
+  // 知っているカードも、3 行ともいつも全文を title に付ける
+  await expect(cards.nth(5).locator(".name")).toHaveAttribute("title", "Memory");
+  await expect(cards.nth(5).locator(".badge")).toHaveAttribute("title", "Critical");
+  await expect(cards.nth(5).locator(".value")).toHaveAttribute("title", "1,600 MiB");
   // 知らない長い値は 1 行で切れ、title に全文が入る
   const last = layout[10];
   expect(last?.name.cut).toBe(true);
   expect(last?.name.title).toBe("a-very-long-metric-name-that-sendo-might-add-someday");
   expect(last?.value.cut).toBe(true);
   expect(last?.value.title).toBe("123,456 very-long-unit-name-for-testing");
+  // 知らない長い状態は、バッジも切れ、title に全文が入る
+  expect(last?.badge.cut).toBe(true);
+  expect(last?.badge.title).toBe("a-very-long-unknown-state-name");
   const overflow = await page.evaluate(
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
   );
   expect(overflow).toBe(0);
+});
+
+test("スマートフォンの幅と既定の文字の大きさで、知っている状態と単位の組は、幅を取るものでも切れない", async ({
+  page,
+  context,
+}) => {
+  const server = new FakeSendo();
+  server.adminEmails.add(USER.email);
+  const body = server.defaultAdminStatus();
+  // 幅を取る状態（Unknown がいちばん広い）と、単位ごとに幅を取る値の組
+  const values = [
+    { metric: "memory", value: 9999, unit: "mebibytes" },
+    { metric: "job-gave-up", value: 999, unit: "runs" },
+    { metric: "external-service", value: 999, unit: "requests" },
+    { metric: "backlog-delay", value: 1439, unit: "minutes" },
+    { metric: "article-intake", value: 43199, unit: "minutes" },
+    { metric: "storage-usage", value: 100, unit: "percent" },
+  ];
+  // unknown が値を持つのは backlog-delay（minutes）だけ（sendo の system-status.md の 12）。ほかの unknown は値が null
+  body.health = [
+    ...["warning", "critical", "ok"].flatMap((state) =>
+      values.map((fields) => healthItem(server, { ...fields, state })),
+    ),
+    healthItem(server, {
+      metric: "backlog-delay",
+      state: "unknown",
+      value: 43199,
+      unit: "minutes",
+    }),
+  ];
+  server.adminStatus = body;
+  await page.setViewportSize({ width: 390, height: 844 });
+  await routeFakeSendo(context, server);
+  await page.goto("/system");
+  await signIn(page);
+
+  const health = page.locator("main.system").getByRole("region", { name: "Health" });
+  await expect(health.locator(".metrics > li")).toHaveCount(19);
+  const cut = await health.locator(".metric").evaluateAll((cards) =>
+    cards.flatMap((card) =>
+      [".name", ".badge", ".value"].flatMap((selector) => {
+        const element = card.querySelector(selector) as HTMLElement;
+        return element.scrollWidth > element.clientWidth ? [element.textContent ?? ""] : [];
+      }),
+    ),
+  );
+  expect(cut).toEqual([]);
 });
