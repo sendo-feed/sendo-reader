@@ -13,6 +13,7 @@ function harness() {
   let monotonic = 0;
   let wall = Date.parse("2026-12-01T03:00:00Z");
   let attentive = true;
+  let onScreen = 0;
   let timer: { fn: () => void; ms: number; next: number } | null = null;
   const calls: { method: "record" | "touch"; values: ArticleViewValues }[] = [];
   const begun: string[] = [];
@@ -51,6 +52,7 @@ function harness() {
     monotonic: () => monotonic,
     wall: () => wall,
     attentive: () => attentive,
+    currentDepth: () => onScreen,
     setInterval: (fn, ms) => {
       timer = { fn, ms, next: monotonic + ms };
       return timer;
@@ -82,6 +84,9 @@ function harness() {
     advance,
     setAttentive(value: boolean) {
       attentive = value;
+    },
+    setOnScreen(value: number) {
+      onScreen = value;
     },
     forget() {
       memo = null;
@@ -217,17 +222,34 @@ describe("記事の閲覧を測る（docs/decisions/activity.md）", () => {
     expect(h.begun).toEqual(["a"]);
   });
 
-  test("閲覧がない間に測ったどこまで読んだかを、始めた閲覧に引き継ぐ", async () => {
+  test("始めるときは、いま画面に入っているかたまりで測り直し、閲覧がない間や前の閲覧の値は使わない", async () => {
     const h = harness();
+    // 照合の間（閲覧がない）に測った値は捨て、始めたときに画面に入っている分で測る
+    h.tracker.depth(90);
+    h.setOnScreen(100);
     h.tracker.show("a");
-    await h.advance(IDLE_END_MS + FLUSH_INTERVAL_MS);
-    h.tracker.depth(70);
-    h.forget();
-    h.tracker.operation();
     await h.advance(5_000);
     h.tracker.hide();
     await h.tracker.settled();
-    expect(h.calls.at(-1)?.values.depth).toBe(70);
+    expect(h.calls.at(-1)?.values.depth).toBe(100);
+
+    // 下まで読んで先頭に戻り、操作のない 10 分で終えたあとの閲覧は、先頭の分から測る
+    const g = harness();
+    g.tracker.show("a");
+    g.tracker.depth(100);
+    g.tracker.depth(10);
+    g.setOnScreen(10);
+    await g.advance(IDLE_END_MS + FLUSH_INTERVAL_MS);
+    g.forget();
+    g.tracker.operation();
+    await g.advance(5_000);
+    g.tracker.hide();
+    await g.tracker.settled();
+    const depths = g.calls.map(({ values }) => [values.eventId, values.depth]);
+    expect(depths.at(-1)).toEqual(["event-2", 10]);
+    expect(depths.slice(0, -1).every(([id, depth]) => id === "event-1" && depth === 100)).toBe(
+      true,
+    );
   });
 
   test("begin の答えを待つ間に閲覧が終わっても積み、begin が失敗したら次の 60 秒でやり直す", async () => {
@@ -252,6 +274,18 @@ describe("記事の閲覧を測る（docs/decisions/activity.md）", () => {
     expect(g.begun).toEqual(["b", "b"]);
     await g.advance(FLUSH_INTERVAL_MS);
     expect(g.calls.length).toBeGreaterThan(0);
+
+    // begin が失敗したまま 60 秒になる前に閉じても、終わりの前にやり直して積む
+    const f = harness();
+    f.failBegin(1);
+    f.tracker.show("c");
+    await f.advance(10_000);
+    f.tracker.hide();
+    await f.tracker.settled();
+    expect(f.begun).toEqual(["c", "c"]);
+    expect(f.calls.map(({ method, values }) => [method, values.activeMs])).toEqual([
+      ["record", 10_000],
+    ]);
   });
 
   test("スリープで単調な時計が止まっても、壁の時計で 10 分を過ぎたら閲覧を終える", async () => {
@@ -267,6 +301,37 @@ describe("記事の閲覧を測る（docs/decisions/activity.md）", () => {
     h.tracker.show("b");
     await h.tracker.settled();
     expect(h.begun).toEqual(["a", "b"]);
+  });
+
+  test("スリープから戻った操作が 60 秒ごとの確かめより先に来ても、10 分を過ぎた閲覧は終えて新しく始める", async () => {
+    const h = harness();
+    h.tracker.show("a");
+    await h.advance(5_000);
+    const lastOperation = h.now();
+    h.tracker.operation();
+    await h.tracker.settled();
+    h.setWall(h.now() + 8 * 60 * 60 * 1000);
+    h.forget();
+    h.tracker.operation();
+    await h.tracker.settled();
+    expect(h.calls.at(-1)?.values).toMatchObject({ eventId: "event-1", touchedAt: lastOperation });
+    expect(h.begun).toEqual(["a", "a"]);
+  });
+
+  test("列で待っている頼みは、その間にログアウトしたら、次のユーザーで始めず積まない", async () => {
+    const h = harness();
+    const release = h.holdBegin();
+    h.tracker.show("a");
+    // a の begin が動き出してから閉じる
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    h.tracker.hide();
+    // b の begin は、a の begin と終わりの書き込みのあとに並ぶ
+    h.tracker.show("b");
+    h.tracker.discard();
+    release();
+    await h.tracker.settled();
+    expect(h.begun).toEqual(["a"]);
+    expect(h.calls).toEqual([]);
   });
 
   test("ログアウトなどで捨てたあとは、操作があっても前の記事で始めない", async () => {

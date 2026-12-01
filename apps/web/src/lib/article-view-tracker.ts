@@ -34,6 +34,8 @@ export interface ArticleViewEnvironment {
   wall(): number;
   /** 文書が見えていて、フォーカスがあるか */
   attentive(): boolean;
+  /** いま画面に入っている本文のかたまりで測った、どこまで読んだか（0〜100）。閲覧を始めるときに読む */
+  currentDepth(): number;
   setInterval(fn: () => void, ms: number): unknown;
   clearInterval(handle: unknown): void;
 }
@@ -54,6 +56,8 @@ interface ActiveView {
   recorded: { seconds: number; depth: number } | null;
   /** begin の答えを待っている */
   starting: boolean;
+  /** 始めたときの世代 */
+  generation: number;
 }
 
 export class ArticleViewTracker {
@@ -62,8 +66,8 @@ export class ArticleViewTracker {
   #view: ActiveView | null = null;
   /** 出している記事（閲覧が終わっても、操作があれば同じ記事で始め直す） */
   #shown: string | null = null;
-  /** 出している記事で、閲覧がない間にも測ったどこまで読んだか（始めたときに引き継ぐ） */
-  #measured = 0;
+  /** ログアウトとユーザーの切り替えで上げる。前の世代で積んだ頼みは、動くときに何もしない */
+  #generation = 0;
   #timer: unknown = null;
   #attentive = false;
   /** 書き込みを 1 つずつ流す（積む順を入れ替えない） */
@@ -80,7 +84,6 @@ export class ArticleViewTracker {
     if (articleId === this.#shown) return;
     this.#end(false);
     this.#shown = articleId;
-    this.#measured = 0;
     if (articleId !== null) this.#begin(articleId);
   }
 
@@ -93,6 +96,8 @@ export class ArticleViewTracker {
   /** キー、ポインター、ホイール、タッチ、フォーカスが戻った */
   operation(): void {
     const now = this.#env.monotonic();
+    // スリープから戻った直後の操作が 60 秒ごとの確かめより先に来ても、10 分を過ぎた閲覧は続けない
+    if (this.#view !== null && this.#idle(this.#view, now)) this.#end(true);
     if (this.#view === null) {
       // 操作のない 10 分で終えたあとの操作は、新しい閲覧の始まり
       if (this.#shown !== null && this.#env.attentive()) this.#begin(this.#shown);
@@ -114,10 +119,8 @@ export class ArticleViewTracker {
 
   /** 測ったどこまで読んだか（0〜100）。大きいほうを残す */
   depth(value: number): void {
-    const depth = Math.min(100, Math.max(0, Math.floor(value)));
-    // 閲覧がない間（始める前、終えたあと）に測った分も、次の閲覧に引き継ぐ
-    this.#measured = Math.max(this.#measured, depth);
-    if (this.#view !== null) this.#view.depth = Math.max(this.#view.depth, depth);
+    // 閲覧がない間の値は捨てる。始めるときに、いま画面に入っているかたまりで測り直す
+    if (this.#view !== null) this.#view.depth = Math.max(this.#view.depth, clampDepth(value));
   }
 
   /** ログアウトとユーザーの切り替えで、出している閲覧を積まずに捨てる */
@@ -125,7 +128,7 @@ export class ArticleViewTracker {
     this.#stopTimer();
     this.#view = null;
     this.#shown = null;
-    this.#measured = 0;
+    this.#generation += 1;
   }
 
   /** 部品を外すとき */
@@ -147,9 +150,10 @@ export class ArticleViewTracker {
       countedAt: now,
       lastOperation: now,
       lastOperationWall: this.#env.wall(),
-      depth: this.#measured,
+      depth: clampDepth(this.#env.currentDepth()),
       recorded: null,
       starting: false,
+      generation: this.#generation,
     };
     this.#view = view;
     this.#attentive = this.#env.attentive();
@@ -166,6 +170,8 @@ export class ArticleViewTracker {
     if (view.start !== null || view.starting) return;
     view.starting = true;
     this.#queue(async () => {
+      // 頼みが動く前にログアウトしたら、次のユーザーで始めない
+      if (view.generation !== this.#generation) return;
       try {
         view.start = await this.#client.beginArticleView(view.articleId);
       } finally {
@@ -189,11 +195,7 @@ export class ArticleViewTracker {
     const view = this.#view;
     if (view === null) return;
     const now = this.#env.monotonic();
-    // 単調な時計はスリープの間に止まることがあるので、壁の時計でも見る
-    if (
-      now - view.lastOperation >= IDLE_END_MS ||
-      this.#env.wall() - view.lastOperationWall >= IDLE_END_MS
-    ) {
+    if (this.#idle(view, now)) {
       // 操作のない 10 分で終える。更新した時刻は最後の操作の時刻（すぐあとの操作を続きにしない）
       this.#end(true);
       return;
@@ -203,12 +205,22 @@ export class ArticleViewTracker {
     this.#write(view, this.#env.wall());
   }
 
+  /** 最後の操作から 10 分たった。単調な時計はスリープの間に止まることがあるので、壁の時計でも見る */
+  #idle(view: ActiveView, now: number): boolean {
+    return (
+      now - view.lastOperation >= IDLE_END_MS ||
+      this.#env.wall() - view.lastOperationWall >= IDLE_END_MS
+    );
+  }
+
   #end(idle: boolean): void {
     const view = this.#view;
     this.#stopTimer();
     if (view === null) return;
     this.#account(this.#env.monotonic());
     this.#view = null;
+    // begin が失敗したままなら、終わりの書き込みの前にやり直す（頼みは順に流れる）
+    this.#requestStart(view);
     this.#write(view, idle ? view.lastOperationWall : this.#env.wall());
   }
 
@@ -216,7 +228,7 @@ export class ArticleViewTracker {
   #write(view: ActiveView, touchedAt: number): void {
     this.#queue(async () => {
       const start = view.start;
-      if (start === null) return;
+      if (start === null || view.generation !== this.#generation) return;
       const values: ArticleViewValues = {
         userId: start.userId,
         articleId: start.articleId,
@@ -250,6 +262,10 @@ export class ArticleViewTracker {
     if (this.#timer !== null) this.#env.clearInterval(this.#timer);
     this.#timer = null;
   }
+}
+
+function clampDepth(value: number): number {
+  return Math.min(100, Math.max(0, Math.floor(value)));
 }
 
 /**
