@@ -326,6 +326,22 @@ describe("記事の閲覧を測る（docs/decisions/activity.md）", () => {
     expect(h.calls.map(({ method, values }) => [method, values.depth])).toEqual([["record", 30]]);
   });
 
+  test("終わりの書き込みで begin をやり直している間にログアウトしたら、積まない", async () => {
+    const h = harness();
+    h.failBegin(1);
+    h.tracker.show("a");
+    await h.tracker.settled();
+    // 最初の begin は失敗した。終わりの書き込みでやり直す begin の答えを止める
+    const release = h.holdBegin();
+    h.tracker.hide();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    h.tracker.discard();
+    release();
+    await h.tracker.settled();
+    expect(h.begun).toEqual(["a", "a"]);
+    expect(h.calls).toEqual([]);
+  });
+
   test("スリープから戻った操作が 60 秒ごとの確かめより先に来ても、10 分を過ぎた閲覧は終えて新しく始める", async () => {
     const h = harness();
     h.tracker.show("a");

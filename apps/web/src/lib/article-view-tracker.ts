@@ -239,6 +239,8 @@ export class ArticleViewTracker {
         } catch {
           return;
         }
+        // 答えを待つ間にログアウトしたら、答えは次のユーザーの覚えなので積まない
+        if (view.generation !== this.#generation) return;
       }
       const start = view.start;
       const values: ArticleViewValues = {
