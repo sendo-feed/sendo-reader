@@ -163,12 +163,13 @@ test("Backlogs は Due と Waited と、sendo が決めた遅れの状態を出�
   await expect(cells(7)).toHaveText(["article-language", "4", "1h 20m", "—"]);
   // 前の版の sendo で、いちばん古い待ちの時刻もなければ —
   await expect(cells(8)).toHaveText(["discord-fetch", "2", "—", "—"]);
-  // 色は CSS のクラスで付け、言葉は必ず出す
+  // 色は CSS のクラスで付け、言葉は必ず出す。正常（On schedule）は緑
+  await expect(rows.nth(0).locator(".badge")).toHaveClass(/success/);
   await expect(rows.nth(1).locator(".badge")).toHaveClass(/warning/);
   await expect(rows.nth(2).locator(".badge")).toHaveClass(/danger/);
   await expect(rows.nth(3).locator(".badge")).toHaveClass(/idle/);
-  await expect(rows.nth(4).locator(".badge")).not.toHaveClass(/warning|danger|idle/);
-  await expect(rows.nth(5).locator(".badge")).not.toHaveClass(/warning|danger|idle/);
+  await expect(rows.nth(4).locator(".badge")).not.toHaveClass(/warning|danger|idle|success/);
+  await expect(rows.nth(5).locator(".badge")).not.toHaveClass(/warning|danger|idle|success/);
   await expect(rows.nth(7).locator(".badge")).toHaveCount(0);
   // 待ちが 0 の仕組みの Last progress は薄くする
   await expect(rows.nth(3).locator("td").last()).toHaveClass(/faded/);
@@ -552,6 +553,7 @@ test("Health は、すべて ok なら All clear と出し、10 個の指標を 
   const main = page.locator("main.system");
   const health = main.getByRole("region", { name: "Health" });
   await expect(health.locator(".conclusion")).toHaveText("All clear");
+  await expect(health.locator(".conclusion")).toHaveClass(/success/);
   await expect(health.locator(".metrics > li")).toHaveCount(10);
   await expect(health.locator(".metrics .name")).toHaveText([
     "Backlog delay",
@@ -566,6 +568,9 @@ test("Health は、すべて ok なら All clear と出し、10 個の指標を 
     "Sampling stalled",
   ]);
   await expect(health.locator(".metrics .badge")).toHaveText(Array(10).fill("OK"));
+  for (const badge of await health.locator(".metrics .badge").all()) {
+    await expect(badge).toHaveClass(/success/);
+  }
   // 判定した時刻が集めた時刻と同じなら、時刻を出さない
   await expect(health.getByText("Judged")).toHaveCount(0);
 });
@@ -643,6 +648,7 @@ test("Health は、悪い指標を数えて結論にし、言葉と色で出す�
   await expect(cards.nth(1)).toContainText("85%");
   // 最後の標本の判定は、判定した時刻を出す。ok でも unknown の対象の数を出す
   await expect(cards.nth(2).locator(".badge")).toHaveText("OK");
+  await expect(cards.nth(2).locator(".badge")).toHaveClass(/success/);
   await expect(cards.nth(2)).toContainText("1 unknown");
   await expect(cards.nth(2)).toContainText("Judged");
   await expect(cards.nth(2).locator("time")).toHaveAttribute(
@@ -650,11 +656,13 @@ test("Health は、悪い指標を数えて結論にし、言葉と色で出す�
     new Date(server.now - 4 * 60_000).toISOString(),
   );
   await expect(cards.nth(3).locator(".badge")).toHaveText("Unknown");
+  await expect(cards.nth(3).locator(".badge")).not.toHaveClass(/success/);
   await expect(cards.nth(3)).toContainText("—");
   await expect(cards.nth(3).getByText("Judged")).toHaveCount(0);
   // 知らない指標・状態・単位は文字のまま。区画がないので押せない
   await expect(cards.nth(4).locator(".name")).toHaveText("disk-free");
   await expect(cards.nth(4).locator(".badge")).toHaveText("degraded");
+  await expect(cards.nth(4).locator(".badge")).not.toHaveClass(/success/);
   await expect(cards.nth(4)).toContainText("3 widgets");
   await expect(cards.nth(4).getByRole("button")).toHaveCount(0);
 });
@@ -793,5 +801,55 @@ test("スマートフォンの幅で指標を押すと、移った先の見出�
         }),
       )
       .toBe(true);
+  }
+});
+
+test("緑の文字は、ライトとダークのどちらのテーマでも、背景との対比が 4.5:1 以上", async ({
+  page,
+  context,
+}) => {
+  const server = new FakeSendo();
+  server.adminEmails.add(USER.email);
+  await routeFakeSendo(context, server);
+  await page.goto("/system");
+  await signIn(page);
+  const conclusion = page
+    .locator("main.system")
+    .getByRole("region", { name: "Health" })
+    .locator(".conclusion");
+  await expect(conclusion).toHaveText("All clear");
+  for (const [scheme, green] of [
+    ["light", "rgb(53, 122, 26)"],
+    ["dark", "rgb(139, 209, 95)"],
+  ] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    // テーマが切り替わって、そのテーマの緑で出ている
+    await expect(conclusion).toHaveCSS("color", green);
+    const ratio = await conclusion.evaluate((element) => {
+      const parse = (value: string) =>
+        (value.match(/[\d.]+/g) ?? []).slice(0, 3).map(Number) as [number, number, number];
+      const luminance = ([r, g, b]: [number, number, number]) => {
+        const channel = (c: number) => {
+          const v = c / 255;
+          return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+        };
+        return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
+      };
+      // 背景は、塗られている（透明でない）いちばん近い祖先の色
+      let node: Element | null = element;
+      let fill = "rgb(255, 255, 255)";
+      while (node !== null) {
+        const color = getComputedStyle(node).backgroundColor;
+        if (color !== "transparent" && !/rgba\(.*,\s*0\)$/.test(color)) {
+          fill = color;
+          break;
+        }
+        node = node.parentElement;
+      }
+      const text = luminance(parse(getComputedStyle(element).color));
+      const background = luminance(parse(fill));
+      return (Math.max(text, background) + 0.05) / (Math.min(text, background) + 0.05);
+    });
+    expect(ratio, scheme).toBeGreaterThanOrEqual(4.5);
   }
 });

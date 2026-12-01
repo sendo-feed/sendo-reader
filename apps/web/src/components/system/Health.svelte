@@ -96,6 +96,10 @@
     font-weight: 600;
   }
 
+  .conclusion.success {
+    color: var(--success);
+  }
+
   .conclusion.warning {
     color: var(--warning);
   }
@@ -183,7 +187,7 @@
     font-size: 0.875rem;
   }
 
-  /* 色だけに頼らず、言葉を必ず出す。黄と赤は、文字と枠に色を付ける（Recent issues の State と同じ色） */
+  /* 色だけに頼らず、言葉を必ず出す。緑・黄・赤は、文字と枠に色を付ける（Recent issues の State、Backlogs と同じ色） */
   .badge {
     display: inline-block;
     padding: 0 0.375rem;
@@ -191,6 +195,11 @@
     border-radius: var(--radius-small);
     font-size: 0.75rem;
     line-height: 1.5;
+  }
+
+  .badge.success {
+    border-color: var(--success);
+    color: var(--success);
   }
 
   .badge.muted {
