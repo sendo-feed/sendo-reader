@@ -224,16 +224,23 @@ export class ArticleViewTracker {
     if (view === null) return;
     this.#account(this.#env.monotonic());
     this.#view = null;
-    // begin が失敗したままなら、終わりの書き込みの前にやり直す（頼みは順に流れる）
-    this.#requestStart(view);
     this.#write(view, idle ? view.lastOperationWall : this.#env.wall());
   }
 
   /** 値が増えたか、まだ積んでいないなら積む。そうでなければ、覚えの更新した時刻だけを書く */
   #write(view: ActiveView, touchedAt: number): void {
     this.#queue(async () => {
+      if (view.generation !== this.#generation) return;
+      // 頼みは順に流れるので、ここに来たときは先の begin の成否が決まっている。失敗していたら
+      // ここでやり直す（答えを待つ間に閉じて、そのあと begin が失敗したときも、終わりの値を積む）
+      if (view.start === null) {
+        try {
+          view.start = await this.#client.beginArticleView(view.articleId);
+        } catch {
+          return;
+        }
+      }
       const start = view.start;
-      if (start === null || view.generation !== this.#generation) return;
       const values: ArticleViewValues = {
         userId: start.userId,
         articleId: start.articleId,
