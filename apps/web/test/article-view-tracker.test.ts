@@ -1,4 +1,4 @@
-import type { ArticleViewStart, ArticleViewValues } from "@sendo-reader/core";
+import type { ArticleViewStart, ArticleViewValues, LinkOpenInput } from "@sendo-reader/core";
 import { describe, expect, test } from "vitest";
 import {
   ACTIVE_WINDOW_MS,
@@ -17,6 +17,7 @@ function harness() {
   let recordFails = 0;
   let timer: { fn: () => void; ms: number; next: number } | null = null;
   const calls: { method: "record" | "touch"; values: ArticleViewValues }[] = [];
+  const links: LinkOpenInput[] = [];
   const begun: string[] = [];
   let memo: ArticleViewStart | null = null;
   let beginGate: Promise<void> | null = null;
@@ -44,6 +45,9 @@ function harness() {
     },
     async touchArticleView(values: ArticleViewValues) {
       calls.push({ method: "touch", values });
+    },
+    async recordLinkOpen(input: LinkOpenInput) {
+      links.push(input);
     },
     async recordArticleView(values: ArticleViewValues) {
       if (recordFails > 0) {
@@ -85,6 +89,7 @@ function harness() {
   return {
     tracker,
     calls,
+    links,
     begun,
     advance,
     setAttentive(value: boolean) {
@@ -401,6 +406,56 @@ describe("記事の閲覧を測る（docs/decisions/activity.md）", () => {
     expect(h.calls.map(({ method, values }) => [method, values.activeMs])).toEqual([
       ["record", ACTIVE_WINDOW_MS],
     ]);
+  });
+
+  test("閲覧の中で開いたリンクは閲覧のイベント ID とユーザーを渡し、閲覧がなければ渡さない", async () => {
+    const h = harness();
+    const release = h.holdBegin();
+    h.tracker.show("a");
+    // begin の答えを待つ間に開いても、答えを使う
+    h.tracker.linkOpened("a", "body", "https://example.com/x");
+    release();
+    await h.tracker.settled();
+    // 別の記事（一覧の先読みなど）と、閲覧を終えたあとは閲覧なし
+    h.tracker.linkOpened("b", "original", "https://example.com/b");
+    h.tracker.hide();
+    h.tracker.linkOpened("a", "original", "https://example.com/a");
+    await h.tracker.settled();
+    expect(h.links).toEqual([
+      {
+        articleId: "a",
+        kind: "body",
+        url: "https://example.com/x",
+        viewEventId: "event-1",
+        userId: "user",
+      },
+      {
+        articleId: "b",
+        kind: "original",
+        url: "https://example.com/b",
+        viewEventId: null,
+        userId: null,
+      },
+      {
+        articleId: "a",
+        kind: "original",
+        url: "https://example.com/a",
+        viewEventId: null,
+        userId: null,
+      },
+    ]);
+  });
+
+  test("ログアウトの前に頼んだリンクの記録は、列で待っている間にログアウトしたら積まない", async () => {
+    const h = harness();
+    const release = h.holdBegin();
+    h.tracker.show("a");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    h.tracker.linkOpened("a", "body", "https://example.com/x");
+    h.tracker.discard();
+    release();
+    await h.tracker.settled();
+    expect(h.links).toEqual([]);
   });
 
   test("ログアウトなどで捨てたあとは、操作があっても前の記事で始めない", async () => {

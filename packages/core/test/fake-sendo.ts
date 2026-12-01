@@ -177,8 +177,19 @@ interface Cursor {
   done: boolean;
 }
 
-/** POST /activity の項目。閲覧（新しい形）か、前の版の開封の記録（記録しない） */
+/** POST /activity の、リンクを開いた項目 */
+interface LinkOpenedEvent {
+  id: string;
+  type: "link_opened";
+  articleId: string;
+  openedAt: string;
+  kind: "original" | "body";
+  url: string;
+}
+
+/** POST /activity の項目。閲覧（新しい形）、リンクを開いたこと、前の版の開封の記録（記録しない） */
 type ActivityEvent =
+  | LinkOpenedEvent
   | {
       id: string;
       type: "article_opened";
@@ -331,6 +342,8 @@ export class FakeSendo {
   readonly activityRequests: ActivityEvent[][] = [];
   /** 記録した閲覧（鍵は「ユーザー:イベント ID」） */
   readonly views = new Map<string, RecordedView>();
+  /** 受けたリンクを開いた記録（ユーザー ID:イベント ID ごと） */
+  readonly links = new Map<string, Omit<LinkOpenedEvent, "type">>();
   /** 閲覧を記録できない前の版の sendo のふりをする（新しい形の項目を 400 で断る） */
   viewsSupported = true;
   /** サイトの URL ごとの、フィードの候補（GET /feeds/discover） */
@@ -1324,6 +1337,14 @@ export class FakeSendo {
         // 前の版の開封の記録は、誤りにせず記録しない
         if (!("type" in event)) continue;
         const key = `${user.id}:${event.id}`;
+        if (event.type === "link_opened") {
+          // 同じイベント ID がもうあれば何もしない。閲覧の短さによらず記録する
+          if (this.links.has(key) || !this.inbox.has(event.articleId)) continue;
+          const { id, articleId, openedAt, kind, url } = event;
+          this.links.set(key, { id, articleId, openedAt, kind, url });
+          recorded += 1;
+          continue;
+        }
         const existing = this.views.get(key);
         if (existing !== undefined) {
           if (existing.articleId !== event.articleId) continue;

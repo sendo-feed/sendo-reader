@@ -554,8 +554,20 @@
       articleView?.openOriginal();
       return;
     }
-    const link = toSafeHttpUrl(list.find(list.cursorId)?.url ?? null);
-    if (link !== null) window.open(link, "_blank", "noopener,noreferrer");
+    const article = list.find(list.cursorId);
+    const link = toSafeHttpUrl(article?.url ?? null);
+    if (article === null || link === null) return;
+    window.open(link, "_blank", "noopener,noreferrer");
+    // 一覧から開いたときは閲覧がないので、押すたびに新しい記録（docs/decisions/activity.md の 6）
+    void reader.client
+      .recordLinkOpen({
+        articleId: article.id,
+        kind: "original",
+        url: link,
+        viewEventId: null,
+        userId: null,
+      })
+      .catch(() => {});
   }
 
   function askMarkAll() {

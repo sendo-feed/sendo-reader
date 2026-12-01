@@ -55,6 +55,7 @@ import {
   searchTerms,
 } from "./db/queries";
 import { clearSavedPages, countSavedPages, getSavedPage, listSavedPages } from "./db/saved-pages";
+import { type LinkKind, linkEventId, normalizeLinkUrl } from "./activity-links";
 import { migrate } from "./db/schema";
 import { deleteSetting, getSetting, setSetting } from "./db/settings";
 import { CURSOR_KEY } from "./db/synced";
@@ -201,6 +202,18 @@ export interface ArticleViewValues {
   activeMs: number;
   depth: number;
   touchedAt: number;
+}
+
+/** 元の記事を開いたこと、本文のリンクを押したこと（docs/decisions/activity.md の 6） */
+export interface LinkOpenInput {
+  articleId: string;
+  kind: LinkKind;
+  /** 開いた先の URL（整える前） */
+  url: string;
+  /** 閲覧の中で開いたなら、その閲覧のイベント ID。閲覧がなければ null */
+  viewEventId: string | null;
+  /** 閲覧を始めたときのユーザー。null なら今のユーザー */
+  userId: string | null;
 }
 
 const ALL_TABLES: ReadonlySet<Table> = new Set<Table>(TABLES);
@@ -818,6 +831,33 @@ export class ReaderCore {
    */
   async recordArticleView(view: ArticleViewValues): Promise<void> {
     await this.#writeArticleView(view, true);
+  }
+
+  /**
+   * 元の記事を開いたこと、本文のリンクを押したことを積む（docs/decisions/activity.md の 6）。
+   * URL は整えた文字列にし、http ／ https でないものと 2,048 文字を超えるものは積まない。閲覧の中で
+   * 開いたなら（viewEventId がある）、イベント ID は閲覧のイベント ID と URL から決め、同じ組なら
+   * 同じ ID にする。閲覧がなければ、押すたびに新しい ID にする。userId を渡したら、そのユーザーの
+   * ときだけ積む（閲覧を始めたときのユーザー）
+   */
+  async recordLinkOpen(input: LinkOpenInput): Promise<void> {
+    const url = normalizeLinkUrl(input.url);
+    if (url === null || this.#user === null) return;
+    const userId = input.userId ?? this.#user.id;
+    if (this.#user.id !== userId) return;
+    const id =
+      input.viewEventId === null ? crypto.randomUUID() : await linkEventId(input.viewEventId, url);
+    const openedAt = new Date(this.#now()).toISOString();
+    const session = this.#session.signal;
+    await this.#db.transaction(async (tx) => {
+      if (session.aborted || this.#user?.id !== userId) return;
+      await this.#enqueue(tx, {
+        kind: "recordActivity",
+        events: [
+          { id, type: "link_opened", articleId: input.articleId, openedAt, kind: input.kind, url },
+        ],
+      });
+    });
   }
 
   async #writeArticleView(input: ArticleViewValues, enqueue: boolean): Promise<void> {

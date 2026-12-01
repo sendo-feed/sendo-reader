@@ -207,3 +207,101 @@ test("前の版で積んだ開封の記録が残っていれば、送って捨�
   expect(await core.countPending()).toBe(0);
   expect(server.views.size).toBe(0);
 });
+
+test("閲覧の中で開いたリンクは、閲覧と URL から同じイベント ID になり、続きの閲覧でも同じになる", async () => {
+  const { core, server } = await setup();
+  const feed = server.subscribe({ url: "https://example.com/feed" });
+  const article = server.deliver(feed.id);
+  await core.sync();
+
+  const start = await core.beginArticleView(article.id);
+  const open = (url: string, kind: "original" | "body" = "body") =>
+    core.recordLinkOpen({
+      articleId: article.id,
+      kind,
+      url,
+      viewEventId: start.eventId,
+      userId: start.userId,
+    });
+  await open("https://Example.com/a?b=1");
+  await open("https://example.com/a?b=1");
+  // 種類は組に入れないので、同じ URL の元の記事は同じ ID
+  await open("https://example.com/a?b=1", "original");
+  // 開き直して続きになった閲覧でも同じ ID
+  server.advance(60_000);
+  const continued = await core.beginArticleView(article.id);
+  expect(continued.eventId).toBe(start.eventId);
+  await core.recordLinkOpen({
+    articleId: article.id,
+    kind: "body",
+    url: "https://example.com/a?b=1",
+    viewEventId: continued.eventId,
+    userId: continued.userId,
+  });
+  await open("https://example.com/other");
+  await core.sync();
+
+  const sent = server.activityRequests.flat();
+  expect(sent).toHaveLength(2);
+  expect(sent[0]).toMatchObject({
+    type: "link_opened",
+    articleId: article.id,
+    kind: "body",
+    url: "https://example.com/a?b=1",
+  });
+  expect(sent[0]?.id).toMatch(
+    /^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+  );
+  expect(sent[1]?.id).not.toBe(sent[0]?.id);
+  // 閲覧が 3 秒に満たなくても積む
+  expect(server.links.size).toBe(2);
+  expect(server.views.size).toBe(0);
+});
+
+test("閲覧のないリンクは押すたびに新しい ID にし、http ／ https でないものと 2,048 文字を超えるものは積まない", async () => {
+  const { core, server } = await setup();
+  const feed = server.subscribe({ url: "https://example.com/feed" });
+  const article = server.deliver(feed.id);
+  await core.sync();
+  const open = (url: string) =>
+    core.recordLinkOpen({
+      articleId: article.id,
+      kind: "original",
+      url,
+      viewEventId: null,
+      userId: null,
+    });
+
+  await open("https://example.com/post");
+  await open("https://example.com/post");
+  await open("mailto:someone@example.com");
+  await open("javascript:alert(1)");
+  await open("not a url");
+  const base = "https://example.com/";
+  await open(base + "a".repeat(2048 - base.length));
+  await open(base + "a".repeat(2049 - base.length));
+  await core.sync();
+
+  const sent = server.activityRequests.flat();
+  expect(sent.map((event) => ("url" in event ? event.url.length : 0))).toEqual([
+    base.length + 4,
+    base.length + 4,
+    2048,
+  ]);
+  expect(new Set(sent.map((event) => event.id)).size).toBe(3);
+});
+
+test("閲覧を始めたときと違うユーザーなら、リンクを開いたことを積まない", async () => {
+  const { core, server } = await setup();
+  const feed = server.subscribe({ url: "https://example.com/feed" });
+  const article = server.deliver(feed.id);
+  await core.sync();
+  await core.recordLinkOpen({
+    articleId: article.id,
+    kind: "body",
+    url: "https://example.com/x",
+    viewEventId: "e1",
+    userId: "someone-else",
+  });
+  expect(await core.countPending()).toBe(0);
+});
