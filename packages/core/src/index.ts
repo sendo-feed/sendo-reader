@@ -15,6 +15,7 @@ export {
   type Scope,
   type TokenPurpose,
 } from "./account";
+export { type LinkKind, MAX_LINK_URL_CHARS, normalizeLinkUrl } from "./activity-links";
 export {
   type AdminApi,
   type AdminBacklog,
@@ -112,7 +113,6 @@ export type {
   TagCandidateResult,
 } from "./online";
 export { ACCOUNT_CHANGED } from "./online";
-export { type LinkKind, MAX_LINK_URL_CHARS, normalizeLinkUrl } from "./activity-links";
 export {
   type ArticleViewStart,
   type ArticleViewValues,

@@ -1,4 +1,5 @@
 import { disconnectDiscord, getDiscord, unsubscribeDiscord } from "./account";
+import { type LinkKind, linkEventId, normalizeLinkUrl } from "./activity-links";
 import { ApiError, createSendoApi, type SendoApi } from "./api/client";
 import { BELL_WORDS_PROBLEMS, type BellWords, parseBellWords } from "./bell-words";
 import {
@@ -55,7 +56,6 @@ import {
   searchTerms,
 } from "./db/queries";
 import { clearSavedPages, countSavedPages, getSavedPage, listSavedPages } from "./db/saved-pages";
-import { type LinkKind, linkEventId, normalizeLinkUrl } from "./activity-links";
 import { migrate } from "./db/schema";
 import { deleteSetting, getSetting, setSetting } from "./db/settings";
 import { CURSOR_KEY } from "./db/synced";
@@ -841,16 +841,12 @@ export class ReaderCore {
    * 同じ ID になるよう、画面の窓口が作って渡す）にする。userId を渡したら、そのユーザーのときだけ
    * 積む（閲覧を始めたときのユーザー）
    */
-  async recordLinkOpen(
-    input: LinkOpenInput,
-    eventId: string = crypto.randomUUID(),
-  ): Promise<void> {
+  async recordLinkOpen(input: LinkOpenInput, eventId: string = crypto.randomUUID()): Promise<void> {
     const url = normalizeLinkUrl(input.url);
     if (url === null || this.#user === null) return;
     const userId = input.userId ?? this.#user.id;
     if (this.#user.id !== userId) return;
-    const id =
-      input.viewEventId === null ? eventId : await linkEventId(input.viewEventId, url);
+    const id = input.viewEventId === null ? eventId : await linkEventId(input.viewEventId, url);
     const openedAt = new Date(this.#now()).toISOString();
     const session = this.#session.signal;
     await this.#db.transaction(async (tx) => {
