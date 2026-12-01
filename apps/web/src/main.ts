@@ -111,6 +111,9 @@ if (location.pathname === AUTHORIZE_PATH) {
     open: (articleId) => {
       router.openNotified(articleId);
     },
+    openSystem: () => {
+      router.openSystemNotified();
+    },
   });
   onVisible = opens.onVisible;
 

@@ -834,7 +834,8 @@
           <LazyPage load={() => import("./ManageTags.svelte")} />
         {/key}
       {:else if router.view.kind === "system"}
-        {#key reader.user?.id}
+        <!-- 管理者への知らせを押したら、開き直したときと同じ状態から始める（push-receive.md の 7） -->
+        {#key `${reader.user?.id}:${router.systemNotified}`}
           <LazyPage load={() => import("./System.svelte")} />
         {/key}
       {:else if router.view.kind === "add"}

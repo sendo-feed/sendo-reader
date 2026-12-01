@@ -1,5 +1,5 @@
 import { type BrowserContext, expect, type Page, test } from "@playwright/test";
-import { FakeSendo, routeFakeSendo, signIn, type USER } from "./fake-sendo";
+import { FakeSendo, routeFakeSendo, signIn, USER } from "./fake-sendo";
 import { leading, openOtherVersion } from "./other-version";
 
 /**
@@ -1429,5 +1429,102 @@ test.describe("ベルを付けたときの勧め", () => {
         .getByRole("tabpanel")
         .getByText("通知は、ホーム画面に追加したアプリでだけ受けられます。", { exact: false }),
     ).toBeVisible();
+  });
+});
+
+/** sendo の決定（system-status.md の 11）の形の、管理者への健全性の知らせ */
+function healthPush(eventId: string, body: string) {
+  return {
+    web_push: 8030,
+    notification: {
+      title: "Backlog delay · feed-fetch",
+      body,
+      navigate: "https://reader.example/system",
+      tag: `health:${eventId}`,
+      data: { healthEventId: eventId },
+    },
+    app_badge: 0,
+    mutable: true,
+  };
+}
+
+test.describe("管理者への知らせを押したとき（docs/decisions/push-receive.md の 7）", () => {
+  test.beforeEach(async ({ context }) => {
+    await context.grantPermissions(["notifications"], { origin: "http://localhost:4173" });
+  });
+
+  test("通知を出して tag だけを覚え、押すと開いている画面で System の画面を開く。戻ると前の画面", async ({
+    page,
+    context,
+  }) => {
+    const server = new FakeSendo();
+    server.adminEmails.add(USER.email);
+    await routeFakeSendo(context, server);
+    await page.goto("/");
+    await signIn(page);
+    await expect(page.getByRole("button", { name: "Sign out", exact: true })).toBeVisible();
+
+    await deliverPush(context, page, healthPush("e1", "悪い状態が 20 分続き、危険です"));
+    await expect
+      .poll(() => shownNotifications(page))
+      .toEqual([
+        {
+          title: "Backlog delay · feed-fetch",
+          body: "悪い状態が 20 分続き、危険です",
+          tag: "health:e1",
+        },
+      ]);
+    expect(await rememberedTags(page)).toEqual([{ tag: "health:e1", at: expect.any(Number) }]);
+
+    await clickNotification(context, "health:e1");
+    await expect(page).toHaveURL(/\/system$/);
+    await expect(page.locator("main.system").getByRole("heading", { level: 1 })).toHaveText(
+      "System",
+    );
+    await expect.poll(() => shownNotifications(page)).toEqual([]);
+    expect(await rememberedTags(page)).toEqual([]);
+    // 履歴の項目を 1 つ足した（サイドバーの入口から開くときと同じ）
+    await page.goBack();
+    await expect(page).not.toHaveURL(/\/system$/);
+  });
+
+  test("読み込み直すと消えるものを出している画面（Settings）では移らず、新しい窓で /system を開く", async ({
+    page,
+    context,
+  }) => {
+    const server = new FakeSendo();
+    server.adminEmails.add(USER.email);
+    await routeFakeSendo(context, server);
+    await page.goto("/settings");
+    await signIn(page);
+    await deliverPush(context, page, healthPush("e1", "危険"));
+    await expect.poll(async () => (await shownNotifications(page)).length).toBe(1);
+    const openedWindows = await recordOpenWindow(context);
+    await clickNotification(context, "health:e1");
+    await expect.poll(openedWindows).toEqual(["/system"]);
+    await page.waitForTimeout(800);
+    await expect(page).toHaveURL(/\/settings$/);
+  });
+
+  test("System の画面で読み直しを止めていても、押すと開き直したときと同じに始め直す", async ({
+    page,
+    context,
+  }) => {
+    const server = new FakeSendo();
+    await routeFakeSendo(context, server);
+    await page.goto("/system");
+    await signIn(page);
+    const main = page.locator("main.system");
+    // 管理者でなかったので、読み直しを止めている
+    await expect(main.getByRole("alert")).toHaveText("この画面は管理者だけが見られます。");
+
+    // ADMIN_EMAILS を直したあとに届いた知らせを押す
+    server.adminEmails.add(USER.email);
+    await deliverPush(context, page, healthPush("e1", "危険"));
+    await expect.poll(async () => (await shownNotifications(page)).length).toBe(1);
+    await clickNotification(context, "health:e1");
+    await expect(main.getByRole("region", { name: "Backlogs" })).toContainText("feed-fetch");
+    await expect(main.getByRole("region", { name: "Recent issues" })).toBeVisible();
+    await expect(page).toHaveURL(/\/system$/);
   });
 });
