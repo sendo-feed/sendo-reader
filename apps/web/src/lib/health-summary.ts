@@ -26,7 +26,8 @@ export function healthStateBadge(state: string): { label: string; tone: string }
 /**
  * 全体の結論の 1 行。数は、危険、注意、unknown、知らない状態（other）の順に、0 でないものだけを「 · 」で並べる。
  * すべて ok なら All clear、悪いものも知らない状態もなく、ok と unknown があれば No issues に unknown の数を添え、
- * すべて unknown なら数だけにする。色は、危険があれば赤、危険がなく注意があれば黄、どちらもなければ付けない
+ * すべて unknown なら数だけにする。色は、危険があれば赤、危険がなく注意があれば黄、どちらもなければ付けない。
+ * 指標が 1 つもなければ区画ごと出さない（決定の 8）ので、空の一覧では呼ばない
  */
 export function healthConclusion(health: readonly AdminCurrentHealth[]): {
   text: string;

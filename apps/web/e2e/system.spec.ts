@@ -692,7 +692,7 @@ test("Health の指標を押すと、その区画まで送って焦点を移す�
   }
 });
 
-test("今の判定を返さない古い sendo では Health を出さず、今の状態が届く前と失敗したときも出さない", async ({
+test("今の判定を返さない古い sendo と、指標が 1 つもないときは Health を出さず、今の状態が読めないときも出さない", async ({
   page,
   context,
 }) => {
@@ -707,6 +707,12 @@ test("今の判定を返さない古い sendo では Health を出さず、今�
   await expect(main.getByRole("region", { name: "Backlogs" })).toContainText("feed-fetch");
   await expect(main.getByRole("region", { name: "Health" })).toHaveCount(0);
   await expect(main.getByRole("region", { name: "Recent issues" })).toBeVisible();
+
+  // 指標が 1 つもなければ、区画ごと出さない
+  server.adminStatus = { ...server.defaultAdminStatus(), health: [] };
+  await page.reload();
+  await expect(main.getByRole("region", { name: "Backlogs" })).toContainText("feed-fetch");
+  await expect(main.getByRole("region", { name: "Health" })).toHaveCount(0);
 
   // 今の状態が読めないときは、時刻と表示の場所に失敗の文を出し、Health は出さない
   const failing = new FakeSendo();
@@ -753,4 +759,39 @@ test("スマートフォンの幅では、Health を 2 列に並べ、横に流�
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
   );
   expect(overflow).toBe(0);
+});
+
+test("スマートフォンの幅で指標を押すと、移った先の見出しを上のバーの下に出す", async ({
+  page,
+  context,
+}) => {
+  const server = new FakeSendo();
+  server.adminEmails.add(USER.email);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await routeFakeSendo(context, server);
+  await page.goto("/system");
+  await signIn(page);
+
+  const health = page.locator("main.system").getByRole("region", { name: "Health" });
+  await expect(health.locator(".metrics > li")).toHaveCount(10);
+  for (const [name, heading] of [
+    ["Backlog delay", "Backlogs"],
+    ["Job queue delay", "Job queue"],
+    ["Sampling stalled", /^Collected/],
+  ] as const) {
+    await health.getByRole("button", { name: new RegExp(`^${name}`) }).click();
+    const focused = page.locator(":focus");
+    await expect(focused).toHaveText(heading);
+    // 移った先の上端が、固定したバーの下端より下にあり、その位置にあるのがバーではない
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const target = document.activeElement as HTMLElement;
+          const bar = document.querySelector(".bar") as HTMLElement;
+          const top = target.getBoundingClientRect().top;
+          return top >= bar.getBoundingClientRect().bottom && top < window.innerHeight;
+        }),
+      )
+      .toBe(true);
+  }
 });

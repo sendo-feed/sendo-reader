@@ -356,6 +356,14 @@
       padding: 1.5rem 1rem 2rem;
       overflow-y: visible;
     }
+
+    /*
+     * Health から移る先（tabindex="-1" の見出しと時刻の行。JobRuns の h3 を含む）を、ページの上に固定した
+     * バー（routes/Reader.svelte の .bar。高さ 3.25rem）の下に送る（docs/decisions/system.md の 8）
+     */
+    .system :global([tabindex="-1"]) {
+      scroll-margin-top: 3.75rem;
+    }
   }
 
   h1 {
