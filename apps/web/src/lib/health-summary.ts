@@ -11,7 +11,7 @@ import { truncate } from "./format";
 const STATES: Record<string, { label: string; tone: string }> = {
   critical: { label: "Critical", tone: "danger" },
   warning: { label: "Warning", tone: "warning" },
-  ok: { label: "OK", tone: "plain" },
+  ok: { label: "OK", tone: "success" },
   unknown: { label: "Unknown", tone: "muted" },
 };
 
@@ -26,12 +26,12 @@ export function healthStateBadge(state: string): { label: string; tone: string }
 /**
  * 全体の結論の 1 行。数は、危険、注意、unknown、知らない状態（other）の順に、0 でないものだけを「 · 」で並べる。
  * すべて ok なら All clear、悪いものも知らない状態もなく、ok と unknown があれば No issues に unknown の数を添え、
- * すべて unknown なら数だけにする。色は、危険があれば赤、危険がなく注意があれば黄、どちらもなければ付けない。
+ * すべて unknown なら数だけにする。色は、危険があれば赤、危険がなく注意があれば黄、All clear は緑で、ほかは付けない。
  * 指標が 1 つもなければ区画ごと出さない（決定の 8）ので、空の一覧では呼ばない
  */
 export function healthConclusion(health: readonly AdminCurrentHealth[]): {
   text: string;
-  tone: "danger" | "warning" | "plain";
+  tone: "danger" | "warning" | "success" | "plain";
 } {
   let critical = 0;
   let warning = 0;
@@ -53,7 +53,7 @@ export function healthConclusion(health: readonly AdminCurrentHealth[]): {
   ].filter((part): part is string => part !== null);
   const tone = critical > 0 ? "danger" : warning > 0 ? "warning" : "plain";
   if (critical > 0 || warning > 0 || other > 0) return { text: counts.join(" · "), tone };
-  if (unknown === 0) return { text: "All clear", tone };
+  if (unknown === 0) return { text: "All clear", tone: "success" };
   if (ok === 0) return { text: counts.join(" · "), tone };
   return { text: ["No issues", ...counts].join(" · "), tone };
 }

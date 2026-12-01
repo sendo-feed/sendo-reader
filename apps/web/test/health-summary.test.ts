@@ -29,10 +29,10 @@ const target = (name: string, state: string): AdminCurrentHealthTarget => ({
 });
 
 describe("全体の結論", () => {
-  test("すべて ok なら All clear（色なし）", () => {
+  test("すべて ok なら All clear（緑）", () => {
     expect(healthConclusion(states(...Array(10).fill("ok")))).toEqual({
       text: "All clear",
-      tone: "plain",
+      tone: "success",
     });
   });
 
@@ -81,7 +81,7 @@ describe("状態のバッジ", () => {
   test.each([
     ["critical", "Critical", "danger"],
     ["warning", "Warning", "warning"],
-    ["ok", "OK", "plain"],
+    ["ok", "OK", "success"],
     ["unknown", "Unknown", "muted"],
   ])("%s は %s（%s）", (state, label, tone) => {
     expect(healthStateBadge(state)).toEqual({ label, tone });

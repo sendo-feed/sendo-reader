@@ -63,7 +63,7 @@
    */
   const STATES: Record<string, { label: string; tone: string }> = {
     idle: { label: "Idle", tone: "idle" },
-    on_schedule: { label: "On schedule", tone: "plain" },
+    on_schedule: { label: "On schedule", tone: "success" },
     delay_expected: { label: "Delay expected", tone: "warning" },
     delayed: { label: "Delayed", tone: "danger" },
   };
@@ -493,10 +493,15 @@
     line-height: 1.5;
   }
 
-  /* 色だけに頼らず、言葉を必ず出す。黄と赤は、文字と枠に色を付ける */
+  /* 色だけに頼らず、言葉を必ず出す。緑・黄・赤は、文字と枠に色を付ける */
   .badge.idle {
     border-color: var(--border);
     color: var(--muted);
+  }
+
+  .badge.success {
+    border-color: var(--success);
+    color: var(--success);
   }
 
   .badge.warning {

@@ -27,6 +27,11 @@
   /* 遅れの見込み（System の画面の Delay expected。docs/decisions/system.md の 3）。背景との対比は 4.5:1 以上 */
   --warning: #8a5a00;
   /*
+   * 正常（System の画面の On schedule、OK、All clear。docs/decisions/system.md の 3・8）。背景との対比は 4.5:1
+   * 以上。押せるものの青緑（--accent）と見分けられるよう、黄に寄せた緑にする
+   */
+  --success: #357a1a;
+  /*
    * 翻訳のラベルの言語の枠（docs/decisions/translation.md の 1）。どの言語も同じ色で、文字との対比は 7:1 以上。
    * 線は、選んでいる行（--selected）やマウスで指している行（--hover）の上でも枠の形が分かる濃さにする
    */
@@ -98,6 +103,7 @@
   --on-accent: #06221f;
   --danger: #f97066;
   --warning: #e3b341;
+  --success: #8bd15f;
   --language-chip: #203a5e;
   --language-chip-border: #44699c;
   --on-language-chip: #c4dafa;
@@ -126,6 +132,7 @@
     --on-accent: #06221f;
     --danger: #f97066;
     --warning: #e3b341;
+    --success: #8bd15f;
     --language-chip: #203a5e;
     --language-chip-border: #44699c;
     --on-language-chip: #c4dafa;
