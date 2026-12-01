@@ -120,8 +120,8 @@ async function showPush(event: PushEvent): Promise<void> {
     }
     return;
   }
-  // navigate は届いた値を使わず、tag の記事の ID から、自分のオリジンの URL を組み立てる。宣言型の
-  // push で出し直すときに navigate がないと、例外になる
+  // navigate は届いた値を使わず、tag から、自分のオリジンの URL を組み立てる（ベルの通知は記事の URL、
+  // 管理者への知らせは System の画面。7）。宣言型の push で出し直すときに navigate がないと、例外になる
   const options: NotificationOptionsWithNavigate = {
     tag: payload.tag,
     data: payload.data,

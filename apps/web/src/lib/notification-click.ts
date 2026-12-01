@@ -1,15 +1,19 @@
 import { isSendoPath } from "../../sendo-paths";
 import {
   articleIdFromTag,
+  isHealthTag,
   notificationPath,
   OPEN_ARTICLE,
   OPEN_ARTICLE_WAIT_MS,
+  OPEN_SYSTEM,
   type OpenArticleMessage,
+  type OpenSystemMessage,
 } from "./notification";
 import { canReloadPage } from "./reload-paths";
 
 /**
- * 押された通知の記事を開く（docs/decisions/push-receive.md の 3）。Service Worker（sw/sw.ts）の
+ * 押された通知の記事を開く（docs/decisions/push-receive.md の 3）。管理者への知らせなら、同じ道で System の
+ * 画面を開く（7）。Service Worker（sw/sw.ts）の
  * notificationclick から呼ぶ。Service Worker の型（webworker）と画面の型（dom）の両方で調べるので、
  * 使うものだけを形で受ける（テストでは、にせものを渡す）。
  */
@@ -17,7 +21,7 @@ import { canReloadPage } from "./reload-paths";
 /** 開いている窓（WindowClient のうち、使うところ） */
 export interface WindowLike {
   readonly url: string;
-  postMessage(message: OpenArticleMessage, transfer: Transferable[]): void;
+  postMessage(message: OpenArticleMessage | OpenSystemMessage, transfer: Transferable[]): void;
   focus(): Promise<unknown>;
 }
 
@@ -40,10 +44,16 @@ export async function openFromNotification(
 ): Promise<void> {
   await env.forgetTag(tag).catch(() => {});
   const articleId = articleIdFromTag(tag);
-  if (articleId !== null) {
+  const message: (() => OpenArticleMessage | OpenSystemMessage) | null =
+    articleId !== null
+      ? () => ({ type: OPEN_ARTICLE, articleId, sentAt: Date.now() })
+      : isHealthTag(tag)
+        ? () => ({ type: OPEN_SYSTEM, sentAt: Date.now() })
+        : null;
+  if (message !== null) {
     try {
       const client = await readerWindow(env);
-      if (client !== null && (await askToOpen(client, articleId))) {
+      if (client !== null && (await askToOpen(client, message()))) {
         await client.focus().catch(() => {});
         return;
       }
@@ -69,8 +79,14 @@ async function readerWindow(env: NotificationClickEnvironment): Promise<WindowLi
   );
 }
 
-/** 画面に記事を開かせ、受けたことが返ったら true。断られた、待つ時間を過ぎた、送れなかったら false */
-function askToOpen(client: WindowLike, articleId: string): Promise<boolean> {
+/**
+ * 画面に記事（か System の画面）を開かせ、受けたことが返ったら true。断られた、待つ時間を過ぎた、
+ * 送れなかったら false
+ */
+function askToOpen(
+  client: WindowLike,
+  message: OpenArticleMessage | OpenSystemMessage,
+): Promise<boolean> {
   return new Promise((resolve) => {
     const channel = new MessageChannel();
     const finish = (accepted: boolean) => {
@@ -82,7 +98,6 @@ function askToOpen(client: WindowLike, articleId: string): Promise<boolean> {
     channel.port1.onmessage = (event: MessageEvent) => {
       finish((event.data as { accepted?: unknown } | null)?.accepted === true);
     };
-    const message: OpenArticleMessage = { type: OPEN_ARTICLE, articleId, sentAt: Date.now() };
     try {
       client.postMessage(message, [channel.port2]);
     } catch {

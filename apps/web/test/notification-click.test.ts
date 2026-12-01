@@ -2,7 +2,9 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import {
   OPEN_ARTICLE,
   OPEN_ARTICLE_WAIT_MS,
+  OPEN_SYSTEM,
   type OpenArticleMessage,
+  type OpenSystemMessage,
 } from "../src/lib/notification";
 import {
   type NotificationClickEnvironment,
@@ -19,7 +21,7 @@ const ARTICLE_PATH = "/?article=article-1&from=notification";
  * 答えず、throw は知らせを受けられない）。前に出した回数を数える
  */
 function fakeWindow(url: string, answer: "accept" | "decline" | "silent" | "throw" = "accept") {
-  const messages: OpenArticleMessage[] = [];
+  const messages: (OpenArticleMessage | OpenSystemMessage)[] = [];
   let focused = 0;
   let delivered = () => {};
   const received = new Promise<void>((resolve) => {
@@ -145,5 +147,45 @@ describe("押された通知の記事を開く", () => {
     await openFromNotification(env, "bell::article-1");
     expect(events).toEqual(["forget bell::article-1", "openWindow /"]);
     expect(reader.messages).toEqual([]);
+  });
+});
+
+describe("押された管理者への知らせで System の画面を開く（docs/decisions/push-receive.md の 7）", () => {
+  const HEALTH = "health:event-1";
+
+  test("覚えた tag を外してから、開いている reader の画面に System の画面を開かせ、受けたら前に出す", async () => {
+    const first = fakeWindow("/?folder=f1");
+    const { env, events } = setup([first.window]);
+    await openFromNotification(env, HEALTH);
+    expect(events).toEqual([`forget ${HEALTH}`, "windows"]);
+    // 中身は送った時刻だけ（記録の ID も、通知の中身も入れない）
+    expect(first.messages).toEqual([{ type: OPEN_SYSTEM, sentAt: expect.any(Number) }]);
+    expect(first.focused()).toBe(1);
+  });
+
+  test("選べる画面がない、断られた、読み込み直すと消えるものを出している画面だけなら、新しい窓で /system を開く", async () => {
+    for (const windows of [
+      [],
+      [fakeWindow("/", "decline").window],
+      [fakeWindow("/settings").window],
+    ]) {
+      const { env, events } = setup(windows);
+      await openFromNotification(env, HEALTH);
+      expect(events.at(-1)).toBe("openWindow /system");
+    }
+  });
+
+  test("health: で始まれば ID がなくても System の画面を開く。知らない形の tag は reader の先頭を開く（開かせる知らせは送らない）", async () => {
+    const empty = fakeWindow("/");
+    const health = setup([empty.window]);
+    await openFromNotification(health.env, "health:");
+    expect(empty.messages).toEqual([{ type: OPEN_SYSTEM, sentAt: expect.any(Number) }]);
+    for (const tag of ["storage:x"]) {
+      const first = fakeWindow("/");
+      const { env, events } = setup([first.window]);
+      await openFromNotification(env, tag);
+      expect(first.messages).toEqual([]);
+      expect(events.at(-1)).toBe("openWindow /");
+    }
   });
 });

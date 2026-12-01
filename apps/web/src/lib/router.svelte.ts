@@ -1,5 +1,5 @@
 import { CAPTURE_PATH } from "./bookmarklet";
-import { articlePath, takeNotificationMark } from "./notification";
+import { articlePath, SYSTEM_PATH, takeNotificationMark } from "./notification";
 import { noteNotificationOpen } from "./notification-open";
 import { parseXPostSizes, type XPostSize } from "./x-post-size";
 
@@ -242,6 +242,22 @@ class Router {
    * 増やし、画面（Reader.svelte）に範囲の確かめをやり直させる
    */
   notified = $state(0);
+
+  /**
+   * 管理者への知らせから System の画面を開いた回数（docs/decisions/push-receive.md の 7）。画面（Reader.svelte）は
+   * これを鍵にして System の画面を作り直し、開き直したときと同じ状態から始める（もう出していても、止めた
+   * 読み直しを解き、期間を 24h に戻し、すべての区画を読み直す）
+   */
+  systemNotified = $state(0);
+
+  /**
+   * 管理者への知らせから System の画面を開く。出していなければ、サイドバーの入口から開くときと同じく履歴の
+   * 項目を足して移る。もう出していれば移らず、作り直させる
+   */
+  openSystemNotified(): void {
+    this.systemNotified += 1;
+    if (this.view.kind !== "system") this.navigate(SYSTEM_PATH);
+  }
 
   /**
    * 通知から記事を開く（通知から開こうとした記事として覚えてから、記事の URL へ移る。

@@ -1,5 +1,6 @@
 /**
- * ベルの通知（docs/decisions/push-receive.md の 2〜6）。Service Worker（sw/sw.ts）と画面の両方が使う。
+ * ベルの通知と、sendo の管理者への健全性の知らせ（docs/decisions/push-receive.md の 2〜7）。Service Worker
+ * （sw/sw.ts）と画面の両方が使う。
  * ブラウザーでも Service Worker でも動く（画面だけの API を使わない）。
  *
  * 中身の形は sendo の決定（notifications.md の 14）が正。title と body は信頼できない文字で、通知に
@@ -10,7 +11,7 @@
 export interface PushPayload {
   title: string;
   body: string | undefined;
-  /** bell:<ベルの ID>:<記事の ID> */
+  /** bell:<ベルの ID>:<記事の ID>（ベルの通知）か health:<記録の ID>（管理者への知らせ） */
   tag: string;
   data: unknown;
 }
@@ -68,6 +69,17 @@ export function articleIdFromTag(tag: string): string | null {
   return articleId === "" ? null : articleId;
 }
 
+/**
+ * 管理者への健全性の知らせの tag（health:<記録の ID>。sendo の system-status.md の 11）か。health: で始まれば
+ * そうとみなす。記録の ID は使わない（どの記録かで開く場所を変えない。push-receive.md の 3・7）
+ */
+export function isHealthTag(tag: string): boolean {
+  return tag.startsWith("health:");
+}
+
+/** 管理者への知らせを押したときに開く、System の画面のパス（docs/decisions/system.md の 1） */
+export const SYSTEM_PATH = "/system";
+
 /** reader が記事を開く URL（/?article=<記事の ID>）。値は URLSearchParams で符号化する */
 export function articlePath(articleId: string): string {
   return `/?${new URLSearchParams({ article: articleId })}`;
@@ -79,9 +91,11 @@ const FROM_NOTIFICATION = "notification";
 
 /**
  * 通知を押したときに開く、自分のオリジンの URL（出し直した通知の navigate と openWindow）。記事の URL に、
- * 通知から開いたことの印を付ける。tag を読めなければ reader の先頭（印は付けない）
+ * 通知から開いたことの印を付ける。管理者への知らせは System の画面（印は付けない）。tag を読めなければ
+ * reader の先頭（印は付けない）
  */
 export function notificationPath(tag: string): string {
+  if (isHealthTag(tag)) return SYSTEM_PATH;
   const articleId = articleIdFromTag(tag);
   if (articleId === null) return "/";
   return `/?${new URLSearchParams({ article: articleId, [FROM_PARAM]: FROM_NOTIFICATION })}`;
@@ -134,4 +148,24 @@ export function isOpenArticleMessage(value: unknown): value is OpenArticleMessag
     message.articleId !== "" &&
     typeof message.sentAt === "number"
   );
+}
+
+/**
+ * Service Worker が、押された管理者への知らせで System の画面を開かせる知らせ（docs/decisions/push-receive.md
+ * の 7）。記事を開かせる知らせとは別の名前にする（記事を開かせる知らせしか知らない古い版の画面は答えず、
+ * Service Worker が新しい窓で開く）。中身は送った時刻だけで、通知の中身や tag は入れない（6）。画面は知らせに
+ * 付けたポートで OpenArticleReply と同じ形の答えを返す。待つ時間と上限は、記事を開かせる知らせと同じ
+ */
+export const OPEN_SYSTEM = "sendo-reader:open-system";
+
+export interface OpenSystemMessage {
+  type: typeof OPEN_SYSTEM;
+  /** Service Worker が送った時刻（ミリ秒） */
+  sentAt: number;
+}
+
+export function isOpenSystemMessage(value: unknown): value is OpenSystemMessage {
+  if (typeof value !== "object" || value === null) return false;
+  const message = value as Partial<OpenSystemMessage>;
+  return message.type === OPEN_SYSTEM && typeof message.sentAt === "number";
 }

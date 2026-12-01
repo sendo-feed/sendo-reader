@@ -1,13 +1,16 @@
 import {
   articleIdFromTag,
+  isHealthTag,
   isOpenArticleMessage,
+  isOpenSystemMessage,
   OPEN_ARTICLE_MAX_AGE_MS,
   type OpenArticleReply,
 } from "./notification";
 import type { ShownTag } from "./notification-store";
 
 /**
- * 押された通知の記事を、開いている画面で開く（docs/decisions/push-receive.md の 3・4）。
+ * 押された通知の記事を、開いている画面で開く（docs/decisions/push-receive.md の 3・4）。管理者への健全性の
+ * 知らせなら、同じ道で System の画面を開く（7）。
  *
  * - 押したことが Service Worker に届いたら（notificationclick）、Service Worker が知らせてくるので、
  *   読み込み直すと消えるものを出していなければ受け、その記事へ移る
@@ -61,6 +64,11 @@ export interface NotificationOpenEnvironment {
   canOpen(): boolean;
   /** 記事を開く（/?article=<記事の ID> へ移る） */
   open(articleId: string): void;
+  /**
+   * System の画面を、開き直したときと同じ状態から開く（管理者への知らせ。docs/decisions/push-receive.md の
+   * 7）。もう出していれば、移らずに始め直す
+   */
+  openSystem(): void;
 }
 
 /**
@@ -71,13 +79,19 @@ export function watchNotificationOpens(env: NotificationOpenEnvironment): {
   onVisible(reloading: boolean): void;
 } {
   env.serviceWorker?.addEventListener("message", (event) => {
-    if (!isOpenArticleMessage(event.data)) return;
+    const data: unknown = event.data;
+    const article = isOpenArticleMessage(data) ? data : null;
+    const system = isOpenSystemMessage(data) ? data : null;
+    const message = article ?? system;
+    if (message === null) return;
     const port = event.ports[0];
     if (port === undefined) return;
     // 古い知らせを断る（Service Worker が待つのをやめて新しい窓で開いたあとに移ると、2 か所で開く）
-    const accepted = env.now() - event.data.sentAt <= OPEN_ARTICLE_MAX_AGE_MS && env.canOpen();
+    const accepted = env.now() - message.sentAt <= OPEN_ARTICLE_MAX_AGE_MS && env.canOpen();
     port.postMessage({ accepted } satisfies OpenArticleReply);
-    if (accepted) env.open(event.data.articleId);
+    if (!accepted) return;
+    if (article !== null) env.open(article.articleId);
+    else env.openSystem();
   });
   env.serviceWorker?.startMessages();
 
@@ -114,6 +128,7 @@ async function compareVanished(env: NotificationOpenEnvironment, open: boolean):
   if (!open || only === undefined || vanished.length !== 1 || !env.canOpen()) return;
   const articleId = articleIdFromTag(only.tag);
   if (articleId !== null) env.open(articleId);
+  else if (isHealthTag(only.tag)) env.openSystem();
 }
 
 /** 通知から開こうとした記事（選んでいるワークスペースの範囲の外なら、知らせを出す） */

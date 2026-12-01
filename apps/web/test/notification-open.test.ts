@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { OPEN_ARTICLE, OPEN_ARTICLE_MAX_AGE_MS } from "../src/lib/notification";
+import { OPEN_ARTICLE, OPEN_ARTICLE_MAX_AGE_MS, OPEN_SYSTEM } from "../src/lib/notification";
 import {
   leaveNotificationOpen,
   type NotificationOpenEnvironment,
@@ -29,6 +29,7 @@ function setup(
     visibility: options.visibility ?? "visible",
     canOpen: true,
     opened: [] as string[],
+    systemOpened: 0,
     replies: [] as unknown[],
   };
   const container = new EventTarget();
@@ -51,6 +52,9 @@ function setup(
     vanishedOpens: options.vanishedOpens ?? true,
     canOpen: () => state.canOpen,
     open: (articleId) => state.opened.push(articleId),
+    openSystem: () => {
+      state.systemOpened += 1;
+    },
   };
   const watcher = watchNotificationOpens(env);
   /** Service Worker が、押された通知の記事を開かせる知らせを送る */
@@ -62,10 +66,18 @@ function setup(
     Object.defineProperty(event, "ports", { value: [port] });
     container.dispatchEvent(event);
   };
+  /** Service Worker が、押された管理者への知らせで System の画面を開かせる知らせを送る */
+  const postSystem = (sentAt: number) => {
+    const port = { postMessage: (reply: unknown) => state.replies.push(reply) };
+    const event = new MessageEvent("message", { data: { type: OPEN_SYSTEM, sentAt } });
+    Object.defineProperty(event, "ports", { value: [port] });
+    container.dispatchEvent(event);
+  };
   return {
     state,
     watcher,
     post,
+    postSystem,
     started: () => started,
     advance: (ms: number) => {
       now += ms;
@@ -235,5 +247,51 @@ describe("通知から開こうとした記事", () => {
     noteNotificationOpen("a1");
     leaveNotificationOpen("a1");
     expect(takeNotificationOpen("a1")).toBe(false);
+  });
+});
+
+describe("管理者への知らせ（docs/decisions/push-receive.md の 7）", () => {
+  test("Service Worker の知らせを受けたら、受けたことを返して System の画面を開く。古い知らせと、消えるものを出している画面は断る", () => {
+    const app = setup();
+    app.postSystem(10_000 - 100);
+    app.postSystem(10_000 - OPEN_ARTICLE_MAX_AGE_MS - 1);
+    app.state.canOpen = false;
+    app.postSystem(10_000);
+    expect(app.state.replies).toEqual([
+      { accepted: true },
+      { accepted: false },
+      { accepted: false },
+    ]);
+    expect(app.state.systemOpened).toBe(1);
+    expect(app.state.opened).toEqual([]);
+  });
+
+  test("前に出たときに 1 件だけ消えた通知が管理者への知らせなら、System の画面を開く", async () => {
+    const app = setup({
+      remembered: [{ tag: "health:e1", at: 1 }],
+      shown: ["health:e1"],
+    });
+    await settle();
+    app.state.shown = [];
+    app.watcher.onVisible(false);
+    await settle();
+    expect(app.state.systemOpened).toBe(1);
+    expect(app.state.remembered).toEqual([]);
+  });
+
+  test("ベルの通知と管理者への知らせが 2 件消えていたら、どちらも開かない", async () => {
+    const app = setup({
+      remembered: [
+        { tag: tag("a1"), at: 1 },
+        { tag: "health:e1", at: 2 },
+      ],
+      shown: [tag("a1"), "health:e1"],
+    });
+    await settle();
+    app.state.shown = [];
+    app.watcher.onVisible(false);
+    await settle();
+    expect(app.state.systemOpened).toBe(0);
+    expect(app.state.opened).toEqual([]);
   });
 });
