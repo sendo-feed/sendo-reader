@@ -15,9 +15,11 @@ import { parseXPostSizes, type XPostSize } from "./x-post-size";
  * - /tags/:id        タグで絞った一覧（docs/decisions/tags.md の 6）
  * - /manage          購読の管理（追加、フォルダ、OPML の取り込み）
  * - /manage/tags     Manage semantic tags（タグの候補。docs/decisions/tags.md の 8）
+ * - /dashboard?period=<期間> Dashboard（読書のふり返り。docs/decisions/dashboard.md。Today は期間を付けない）
+ * - /system          System（sendo の管理者だけ。docs/decisions/system.md）
  * - /add             ブックマークレットから渡されたページを追加
  * - /settings        設定（アクセストークンと OAuth の許可。docs/decisions/account.md）
- * 開いている記事は ?article=<id> に持つ。
+ * 開いている記事は ?article=<id> に持つ（Dashboard の記事は、一覧を持たない記事の画面）。
  *
  * 画面の状態のうち、共有しても意味のあるもの（どの画面か、探す言葉、開いている記事）は URL に、
  * その画面のどこを見ていたか（一覧と記事の位置）は履歴の項目（history.state）に持つ。どちらも、
@@ -35,6 +37,7 @@ export type View =
   | { kind: "tag"; id: string }
   | { kind: "manage" }
   | { kind: "manageTags" }
+  | { kind: "dashboard" }
   | { kind: "system" }
   | { kind: "add" }
   | { kind: "settings" };
@@ -185,6 +188,7 @@ class Router {
     if (path === "/search") return { kind: "search" };
     if (path === "/manage") return { kind: "manage" };
     if (path === "/manage/tags") return { kind: "manageTags" };
+    if (path === "/dashboard") return { kind: "dashboard" };
     if (path === "/system") return { kind: "system" };
     if (path === CAPTURE_PATH) return { kind: "add" };
     // sendo は OAuth の state が無効だと、returnTo を使わず / に戻す。
@@ -213,6 +217,18 @@ class Router {
   setSearchQuery(query: string): void {
     const next = new URL("/search", location.href);
     if (query !== "") next.searchParams.set("q", query);
+    history.replaceState({ key: this.#key }, "", next);
+    this.#entered = {};
+    this.url = next;
+  }
+
+  /**
+   * Dashboard の期間を替える（docs/decisions/dashboard.md の 4）。null は Today で、クエリに付けない。打つたびに
+   * 履歴を足さないよう、探す言葉と同じく置き換える
+   */
+  setDashboardPeriod(period: string | null): void {
+    const next = new URL("/dashboard", location.href);
+    if (period !== null) next.searchParams.set("period", period);
     history.replaceState({ key: this.#key }, "", next);
     this.#entered = {};
     this.url = next;
@@ -433,6 +449,8 @@ export function viewHref(view: View): string {
       return "/manage";
     case "manageTags":
       return "/manage/tags";
+    case "dashboard":
+      return "/dashboard";
     case "system":
       return "/system";
     case "add":

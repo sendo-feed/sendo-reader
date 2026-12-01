@@ -36,6 +36,7 @@
     scopeChecking = false,
     list,
     onstep,
+    standalone = false,
     onmenu,
     onpeek = () => {},
     onviewchange = () => {},
@@ -45,6 +46,11 @@
     list: ArticleListState;
     /** 一覧の前（-1）・次（1）の記事に移る */
     onstep: (delta: 1 | -1) => Promise<void> | void;
+    /**
+     * 一覧を持たない記事の画面（Dashboard から開いた記事。docs/decisions/dashboard.md の 6）。前後の記事への移動
+     * （ボタンとスワイプ）を出さない
+     */
+    standalone?: boolean;
     onmenu: () => void;
     /** スワイプで戻る間、記事の後ろに一覧を見せる（true）・見せるのをやめる（false） */
     onpeek?: (on: boolean) => void;
@@ -988,6 +994,8 @@
   /** その向き（dx が正なら右へ）のスワイプに割り当てた操作 */
   function actionFor(dx: number, current: Gesture): ArticleSwipe {
     const action = dx < 0 ? current.articleLeft : current.articleRight;
+    // 一覧を持たない記事の画面には、前後の記事がない
+    if (standalone && (action === "next" || action === "previous")) return "none";
     // 途中で記事が替わった場合も、スワイプを始めた記事以外のリンクを開かない
     if (
       action === "open" &&
@@ -1434,24 +1442,26 @@
       >
         <Icon name="close" />
       </button>
-      <button
-        type="button"
-        class="icon-button"
-        aria-label="Previous"
-        title="Previous (k)"
-        onclick={() => onstep(-1)}
-      >
-        <Icon name="arrowUp" />
-      </button>
-      <button
-        type="button"
-        class="icon-button"
-        aria-label="Next"
-        title="Next (j)"
-        onclick={() => onstep(1)}
-      >
-        <Icon name="arrowDown" />
-      </button>
+      {#if !standalone}
+        <button
+          type="button"
+          class="icon-button"
+          aria-label="Previous"
+          title="Previous (k)"
+          onclick={() => onstep(-1)}
+        >
+          <Icon name="arrowUp" />
+        </button>
+        <button
+          type="button"
+          class="icon-button"
+          aria-label="Next"
+          title="Next (j)"
+          onclick={() => onstep(1)}
+        >
+          <Icon name="arrowDown" />
+        </button>
+      {/if}
       <span class="spacer"
         >{#if saveError !== null}
           <span class="error" role="alert">{saveError}</span>

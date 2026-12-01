@@ -24,6 +24,7 @@ export function openListScope(view: View, searchQuery: string): ArticleScope | n
     case "recentlyRead":
     case "manage":
     case "manageTags":
+    case "dashboard":
     case "system":
     case "add":
     case "settings":

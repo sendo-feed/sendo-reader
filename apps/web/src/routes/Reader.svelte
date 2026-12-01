@@ -32,6 +32,12 @@
 
   const reader = useReader();
   const list = new ArticleListState(reader.client);
+  /**
+   * Dashboard から開いた記事の画面の一覧（docs/decisions/dashboard.md の 6）。一覧を持たないので、何も出さない一覧に
+   * しておく（前後の記事への移動はない）
+   */
+  const noList = new ArticleListState(reader.client);
+  void noList.show(null);
 
   /** 狭い画面で、左のメニューを開いている */
   let menuOpen = $state(false);
@@ -273,6 +279,7 @@
     switch (view.kind) {
       case "manage":
       case "manageTags":
+      case "dashboard":
       case "system":
       case "add":
       case "settings":
@@ -365,6 +372,9 @@
     };
   });
 
+  /** Dashboard から開いた、一覧を持たない記事の画面（docs/decisions/dashboard.md の 6） */
+  const dashboardArticle = $derived(router.view.kind === "dashboard" && router.articleId !== null);
+
   const pageTitle = $derived(
     listing?.title ??
       (router.view.kind === "add"
@@ -373,9 +383,11 @@
           ? "Manage feeds"
           : router.view.kind === "manageTags"
             ? "Manage semantic tags"
-            : router.view.kind === "system"
-              ? "System"
-              : "Settings"),
+            : router.view.kind === "dashboard"
+              ? "Dashboard"
+              : router.view.kind === "system"
+                ? "System"
+                : "Settings"),
   );
 
   // タブの名前に、未読の数を出す
@@ -783,6 +795,15 @@
         else router.openArticle(null);
       },
     };
+    if (dashboardArticle) {
+      // Dashboard から開いた記事の画面には、前後の記事への移動はない（docs/decisions/dashboard.md の 6）
+      Object.assign(actions, {
+        m: () => toggleCurrent("readAt"),
+        s: () => toggleCurrent("starredAt"),
+        v: openOriginal,
+        t: () => articleView?.toggleTranslation(),
+      });
+    }
     if (listing !== null) {
       Object.assign(actions, {
         j: () => void step(1),
@@ -833,10 +854,24 @@
     tabindex="-1"
     onclick={() => (menuOpen = false)}
   ></button>
-  {#if listing === null}
+  {#if dashboardArticle}
+    <!-- 一覧を持たない記事の画面。閉じる操作と Esc は履歴を 1 つ戻し、同じ期間の Dashboard に戻る -->
+    {#key reader.user?.id}
+      <ArticleView
+        bind:this={articleView}
+        articleId={detailArticleId}
+        scopeChecking={detailChecking}
+        list={noList}
+        onstep={() => {}}
+        standalone
+        onmenu={openSidebarFromArticle}
+        onviewchange={rememberPosition}
+      />
+    {/key}
+  {:else if listing === null}
     <div class="page">
       <div class="bar">{pageTitle}</div>
-      <!-- 購読の管理、Manage semantic tags、System、設定は、開いたときに読み込む（docs/decisions/performance.md の 1） -->
+      <!-- 購読の管理、Manage semantic tags、Dashboard、System、設定は、開いたときに読み込む（docs/decisions/performance.md の 1） -->
       {#if router.view.kind === "manage"}
         {#key reader.user?.id}
           <LazyPage load={() => import("./Manage.svelte")} />
@@ -844,6 +879,10 @@
       {:else if router.view.kind === "manageTags"}
         {#key reader.user?.id}
           <LazyPage load={() => import("./ManageTags.svelte")} />
+        {/key}
+      {:else if router.view.kind === "dashboard"}
+        {#key reader.user?.id}
+          <LazyPage load={() => import("./Dashboard.svelte")} />
         {/key}
       {:else if router.view.kind === "system"}
         <!-- 管理者への知らせを押したら、開き直したときと同じ状態から始める（push-receive.md の 7） -->

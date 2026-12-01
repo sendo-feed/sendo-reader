@@ -357,6 +357,8 @@
     <div class="links" data-admin-entry={adminEntry.status}>
       {@render item({ kind: "manage" }, "Manage feeds", 0, "rss")}
       {@render item({ kind: "manageTags" }, "Manage semantic tags", 0, "tag")}
+      <!-- 読書のふり返り。すべての利用者に出す（docs/decisions/dashboard.md の 1） -->
+      {@render item({ kind: "dashboard" }, "Dashboard", 0, "chart")}
       {#if adminEntry.visible}
         <!-- セルフホストした Sendo の管理者だけに出す入口。Admin のラベルで、ほかの入口と見分ける -->
         <a
