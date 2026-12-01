@@ -3615,6 +3615,71 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/health-events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 健全性の記録（管理者だけ）
+         * @description 10 分ごとの標本で判定した、管理者が対処すべき健全性の指標の悪い状態を、1 回ごとに 1 行で、新しい順（始めた時刻の降順）に返す（docs/decisions/system-status.md の 8〜10）。次のページがあれば nextCursor を返す。
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description 前の応答の nextCursor */
+                    cursor?: string;
+                    /** @description 1 回に返す行の数（既定 20） */
+                    limit?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 健全性の記録 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            events: components["schemas"]["AdminHealthEvent"][];
+                            nextCursor: string | null;
+                        };
+                    };
+                };
+                /** @description 入力が正しくない */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description 管理者でない（ADMIN_EMAILS にメールがない） */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/job-runs/summary": {
         parameters: {
             query?: never;
@@ -4469,6 +4534,42 @@ export interface components {
             startedAt: string;
             /** Format: date-time */
             finishedAt: string;
+        };
+        AdminHealthEvent: {
+            id: string;
+            /** @description 指標の名前（英語の固定の名前。今は backlog-delay だけ）。指標は今後増えるので、知らない値も文字のまま扱う */
+            metric: string;
+            /** @description 指標の中の対象（backlog-delay なら積み残しの仕組みの名前）。分けない指標は空文字 */
+            target: string;
+            /**
+             * @description この 1 回でいちばん悪かった状態。warning（注意）か critical（危険）
+             * @enum {string}
+             */
+            state: "warning" | "critical";
+            /**
+             * @description 最後に当てた悪い標本の状態。warning か critical
+             * @enum {string}
+             */
+            lastState: "warning" | "critical";
+            /**
+             * Format: date-time
+             * @description 悪い状態になった最初の標本の時刻
+             */
+            startedAt: string;
+            /**
+             * Format: date-time
+             * @description 最後に悪かった標本の時刻
+             */
+            lastBadAt: string;
+            /**
+             * Format: date-time
+             * @description 悪い状態でなくなった最初の標本の時刻。続いている間は null
+             */
+            endedAt: string | null;
+            /** @description いちばん悪かった値（悪いほど大きい）。求められなければ null */
+            worstValue: number | null;
+            /** @description 値の単位（英語の固定の名前。backlog-delay は minutes）。値がなければ null。単位は今後増えうる */
+            unit: string | null;
         };
         AdminJobRunBucket: {
             /**

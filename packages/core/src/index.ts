@@ -18,6 +18,7 @@ export {
 export {
   type AdminApi,
   type AdminBacklog,
+  type AdminHealthEvent,
   type AdminJobAttempt,
   type AdminJobQueueType,
   type AdminJobRun,
@@ -38,6 +39,7 @@ export {
   isAdminRequired,
   isAdminUnavailable,
   jobAttempts,
+  RECENT_HEALTH_EVENTS,
 } from "./admin";
 export { ApiError, type ApiErrorKind } from "./api/errors";
 export {

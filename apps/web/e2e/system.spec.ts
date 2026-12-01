@@ -207,8 +207,12 @@ test("読めなかったら Retry を出し、一度出したあとで読めな�
   // ログインが切れたら、前の値を残したまま、ほかの画面と同じく Sign in again を出す
   server.sessions.clear();
   await page.clock.runFor(15_000);
-  await expect(main.getByRole("alert")).toContainText("ログインが切れました。");
-  await expect(main.getByRole("button", { name: "Sign in again" })).toBeVisible();
+  // Recent issues（docs/decisions/system.md の 7）も同じ求めの失敗を出す
+  await expect(main.getByRole("alert")).toHaveText([
+    /ログインが切れました。/,
+    /ログインが切れました。/,
+  ]);
+  await expect(main.getByRole("button", { name: "Sign in again" })).toHaveCount(2);
   await expect(main.getByRole("region", { name: "Backlogs" })).toContainText("feed-fetch");
 });
 
@@ -286,4 +290,197 @@ test("開いている間に管理者になったら、画面が前に出たと�
   server.adminEmails.add(USER.email);
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   await expect(page.getByRole("link", { name: "System Admin" })).toBeVisible();
+});
+
+test("Recent issues は見出しのすぐ下に、sendo が返した健全性の記録を出し、今の状態と一緒に読み直す", async ({
+  page,
+  context,
+}) => {
+  const server = new FakeSendo();
+  server.adminEmails.add(USER.email);
+  const at = (ms: number) => new Date(server.now - ms).toISOString();
+  const event = (fields: Record<string, unknown>) => ({
+    id: crypto.randomUUID(),
+    metric: "backlog-delay",
+    target: "feed-fetch",
+    state: "critical",
+    lastState: "critical",
+    startedAt: at(60 * 60_000),
+    lastBadAt: at(10 * 60_000),
+    endedAt: null,
+    worstValue: 45,
+    unit: "minutes",
+    ...fields,
+  });
+  server.adminHealthEvents.push(
+    // 続いている（最後は注意）
+    event({ startedAt: at(40 * 60_000), lastState: "warning", worstValue: 80 }),
+    // 終えた注意
+    event({
+      target: "article-search",
+      state: "warning",
+      lastState: "warning",
+      startedAt: at(3 * 3_600_000),
+      endedAt: at(3 * 3_600_000 - 90 * 60_000),
+      worstValue: 25,
+    }),
+    // 知らない指標・状態・単位、空の対象
+    event({
+      metric: "storage-pressure",
+      target: "",
+      state: "severe",
+      lastState: "severe",
+      startedAt: at(5 * 3_600_000),
+      worstValue: 91,
+      unit: "percent",
+    }),
+    // 値のない行
+    event({
+      target: "translation",
+      startedAt: at(6 * 3_600_000),
+      endedAt: at(5 * 3_600_000),
+      worstValue: null,
+      unit: null,
+    }),
+  );
+  await routeFakeSendo(context, server);
+  await page.clock.install();
+  await page.goto("/system");
+  await signIn(page);
+
+  const main = page.locator("main.system");
+  const issues = main.getByRole("region", { name: "Recent issues" });
+  await expect(issues).toBeVisible();
+  // 見出しと説明の文のすぐ下、今の状態（集めた時刻の行と Backlogs）より上
+  const order = await main.evaluate((element) =>
+    [...element.querySelectorAll("h2, p.meta")].map((node) => node.textContent?.trim() ?? ""),
+  );
+  expect(order[0]).toBe("Recent issues");
+  expect(order[1]).toMatch(/^Collected/);
+  expect(order[2]).toBe("Backlogs");
+  expect(server.requests.find((request) => request.startsWith("GET /admin/health-events"))).toBe(
+    "GET /admin/health-events?limit=20",
+  );
+
+  const table = issues.getByRole("table");
+  await expect(table.locator("thead th")).toHaveText([
+    "Metric",
+    "Target",
+    "State",
+    "Started",
+    "Duration",
+    "Worst",
+  ]);
+  const rows = table.locator("tbody tr");
+  await expect(rows).toHaveCount(4);
+  const cells = (index: number) => rows.nth(index).locator("th, td");
+  await expect(cells(0)).toHaveText([
+    "Backlog delay",
+    "feed-fetch",
+    "Critical",
+    /\S/,
+    "Ongoing",
+    "1h 20m",
+  ]);
+  await expect(cells(1)).toHaveText([
+    "Backlog delay",
+    "article-search",
+    "Warning",
+    /\S/,
+    "1h 30m",
+    "25m",
+  ]);
+  await expect(cells(2)).toHaveText([
+    "storage-pressure",
+    "—",
+    "severe",
+    /\S/,
+    "Ongoing",
+    "91 percent",
+  ]);
+  await expect(cells(3)).toHaveText(["Backlog delay", "translation", "Critical", /\S/, "1h", "—"]);
+  // 色は CSS のクラスで付け、言葉は必ず出す。続いている行は最後の状態の色
+  await expect(rows.nth(0).locator(".badge")).toHaveClass(/danger/);
+  await expect(rows.nth(0).locator(".ongoing")).toHaveClass(/warning/);
+  await expect(rows.nth(1).locator(".badge")).toHaveClass(/warning/);
+  await expect(rows.nth(2).locator(".badge")).not.toHaveClass(/warning|danger/);
+  await expect(rows.nth(2).locator(".ongoing")).not.toHaveClass(/warning|danger/);
+
+  // 今の状態と一緒に 15 秒ごとに読み直す。解けた記録は Ongoing でなくなる
+  const first = server.adminHealthEvents[0] as Record<string, unknown>;
+  first.endedAt = at(0);
+  await page.clock.runFor(15_000);
+  await expect(cells(0).nth(4)).not.toHaveText("Ongoing");
+
+  // 読み直せなければ前の行を残し、次で戻る
+  server.adminHealthEventsFailures = { status: 500, count: 1 };
+  await page.clock.runFor(15_000);
+  await expect(issues.locator(".stale")).toContainText(
+    "読み直せませんでした。前の値を出しています。",
+  );
+  await expect(rows).toHaveCount(4);
+  await expect(main.getByRole("region", { name: "Backlogs" })).toContainText("feed-fetch");
+  await page.clock.runFor(15_000);
+  await expect(issues.locator(".stale")).toHaveCount(0);
+});
+
+test("Recent issues は、記録がなければ空の文を出し、今の状態が読めないときも同じ場所に出す", async ({
+  page,
+  context,
+}) => {
+  const server = new FakeSendo();
+  server.adminEmails.add(USER.email);
+  server.adminStatusFailures = { status: 500, count: 100 };
+  await routeFakeSendo(context, server);
+  await page.goto("/system");
+  await signIn(page);
+  const main = page.locator("main.system");
+  const issues = main.getByRole("region", { name: "Recent issues" });
+  await expect(issues).toContainText("記録された問題はありません。");
+  await expect(main.getByRole("region", { name: "Backlogs" })).toHaveCount(0);
+  await expect(main.getByRole("alert")).toContainText("sendo でうまくいきませんでした。");
+  // 見出しの次の区画
+  const order = await main.evaluate((element) =>
+    [...element.querySelectorAll("h2")].map((node) => node.textContent?.trim() ?? ""),
+  );
+  expect(order[0]).toBe("Recent issues");
+});
+
+test("記録の API のない sendo では、Recent issues を区画ごと出さず、画面全体は替えず、読み直さない", async ({
+  page,
+  context,
+}) => {
+  const server = new FakeSendo();
+  server.adminEmails.add(USER.email);
+  server.adminHealthEventsSupported = false;
+  await routeFakeSendo(context, server);
+  await page.clock.install();
+  await page.goto("/system");
+  await signIn(page);
+  const main = page.locator("main.system");
+  await expect(main.getByRole("region", { name: "Backlogs" })).toContainText("feed-fetch");
+  await expect(main.getByRole("region", { name: "Recent issues" })).toHaveCount(0);
+  await expect(main.getByRole("alert")).toHaveCount(0);
+  const healthRequests = () =>
+    server.requests.filter((request) => request.startsWith("GET /admin/health-events")).length;
+  await expect.poll(healthRequests).toBe(1);
+
+  // 今の状態は読み直し続け、記録は読み直さない
+  await page.clock.runFor(15_000);
+  await expect.poll(() => statusRequests(server)).toBe(2);
+  await page.clock.runFor(15_000);
+  await expect.poll(() => statusRequests(server)).toBe(3);
+  expect(healthRequests()).toBe(1);
+});
+
+test("Recent issues の 403 では、画面全体を管理者だけの文にする", async ({ page, context }) => {
+  const server = new FakeSendo();
+  server.adminEmails.add(USER.email);
+  server.adminHealthEventsFailures = { status: 403, count: 1 };
+  await routeFakeSendo(context, server);
+  await page.goto("/system");
+  await signIn(page);
+  const main = page.locator("main.system");
+  await expect(main.getByRole("alert")).toHaveText("この画面は管理者だけが見られます。");
+  await expect(main.getByRole("table")).toHaveCount(0);
 });

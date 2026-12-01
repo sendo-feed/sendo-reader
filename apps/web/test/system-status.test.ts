@@ -282,3 +282,51 @@ describe("今の状態の読み直し", () => {
     stop();
   });
 });
+
+describe("健全性の直近の記録の読み直し（docs/decisions/system.md の 7）", () => {
+  test("404 なら区画を出さないと決め（画面全体は替えない）、読み直しを止める", async () => {
+    const visibility = new FakeVisibility();
+    const { load, calls } = controllableLoad();
+    const poller = new StatusPoller(load, visibility, STATUS_INTERVAL_MS, { unavailable: "hide" });
+    const stop = poller.start();
+    calls[0]?.reject(new ApiError("not_found", "404", 404, "not_found"));
+    await settle();
+    expect(poller.hidden).toBe(true);
+    expect(poller.fatal).toBeNull();
+    expect(poller.loading).toBe(false);
+    await vi.advanceTimersByTimeAsync(STATUS_INTERVAL_MS * 3);
+    visibility.set(true);
+    visibility.set(false);
+    poller.retry();
+    expect(calls).toHaveLength(1);
+    stop();
+  });
+
+  test("一度出したあとで 404 を受けても、区画を出さないと決める", async () => {
+    const visibility = new FakeVisibility();
+    const { load, calls } = controllableLoad();
+    const poller = new StatusPoller(load, visibility, STATUS_INTERVAL_MS, { unavailable: "hide" });
+    const stop = poller.start();
+    calls[0]?.resolve(status(1));
+    await settle();
+    await vi.advanceTimersByTimeAsync(STATUS_INTERVAL_MS);
+    calls[1]?.reject(new ApiError("not_found", "404", 404, "not_found"));
+    await settle();
+    expect(poller.hidden).toBe(true);
+    await vi.advanceTimersByTimeAsync(STATUS_INTERVAL_MS * 3);
+    expect(calls).toHaveLength(2);
+    stop();
+  });
+
+  test("403 は区画を隠さず、画面全体を替える印を付ける", async () => {
+    const visibility = new FakeVisibility();
+    const { load, calls } = controllableLoad();
+    const poller = new StatusPoller(load, visibility, STATUS_INTERVAL_MS, { unavailable: "hide" });
+    const stop = poller.start();
+    calls[0]?.reject(new ApiError("invalid", "403", 403, "admin_required"));
+    await settle();
+    expect(poller.fatal).toBe("admin_required");
+    expect(poller.hidden).toBe(false);
+    stop();
+  });
+});

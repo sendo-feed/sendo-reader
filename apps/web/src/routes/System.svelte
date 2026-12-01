@@ -2,11 +2,12 @@
   import Problem from "../components/settings/Problem.svelte";
   import History from "../components/system/History.svelte";
   import JobRuns from "../components/system/JobRuns.svelte";
+  import RecentIssues from "../components/system/RecentIssues.svelte";
   import { admin } from "../lib/admin";
   import { formatBytes } from "../lib/content-storage.svelte";
   import { formatDateTime, formatDuration, fromNow, truncate } from "../lib/format";
   import { DEFAULT_PERIOD, PERIODS, type Period, periodRange } from "../lib/system-charts";
-  import { StatusPoller } from "../lib/system-status.svelte";
+  import { STATUS_INTERVAL_MS, StatusPoller } from "../lib/system-status.svelte";
 
   /**
    * System の画面（docs/decisions/system.md）。sendo の管理者が、裏の仕事が進んでいるか、詰まっていないかを
@@ -18,6 +19,25 @@
    */
   const poller = new StatusPoller((signal) => admin.status(signal));
   $effect(() => poller.start());
+
+  /**
+   * 健全性の指標の直近の記録（7）。今の状態とは別の求めにし、同じく見えている間だけ 15 秒ごとに読み直す。
+   * 記録の API のない古い sendo（404）では、区画ごと出さず、画面全体は替えない。403 は画面全体を替える
+   */
+  const healthPoller = new StatusPoller(
+    (signal) => admin.recentHealthEvents(signal),
+    document,
+    STATUS_INTERVAL_MS,
+    { unavailable: "hide" },
+  );
+  $effect(() => healthPoller.start());
+  // 画面全体を替える失敗は、どちらで受けても、もう片方の読み直しも止める
+  $effect(() => {
+    if (healthPoller.fatal !== null) poller.fail(healthPoller.fatal);
+  });
+  $effect(() => {
+    if (poller.fatal !== null) healthPoller.fail(poller.fatal);
+  });
 
   const status = $derived(poller.status);
 
@@ -79,8 +99,8 @@
     {#if fatal === null}
       <p class="lead">
         セルフホストした Sendo の管理者（ADMIN_EMAILS
-        にメールがある人）だけが見られる、裏の仕事の今の状態と、時間の変化です。今の状態は、開いている間
-        15
+        にメールがある人）だけが見られる、裏の仕事の今の状態と、時間の変化です。直近の問題（Recent
+        issues）と今の状態は、開いている間 15
         秒ごとに読み直します。History（グラフと実行の記録）は、開いたときと期間を選んだときに読みます。インターネット接続が必要です。
       </p>
     {/if}
@@ -91,6 +111,9 @@
   {:else if fatal === "unavailable"}
     <p class="message" role="alert">この sendo は System の画面に対応していません。</p>
   {:else}
+    {#if !healthPoller.hidden}
+      <RecentIssues poller={healthPoller} />
+    {/if}
     {@render current()}
 
     <section class="history" aria-labelledby="system-history">
