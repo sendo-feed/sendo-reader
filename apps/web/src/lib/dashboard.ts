@@ -24,6 +24,11 @@ export function parsePeriod(value: string | null): DashboardPeriod {
   return value === "7d" || value === "30d" || value === "90d" ? value : "today";
 }
 
+/** URL のクエリの period が、そのまま使える値か（ないか、7d・30d・90d）。そうでなければ Today の形に置き換える */
+export function isKnownPeriodParam(value: string | null): boolean {
+  return value === null || value === "7d" || value === "30d" || value === "90d";
+}
+
 /** URL のクエリに書く値。Today は付けない（null） */
 export function periodParam(period: DashboardPeriod): string | null {
   return period === "today" ? null : period;
@@ -192,6 +197,20 @@ export function resolveScope(input: {
   if (ids.length === 0) return { kind: "missing" };
   if (ids.length > MAX_SCOPE_WORKSPACES) return { kind: "tooMany" };
   return { kind: "ids", ids };
+}
+
+/** 読まない範囲のときに、Reading の区画に出す文（3）。読む範囲（と、まだ決まらない範囲）では null */
+export function scopeMessage(scope: DashboardScope | null): string | null {
+  switch (scope?.kind) {
+    case "none":
+      return "ワークスペースを選んでいません。";
+    case "missing":
+      return "選んだワークスペースがありません。";
+    case "tooMany":
+      return `選んだワークスペースが多すぎるため、集計できません（${MAX_SCOPE_WORKSPACES} 個まで）。`;
+    default:
+      return null;
+  }
 }
 
 /** 範囲を比べる鍵（中身が同じなら同じ） */

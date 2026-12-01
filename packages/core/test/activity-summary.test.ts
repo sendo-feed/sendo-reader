@@ -301,11 +301,46 @@ describe("readReadingSummary の応答の確かめ", () => {
     ]);
   });
 
+  const articleRow = (id: string) => ({
+    article: { id, title: null, url: null },
+    feed: null,
+    views: 1,
+    activeSeconds: 1,
+    maxDepth: null,
+    linkOpens: 0,
+    firstAt: "2026-12-01T00:00:00Z",
+    lastAt: "2026-12-01T00:00:00Z",
+    starred: null,
+  });
+  const feedRow = (id: string) => ({
+    feed: { id, title: null },
+    views: 1,
+    articles: 1,
+    activeSeconds: 1,
+    linkOpens: 0,
+  });
+
+  test("ID の違う記事とフィードは、そのまま受ける（重なりの確かめの対照）", async () => {
+    const bodies = {
+      article: { ...base, articles: [articleRow("a1"), articleRow("a2")], truncated: false },
+      feed: { ...base, feeds: [feedRow("f1"), feedRow("f2")], truncated: false },
+      weekday_hour: { ...base, slots: [], truncated: false },
+    };
+    const summary = await readReadingSummary(apiReturning(bodies), TODAY);
+    expect(summary.articles.map((a) => a.articleId)).toEqual(["a1", "a2"]);
+    expect(summary.feeds.map((f) => f.feedId)).toEqual(["f1", "f2"]);
+  });
+
   test.each([
     ["合計が負", { article: { ...base, totals: { ...totals, views: -1 } } }],
     ["どこまで読んだかが 100 を超える", { article: { ...base, articles: [{ maxDepth: 101 }] } }],
     ["曜日が 1〜7 の外", { weekday_hour: { ...base, slots: [{ weekday: 0, hour: 1 }] } }],
     ["切り口の答えがない", { feed: { ...base, truncated: false } }],
+    [
+      "記事の ID が重なる",
+      { article: { ...base, articles: [articleRow("a1"), articleRow("a1")] } },
+    ],
+    ["フィードの ID が重なる", { feed: { ...base, feeds: [feedRow("f1"), feedRow("f1")] } }],
   ])("形が違えば server の失敗にする（%s）", async (_, override) => {
     const good = {
       article: { ...base, articles: [], truncated: false },

@@ -223,11 +223,31 @@ function toSummaryPart(body: unknown): SummaryPart {
       !workspacesKnown || value.workspaces === null
         ? null
         : list(value.workspaces, "workspaces").map(toWorkspace),
-    articles: value.articles == null ? null : list(value.articles, "articles").map(toArticle),
-    feeds: value.feeds == null ? null : list(value.feeds, "feeds").map(toFeed),
+    articles:
+      value.articles == null
+        ? null
+        : unique(list(value.articles, "articles").map(toArticle), (a) => a.articleId, "articles"),
+    feeds:
+      value.feeds == null
+        ? null
+        : unique(list(value.feeds, "feeds").map(toFeed), (f) => f.feedId, "feeds"),
     slots: value.slots == null ? null : list(value.slots, "slots").map(toSlot),
     truncated: value.truncated,
   };
+}
+
+/**
+ * 同じ記事・同じフィードが 2 回あれば、形の誤りにする（sendo は切り口ごとに 1 行にまとめる。画面は ID を鍵に
+ * して並べるので、重なると出せない）
+ */
+function unique<T>(items: T[], key: (item: T) => string, what: string): T[] {
+  const seen = new Set<string>();
+  for (const item of items) {
+    const id = key(item);
+    if (seen.has(id)) throw new ShapeError(`${what} の ID が重なっている`);
+    seen.add(id);
+  }
+  return items;
 }
 
 function toWorkspace(item: unknown): ActivityWorkspace {

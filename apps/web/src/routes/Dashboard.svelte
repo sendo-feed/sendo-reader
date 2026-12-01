@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { type ActivityArticle, toSafeHttpUrl } from "@sendo-reader/core";
+  import { type ActivityArticle, ApiError, toSafeHttpUrl } from "@sendo-reader/core";
   import { untrack } from "svelte";
   import Icon from "../components/Icon.svelte";
   import Problem from "../components/settings/Problem.svelte";
@@ -11,11 +11,13 @@
     formatCount,
     formatDepth,
     formatReadingTime,
+    isKnownPeriodParam,
     PERIODS,
     parsePeriod,
     periodParam,
     resolveScope,
     scopeKey,
+    scopeMessage,
     WEEKDAYS,
     whenGrid,
   } from "../lib/dashboard";
@@ -36,6 +38,15 @@
   );
 
   const period = $derived(parsePeriod(router.url.searchParams.get("period")));
+
+  // 知らない期間（?period=24h など）は Today として出し、URL も Today の形に置き換える（履歴は足さない）
+  $effect(() => {
+    const raw = router.url.searchParams.get("period");
+    if (router.view.kind !== "dashboard" || router.articleId !== null || isKnownPeriodParam(raw)) {
+      return;
+    }
+    untrack(() => router.setDashboardPeriod(null));
+  });
 
   /**
    * 範囲（3）。同期で手元の一覧を読み直している間（keep）は前の範囲のまま。まだ決まっていなければ null（読まない）
@@ -111,14 +122,20 @@
   // 手元のデータを消した（ログアウト、ユーザーの切り替え）ら、出している集計を捨てる（2）
   $effect(() => reader.client.onCleared(() => loader.discard()));
 
-  /** 送られていない操作を待っていて、同期が届かず送れない（3）。届かないときの表示と Retry を出す */
-  const opsBlocked = $derived(
-    loader.waitingForOps &&
-      reader.status !== null &&
-      !reader.status.syncing &&
-      reader.status.error !== null &&
-      reader.status.error !== "unauthorized",
+  /**
+   * 送られていない操作を待っていて、同期が止まっている（3）。ログインが切れて止まっていればログインし直すよう出し
+   * （8 の 401）、届かなければ届かないときの表示と Retry を出す
+   */
+  const opsStopped = $derived(
+    !loader.waitingForOps || reader.status === null || reader.status.syncing
+      ? null
+      : reader.status.error === "unauthorized"
+        ? "unauthorized"
+        : reader.status.error !== null
+          ? "unreachable"
+          : null,
   );
+  const signedOut = new ApiError("unauthorized", "ログインが切れているため、操作を送れない");
 
   function retry() {
     // 操作を待っているなら、同期を頼む（送り終えたら、確かめ直して読む）
@@ -268,19 +285,17 @@
 {/snippet}
 
 {#snippet reading()}
-  {#if scope?.kind === "none"}
-    <p class="message">ワークスペースを選んでいません。</p>
-  {:else if scope?.kind === "missing"}
-    <p class="message">選んだワークスペースがありません。</p>
-  {:else if scope?.kind === "tooMany"}
-    <p class="message">選んだワークスペースが多すぎるため、集計できません（100 個まで）。</p>
+  {#if scopeMessage(scope) !== null}
+    <p class="message">{scopeMessage(scope)}</p>
   {:else if loader.failure === "unavailable"}
     <p class="message">この Sendo は読書の記録の集計に対応していません。</p>
   {:else if loader.failure === "rejected"}
     <p class="message">読書の記録を集計できませんでした。</p>
   {:else if loader.failure === "unauthorized"}
     <Problem error={loader.error} {retry} retryLabel="Retry" />
-  {:else if opsBlocked}
+  {:else if opsStopped === "unauthorized"}
+    <Problem error={signedOut} {retry} retryLabel="Retry" />
+  {:else if opsStopped === "unreachable"}
     {@render unreachable()}
   {:else if summary === null}
     {#if loader.failure === "unreachable" && !loader.loading}

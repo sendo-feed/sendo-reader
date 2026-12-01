@@ -367,6 +367,8 @@ export class FakeSendo {
    * 項目がなく、workspaceIds は無視する）
    */
   activitySummaryWorkspacesSupported = true;
+  /** 集計をこの状態コードで断る（400 なら invalid_request）。null なら断らない */
+  activitySummaryStatus: number | null = null;
   /**
    * 記録を作ったときの記事とフィード（sendo の activity.md の 1。集計は、行を作ったときのフィードとその名前で
    * 数える）。鍵は views ／ links と同じ
@@ -764,6 +766,13 @@ export class FakeSendo {
     };
     this.folders.set(id, row);
     return row;
+  }
+
+  /** ほかの端末でワークスペースを削除したことにする（同期で消した印が届く） */
+  deleteWorkspace(id: string): void {
+    const row = this.#mustGet(this.workspaces, id);
+    row.deletedAt = this.now;
+    row.seq = this.#bump("workspaces");
   }
 
   createWorkspace(name: string, id: string = crypto.randomUUID()): FolderRow {
@@ -1667,6 +1676,9 @@ export class FakeSendo {
     }
     if (request.method === "GET" && path === "/activity/summary") {
       if (!this.activitySummarySupported) return error(404, "not_found", "not found");
+      if (this.activitySummaryStatus !== null) {
+        return error(this.activitySummaryStatus, "invalid_request", "injected");
+      }
       return this.#activitySummary(url.searchParams, user);
     }
     if (this.savedPagesSupported && (path === "/saved" || path.startsWith("/saved/"))) {

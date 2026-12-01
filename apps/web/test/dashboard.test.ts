@@ -5,10 +5,12 @@ import {
   formatCount,
   formatDepth,
   formatReadingTime,
+  isKnownPeriodParam,
   parsePeriod,
   periodParam,
   periodRange,
   resolveScope,
+  scopeMessage,
   slotLevel,
   whenGrid,
 } from "../src/lib/dashboard";
@@ -24,6 +26,13 @@ describe("期間", () => {
     expect(parsePeriod("24h")).toBe("today");
     expect(periodParam("today")).toBeNull();
     expect(periodParam("90d")).toBe("90d");
+    // 知らない値と、Today を明示した値は、URL を Today の形（期間なし）に置き換える
+    expect(isKnownPeriodParam(null)).toBe(true);
+    expect(isKnownPeriodParam("7d")).toBe(true);
+    expect(isKnownPeriodParam("90d")).toBe(true);
+    expect(isKnownPeriodParam("24h")).toBe(false);
+    expect(isKnownPeriodParam("today")).toBe(false);
+    expect(isKnownPeriodParam("")).toBe(false);
   });
 
   test("Today は、端末のタイムゾーンの今日の始まりから明日の始まりまで", () => {
@@ -112,6 +121,19 @@ describe("範囲", () => {
         selected: many.slice(0, 100).map((w) => w.id),
       }),
     ).toMatchObject({ kind: "ids" });
+  });
+
+  test("読まない範囲の文。100 個を超えたら、その文を出す", () => {
+    const many = Array.from({ length: 101 }, (_, index) => ({ id: `w${index}` }));
+    const tooMany = resolveScope({ ...input, workspaces: many, selected: many.map((w) => w.id) });
+    expect(scopeMessage(tooMany === "keep" ? null : tooMany)).toBe(
+      "選んだワークスペースが多すぎるため、集計できません（100 個まで）。",
+    );
+    expect(scopeMessage({ kind: "none" })).toBe("ワークスペースを選んでいません。");
+    expect(scopeMessage({ kind: "missing" })).toBe("選んだワークスペースがありません。");
+    expect(scopeMessage({ kind: "all" })).toBeNull();
+    expect(scopeMessage({ kind: "ids", ids: ["a"] })).toBeNull();
+    expect(scopeMessage(null)).toBeNull();
   });
 
   test("照らす前はまだ決まらず（null）、手元の一覧を読み直している間は前の範囲のまま（keep）", () => {

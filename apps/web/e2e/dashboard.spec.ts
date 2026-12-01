@@ -352,7 +352,7 @@ test("集計の API のない sendo ではその文を出し、届かなけれ�
   await expect(main(page).locator(".articles li").first()).toContainText("Older read");
 });
 
-test("別のタブで別のユーザーにログインし直したあとに開くと、前の人の画面に別の人の記録を出さない", async ({
+test("Dashboard を出している間に別のタブで別のユーザーにログインし直したら、読み直すときに替え、前の人の画面に別の人の記録を一度も出さない", async ({
   page,
   context,
 }) => {
@@ -369,7 +369,23 @@ test("別のタブで別のユーザーにログインし直したあとに開�
   await open(page, server);
   await page.getByRole("link", { name: "Dashboard", exact: true }).click();
   await expect(main(page).locator(".articles li").first()).toContainText("Long read");
-  await expect(page.getByText(USER.email)).toBeVisible();
+  await expect(page.locator("nav .account .user")).toHaveText(USER.email);
+
+  // 別の人の記事が、前の人（サイドバーのメール）の画面に一度でも出たら覚える
+  await page.evaluate((email) => {
+    const leaks: string[] = [];
+    (window as unknown as { dashboardLeaks: string[] }).dashboardLeaks = leaks;
+    const check = () => {
+      const user = document.querySelector("nav .account .user")?.textContent ?? "";
+      const text = document.querySelector("main.dashboard")?.textContent ?? "";
+      if (user === email && text.includes("Their article")) leaks.push(user);
+    };
+    new MutationObserver(check).observe(document.body, {
+      subtree: true,
+      childList: true,
+      characterData: true,
+    });
+  }, USER.email);
 
   // 別のタブなどで、別のアカウントでログインし直した（ブラウザのクッキーが替わった）
   const session = server.createSession(other);
@@ -383,11 +399,242 @@ test("別のタブで別のユーザーにログインし直したあとに開�
       sameSite: "Lax",
     },
   ]);
-  await page.getByRole("link", { name: "Settings", exact: true }).click();
-  await page.getByRole("link", { name: "Dashboard", exact: true }).click();
+  const before = server.requests.length;
+  // Dashboard のまま、裏から前に戻って読み直す
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
 
-  // 手元をそのユーザーに替えてから、そのユーザーの記録を出す
+  // 読む前の /me で別の人と分かり、手元をその人に替えてから、その人の記録を出す
   await expect(main(page).locator(".articles li")).toHaveText([/Their article/]);
-  await expect(page.getByText(other.email)).toBeVisible();
-  await expect(page.getByText(USER.email)).toHaveCount(0);
+  await expect(page.locator("nav .account .user")).toHaveText(other.email);
+  const after = server.requests.slice(before);
+  const firstSummary = after.findIndex((request) => request.startsWith("GET /activity/summary"));
+  expect(after.slice(0, firstSummary)).toContain("GET /me");
+  expect(
+    await page.evaluate(() => (window as unknown as { dashboardLeaks: string[] }).dashboardLeaks),
+  ).toEqual([]);
+});
+
+test("記録がない期間は文を出す。Articles と Feeds は 20 件ちょうどなら注記を出さず、21 件なら「上位 20 件」と書く", async ({
+  page,
+}) => {
+  const server = new FakeSendo();
+  const record = (index: number) => {
+    const feed = server.subscribe({
+      url: `https://f${index}.example/feed`,
+      title: `Feed ${index}`,
+    });
+    const article = server.deliver(feed.id, { title: `Article ${index}` });
+    server.recordView({
+      articleId: article.id,
+      startedAt: at("2026-12-01T09:00:00"),
+      activeSeconds: 60 + index,
+      depth: 50,
+    });
+  };
+  for (let index = 1; index <= 20; index += 1) record(index);
+  await open(page, server, "/dashboard?period=90d");
+  const note = main(page).getByText("上位 20 件を出しています");
+  await expect(main(page).locator(".articles li")).toHaveCount(20);
+  await expect(main(page).locator(".feeds li")).toHaveCount(20);
+  await expect(note).toHaveCount(0);
+
+  record(21);
+  await period(page, "30d").click();
+  await expect(main(page).locator(".articles li")).toHaveCount(20);
+  await expect(main(page).locator(".feeds li")).toHaveCount(20);
+  await expect(note).toHaveCount(2);
+  await expect(main(page).locator(".articles li").first()).toContainText("Article 21");
+
+  // 記録がない期間
+  server.views.clear();
+  await period(page, "Today").click();
+  await expect(
+    main(page).getByText("この期間の読書の記録はありません。短い閲覧は記録されません。"),
+  ).toBeVisible();
+  await expect(main(page).locator(".articles")).toHaveCount(0);
+  await expect(main(page).locator(".when")).toHaveCount(0);
+});
+
+test("sendo が入力を断ったら（400）その文を出す", async ({ page }) => {
+  const { server } = seed();
+  server.activitySummaryStatus = 400;
+  await open(page, server, "/dashboard");
+  await expect(main(page).getByText("読書の記録を集計できませんでした。")).toBeVisible();
+  await expect(main(page).locator(".articles")).toHaveCount(0);
+});
+
+test("ワークスペースの範囲の文：指定を知らない sendo、sendo で当たらなかった、手元から消えた", async ({
+  page,
+}) => {
+  const server = new FakeSendo();
+  server.workspacesSupported = true;
+  const work = server.createWorkspace("Public");
+  server.createWorkspace("Personal");
+  const feed = server.subscribe({
+    url: "https://public.example/feed",
+    title: "Public feed",
+    workspaceId: work.id,
+  });
+  const article = server.deliver(feed.id, { title: "Public article" });
+  server.recordView({
+    articleId: article.id,
+    startedAt: at("2026-12-01T09:00:00"),
+    activeSeconds: 120,
+    depth: 50,
+  });
+  server.activitySummaryWorkspacesSupported = false;
+  await open(page, server);
+  const nav = page.getByRole("navigation", { name: "Feeds", exact: true });
+  const choice = nav.getByRole("button", { name: /^Workspaces:/ });
+  const dialog = page.getByRole("dialog", { name: "Workspaces", exact: true });
+  const choose = async (name: string) => {
+    await choice.click();
+    await dialog.getByRole("button", { name, exact: true }).click();
+    await dialog.getByRole("button", { name: "Close", exact: true }).click();
+  };
+  await page.getByRole("link", { name: "Dashboard", exact: true }).click();
+  // All なら、指定を知らない sendo でも出す
+  await expect(main(page).locator(".articles li")).toHaveText([/Public article/]);
+
+  await choose("Only Public");
+  await expect(
+    main(page).getByText("この Sendo はワークスペースで絞った集計に対応していません。"),
+  ).toBeVisible();
+  await expect(main(page).locator(".articles")).toHaveCount(0);
+
+  // sendo ではもう削除されている（まだ同期で届いていない）。応答の workspaces が空
+  server.activitySummaryWorkspacesSupported = true;
+  work.deletedAt = server.now;
+  await period(page, "7d").click();
+  await expect(main(page).getByText("選んだワークスペースがありません。")).toBeVisible();
+  await expect(main(page).locator(".articles")).toHaveCount(0);
+
+  // 同期で手元の一覧からも消えたら、読まずに同じ文を出す
+  work.deletedAt = null;
+  server.deleteWorkspace(work.id);
+  const before = summaryRequests(server).length;
+  await page.getByRole("button", { name: "Sync now" }).click();
+  await expect(main(page).getByText("選んだワークスペースがありません。")).toBeVisible();
+  await period(page, "30d").click();
+  await expect(main(page).getByText("選んだワークスペースがありません。")).toBeVisible();
+  expect(summaryRequests(server)).toHaveLength(before);
+});
+
+test("届かなかったあとにつながったら（online）読み直す", async ({ page }) => {
+  const { server } = seed();
+  server.onRequest = async (path) => {
+    if (path === "GET /activity/summary") throw new TypeError("offline");
+  };
+  await open(page, server, "/dashboard");
+  await expect(
+    main(page).getByText("Sendo に届かないため、読書の記録を表示できません。"),
+  ).toBeVisible();
+  server.onRequest = null;
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect(main(page).locator(".articles li").first()).toContainText("Long read");
+  await expect(
+    main(page).getByText("Sendo に届かないため、読書の記録を表示できません。"),
+  ).toHaveCount(0);
+});
+
+test("出している間に別のタブで購読をワークスペースへ移したら、表示を消して待ち、送り終えたら読み直す", async ({
+  page,
+  context,
+}) => {
+  const server = new FakeSendo();
+  server.workspacesSupported = true;
+  server.createWorkspace("Public");
+  const home = server.createWorkspace("Personal");
+  const feed = server.subscribe({
+    url: "https://blog.example/feed",
+    title: "Blog",
+    workspaceId: home.id,
+  });
+  const article = server.deliver(feed.id, { title: "Blog article" });
+  server.recordView({
+    articleId: article.id,
+    startedAt: at("2026-12-01T09:00:00"),
+    activeSeconds: 120,
+    depth: 50,
+  });
+  await open(page, server, "/dashboard");
+  await expect(main(page).locator(".articles li")).toHaveText([/Blog article/]);
+
+  // 送るのを止めておく
+  const release = Promise.withResolvers<void>();
+  server.onRequest = async (path) => {
+    if (path.startsWith("PATCH /feeds/")) await release.promise;
+  };
+  const other = await context.newPage();
+  await other.clock.setFixedTime(NOW);
+  await other.goto("/manage");
+  await other.getByRole("main").getByRole("button", { name: "Feed options: Blog" }).click();
+  const dialog = other.getByRole("dialog");
+  await dialog.getByRole("button", { name: "Move to workspace…" }).click();
+  await dialog.getByLabel("Workspace", { exact: true }).selectOption({ label: "Public" });
+  await dialog.getByRole("button", { name: "Move feed", exact: true }).click();
+
+  await expect(main(page).locator(".articles")).toHaveCount(0);
+  await expect(main(page).getByText("読み込んでいます…")).toBeVisible();
+  const before = summaryRequests(server).length;
+  release.resolve();
+  await expect(main(page).locator(".articles li")).toHaveText([/Blog article/]);
+  expect(summaryRequests(server).length).toBeGreaterThan(before);
+});
+
+test("所属を変える操作が残っていて、ログインが切れて送れないときは、ログインし直すよう出す", async ({
+  page,
+}) => {
+  const server = new FakeSendo();
+  server.workspacesSupported = true;
+  server.createWorkspace("Public");
+  const home = server.createWorkspace("Personal");
+  server.subscribe({ url: "https://blog.example/feed", title: "Blog", workspaceId: home.id });
+  await open(page, server, "/manage");
+  const options = page.getByRole("main").getByRole("button", { name: "Feed options: Blog" });
+  await expect(options).toBeVisible();
+  // ログインが切れた（セッションのクッキーがなくなった）
+  await page.context().clearCookies();
+  const dialog = page.getByRole("dialog");
+  await options.click();
+  await dialog.getByRole("button", { name: "Move to workspace…" }).click();
+  await dialog.getByLabel("Workspace", { exact: true }).selectOption({ label: "Public" });
+  await dialog.getByRole("button", { name: "Move feed", exact: true }).click();
+  await page.getByRole("link", { name: "Dashboard", exact: true }).click();
+  await expect(main(page).getByRole("button", { name: "Sign in again" })).toBeVisible();
+  await expect(main(page).getByText("読み込んでいます…")).toHaveCount(0);
+  expect(summaryRequests(server)).toHaveLength(0);
+  expect([...server.feeds.values()][0]?.workspaceId).toBe(home.id);
+});
+
+test("記事の URL を直接開き、Esc で同じ期間の Dashboard に置き換わる", async ({ page }) => {
+  const { server, long } = seed();
+  await open(page, server);
+  await expect(page.getByRole("button", { name: "Sync now" })).toBeVisible();
+  await page.goto(`/dashboard?period=7d&article=${long.id}`);
+  await expect(page.getByRole("heading", { name: "Long read", exact: true })).toBeVisible();
+  const length = await page.evaluate(() => history.length);
+  await page.keyboard.press("Escape");
+  await expect(page).toHaveURL(/\/dashboard\?period=7d$/);
+  await expect(period(page, "7d")).toHaveAttribute("aria-pressed", "true");
+  await expect(main(page).locator(".articles li").first()).toContainText("Older read");
+  expect(await page.evaluate(() => history.length)).toBe(length);
+});
+
+test("知らない期間（?period=24h）は Today として出し、URL を履歴を足さずに /dashboard に置き換える", async ({
+  page,
+}) => {
+  const { server } = seed();
+  await open(page, server);
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
+  await expect(page).toHaveURL(/\/settings$/);
+  await page.goto("/dashboard?period=24h");
+  await expect(period(page, "Today")).toHaveAttribute("aria-pressed", "true");
+  await expect(page).toHaveURL(/\/dashboard$/);
+  await expect(main(page).locator(".articles li").first()).toContainText("Long read");
+  // 置き換えたので、戻ると前の画面（Settings）に戻り、知らない期間の項目は残らない
+  await page.goBack();
+  await expect(page).toHaveURL(/\/settings$/);
+  await page.goForward();
+  await expect(page).toHaveURL(/\/dashboard$/);
 });
