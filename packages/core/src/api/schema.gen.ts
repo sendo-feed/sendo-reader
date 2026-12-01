@@ -3469,7 +3469,7 @@ export interface paths {
         };
         /**
          * 裏の仕事の今の状態（管理者だけ）
-         * @description 裏の仕組みの積み残し、ジョブの表の種類ごとの数（行のない種類は返さない）、今動いている仕事、保存容量、プロセスのメモリ。重い読み取りで集める値（積み残し、ジョブの表の数、DB ファイルの大きさ）は、集め終えてから 15 秒使い回し、collectedAt に数え始めた時刻を返す。今動いている仕事、保存容量の使用量と上限、メモリは求めのたびに読む。
+         * @description 裏の仕組みの積み残し、ジョブの表の種類ごとの数（行のない種類は返さない）、今動いている仕事、保存容量、プロセスのメモリ、健全性の指標ごとの今の判定。重い読み取りで集める値（積み残し、ジョブの表の数、DB ファイルの大きさ）は、集め終えてから 15 秒使い回し、collectedAt に数え始めた時刻を返す。今動いている仕事、保存容量の使用量と上限、メモリは求めのたびに読む。
          */
         get: {
             parameters: {
@@ -3516,6 +3516,8 @@ export interface paths {
                              * @description 最後に取った標本の時刻。まだなければ null
                              */
                             lastSampleAt: string | null;
+                            /** @description 健全性の指標ごとの今の判定（docs/decisions/system-status.md の 6）。すべての指標を、ok と unknown を含めて、決定の 12 の順に返す。external-service は最後に取った標本の判定、sampling-stall は見張りの最後の判定、ほかはこの応答の値で求めのたびに判定したもの（重い読み取りの値は 15 秒使い回すが、判定は使い回さない）。全体の結論は返さない */
+                            health: components["schemas"]["AdminCurrentHealth"][];
                         };
                     };
                 };
@@ -4681,6 +4683,33 @@ export interface components {
             attempt: number;
             /** Format: date-time */
             startedAt: string;
+        };
+        AdminCurrentHealth: {
+            /** @description 指標の名前（英語の固定の名前。docs/decisions/system-status.md の 12）。指標は今後増えるので、知らない値も文字のまま扱う */
+            metric: string;
+            /** @description 指標としてまとめた今の状態。ok、warning（注意）、critical（危険）、unknown（分からない。悪い状態ではなく、値が足りず状態を決められなかったこと）。状態は今後増えうるので、知らない値も文字のまま扱う。対象を分ける指標は、状態の決まった対象のうちいちばん悪いもので、状態の決まった対象がなく unknown の対象だけなら unknown。判定に出てくる対象が 1 つもなければ ok。最後の標本や見張りの判定を返す指標（external-service、sampling-stall）で、起動してからまだ判定していなければ unknown */
+            state: string;
+            /** @description 状態を決めた数（悪いほど大きい 0 以上の整数）。求められなければ null */
+            value: number | null;
+            /** @description 値の単位（英語の固定の名前。minutes、percent、mebibytes、runs、requests など）。値がなければ null。単位は今後増えうる */
+            unit: string | null;
+            /**
+             * Format: date-time
+             * @description 判定した時刻。求めのたびに判定する指標は collectedAt と同じ。external-service は最後に取った標本の時刻、sampling-stall は見張りが最後に判定した区切りの時刻。起動してからまだ判定していなければ null
+             */
+            judgedAt: string | null;
+            /** @description ok でない対象（critical、warning、unknown）を、悪い順（critical、warning、unknown）、値の大きい順、名前の順に並べたもの。対象を分けない指標は空 */
+            targets: components["schemas"]["AdminCurrentHealthTarget"][];
+        };
+        AdminCurrentHealthTarget: {
+            /** @description 指標の中の対象（積み残しの仕組みの名前、仕事の種類、外のサービスの名前）。知らない値も文字のまま扱う */
+            target: string;
+            /** @description ok、warning（注意）、critical（危険）、unknown（分からない。悪い状態ではなく、値が足りず状態を決められなかったこと）。状態は今後増えうるので、知らない値も文字のまま扱う */
+            state: string;
+            /** @description 状態を決めた数（悪いほど大きい 0 以上の整数）。求められなければ null */
+            value: number | null;
+            /** @description 値の単位（英語の固定の名前。minutes、percent、mebibytes、runs、requests など）。値がなければ null。単位は今後増えうる */
+            unit: string | null;
         };
         AdminSample: {
             /**

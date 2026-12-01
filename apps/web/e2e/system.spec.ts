@@ -293,7 +293,7 @@ test("開いている間に管理者になったら、画面が前に出たと�
   await expect(page.getByRole("link", { name: "System Admin" })).toBeVisible();
 });
 
-test("Recent issues は見出しのすぐ下に、sendo が返した健全性の記録を出し、今の状態と一緒に読み直す", async ({
+test("Recent issues は Health のすぐ下に、sendo が返した健全性の記録を出し、今の状態と一緒に読み直す", async ({
   page,
   context,
 }) => {
@@ -379,13 +379,16 @@ test("Recent issues は見出しのすぐ下に、sendo が返した健全性の
   const main = page.locator("main.system");
   const issues = main.getByRole("region", { name: "Recent issues" });
   await expect(issues).toBeVisible();
-  // 見出しと説明の文のすぐ下、今の状態（集めた時刻の行と Backlogs）より上
+  // 今の状態の時刻の行、Health のすぐ下で、Backlogs より上（docs/decisions/system.md の 8）
   const order = await main.evaluate((element) =>
     [...element.querySelectorAll("h2, p.meta")].map((node) => node.textContent?.trim() ?? ""),
   );
-  expect(order[0]).toBe("Recent issues");
-  expect(order[1]).toMatch(/^Collected/);
-  expect(order[2]).toBe("Backlogs");
+  expect(order.slice(0, 4)).toEqual([
+    expect.stringMatching(/^Collected/),
+    "Health",
+    "Recent issues",
+    "Backlogs",
+  ]);
   expect(server.requests.find((request) => request.startsWith("GET /admin/health-events"))).toBe(
     "GET /admin/health-events?limit=20",
   );
@@ -521,4 +524,233 @@ test("Recent issues の 403 では、画面全体を管理者だけの文にす�
   const main = page.locator("main.system");
   await expect(main.getByRole("alert")).toHaveText("この画面は管理者だけが見られます。");
   await expect(main.getByRole("table")).toHaveCount(0);
+});
+
+/** 健全性の指標ごとの今の判定の 1 つ（sendo の system-status.md の 6） */
+function healthItem(server: FakeSendo, fields: Record<string, unknown>) {
+  return {
+    metric: "memory",
+    state: "ok",
+    value: null,
+    unit: null,
+    judgedAt: new Date(server.now - 5_000).toISOString(),
+    targets: [],
+    ...fields,
+  };
+}
+
+test("Health は、すべて ok なら All clear と出し、10 個の指標を sendo の順に OK で出す", async ({
+  page,
+  context,
+}) => {
+  const server = new FakeSendo();
+  server.adminEmails.add(USER.email);
+  await routeFakeSendo(context, server);
+  await page.goto("/system");
+  await signIn(page);
+
+  const main = page.locator("main.system");
+  const health = main.getByRole("region", { name: "Health" });
+  await expect(health.locator(".conclusion")).toHaveText("All clear");
+  await expect(health.locator(".metrics > li")).toHaveCount(10);
+  await expect(health.locator(".metrics .name")).toHaveText([
+    "Backlog delay",
+    "Storage usage",
+    "Job queue delay",
+    "Job gave up",
+    "Job lease expired",
+    "Memory",
+    "Article intake",
+    "Feed fetch failure",
+    "External service",
+    "Sampling stalled",
+  ]);
+  await expect(health.locator(".metrics .badge")).toHaveText(Array(10).fill("OK"));
+  // 判定した時刻が集めた時刻と同じなら、時刻を出さない
+  await expect(health.getByText("Judged")).toHaveCount(0);
+});
+
+test("Health は、悪い指標を数えて結論にし、言葉と色で出す。知らない値は文字のまま", async ({
+  page,
+  context,
+}) => {
+  const server = new FakeSendo();
+  server.adminEmails.add(USER.email);
+  const body = server.defaultAdminStatus();
+  const collectedAt = body.collectedAt as string;
+  body.health = [
+    healthItem(server, {
+      metric: "backlog-delay",
+      state: "critical",
+      value: 32,
+      unit: "minutes",
+      judgedAt: collectedAt,
+      targets: [
+        { target: "feed-fetch", state: "critical", value: 32, unit: "minutes" },
+        { target: "translation", state: "warning", value: 9, unit: "minutes" },
+        { target: "article-search", state: "warning", value: 5, unit: "minutes" },
+        { target: "tag-rejudge", state: "warning", value: 1, unit: "minutes" },
+        { target: "tag-judge", state: "unknown", value: null, unit: null },
+      ],
+    }),
+    healthItem(server, {
+      metric: "storage-usage",
+      state: "warning",
+      value: 85,
+      unit: "percent",
+      judgedAt: collectedAt,
+    }),
+    healthItem(server, {
+      metric: "external-service",
+      state: "ok",
+      value: 0,
+      unit: "requests",
+      judgedAt: new Date(server.now - 4 * 60_000).toISOString(),
+      targets: [{ target: "discord-api", state: "unknown", value: null, unit: null }],
+    }),
+    healthItem(server, { metric: "sampling-stall", state: "unknown", judgedAt: null }),
+    healthItem(server, {
+      metric: "disk-free",
+      state: "degraded",
+      value: 3,
+      unit: "widgets",
+      judgedAt: collectedAt,
+    }),
+  ];
+  // 89.9% は、Health の値と同じく切り捨てて 89% と出す
+  body.storage = { usedBytes: 899_000_000, limitBytes: 1_000_000_000, databaseBytes: 1 };
+  server.adminStatus = body;
+  await routeFakeSendo(context, server);
+  await page.goto("/system");
+  await signIn(page);
+
+  const resources = page.locator("main.system").getByRole("region", { name: "Storage and memory" });
+  await expect(resources).toContainText("(89%)");
+  const health = page.locator("main.system").getByRole("region", { name: "Health" });
+  const conclusion = health.locator(".conclusion");
+  await expect(conclusion).toHaveText("1 critical · 1 warning · 1 unknown · 1 other");
+  await expect(conclusion).toHaveClass(/danger/);
+
+  const cards = health.locator(".metrics > li");
+  await expect(cards).toHaveCount(5);
+  const backlog = cards.nth(0);
+  await expect(backlog.locator(".badge")).toHaveText("Critical");
+  await expect(backlog.locator(".badge")).toHaveClass(/danger/);
+  await expect(backlog).toContainText("32m");
+  await expect(backlog).toContainText("feed-fetch, translation, article-search +1 · 1 unknown");
+  await expect(cards.nth(1).locator(".badge")).toHaveText("Warning");
+  await expect(cards.nth(1).locator(".badge")).toHaveClass(/warning/);
+  await expect(cards.nth(1)).toContainText("85%");
+  // 最後の標本の判定は、判定した時刻を出す。ok でも unknown の対象の数を出す
+  await expect(cards.nth(2).locator(".badge")).toHaveText("OK");
+  await expect(cards.nth(2)).toContainText("1 unknown");
+  await expect(cards.nth(2)).toContainText("Judged");
+  await expect(cards.nth(2).locator("time")).toHaveAttribute(
+    "datetime",
+    new Date(server.now - 4 * 60_000).toISOString(),
+  );
+  await expect(cards.nth(3).locator(".badge")).toHaveText("Unknown");
+  await expect(cards.nth(3)).toContainText("—");
+  await expect(cards.nth(3).getByText("Judged")).toHaveCount(0);
+  // 知らない指標・状態・単位は文字のまま。区画がないので押せない
+  await expect(cards.nth(4).locator(".name")).toHaveText("disk-free");
+  await expect(cards.nth(4).locator(".badge")).toHaveText("degraded");
+  await expect(cards.nth(4)).toContainText("3 widgets");
+  await expect(cards.nth(4).getByRole("button")).toHaveCount(0);
+});
+
+test("Health の指標を押すと、その区画まで送って焦点を移す。URL は変えない", async ({
+  page,
+  context,
+}) => {
+  const server = new FakeSendo();
+  server.adminEmails.add(USER.email);
+  await routeFakeSendo(context, server);
+  await page.goto("/system");
+  await signIn(page);
+
+  const main = page.locator("main.system");
+  const health = main.getByRole("region", { name: "Health" });
+  await expect(health.locator(".metrics > li")).toHaveCount(10);
+  const url = page.url();
+  for (const [name, focused] of [
+    ["Backlog delay", "Backlogs"],
+    ["Job queue delay", "Job queue"],
+    ["Storage usage", "Storage and memory"],
+    ["Memory", "Storage and memory"],
+    ["Job gave up", "Job runs"],
+    ["Job lease expired", "Failed runs"],
+    ["Sampling stalled", /^Collected/],
+  ] as const) {
+    await health.getByRole("button", { name: new RegExp(`^${name}`) }).click();
+    await expect(page.locator(":focus")).toHaveText(focused);
+  }
+  expect(page.url()).toBe(url);
+  // 区画のない指標は押せない
+  for (const name of ["Article intake", "Feed fetch failure", "External service"]) {
+    await expect(health.getByRole("button", { name: new RegExp(`^${name}`) })).toHaveCount(0);
+  }
+});
+
+test("今の判定を返さない古い sendo では Health を出さず、今の状態が届く前と失敗したときも出さない", async ({
+  page,
+  context,
+}) => {
+  const server = new FakeSendo();
+  server.adminEmails.add(USER.email);
+  const { health: _, ...old } = server.defaultAdminStatus();
+  server.adminStatus = old;
+  await routeFakeSendo(context, server);
+  await page.goto("/system");
+  await signIn(page);
+  const main = page.locator("main.system");
+  await expect(main.getByRole("region", { name: "Backlogs" })).toContainText("feed-fetch");
+  await expect(main.getByRole("region", { name: "Health" })).toHaveCount(0);
+  await expect(main.getByRole("region", { name: "Recent issues" })).toBeVisible();
+
+  // 今の状態が読めないときは、時刻と表示の場所に失敗の文を出し、Health は出さない
+  const failing = new FakeSendo();
+  failing.adminEmails.add(USER.email);
+  failing.adminStatusFailures = { status: 500, count: 100 };
+  const other = await context.browser()?.newContext();
+  if (other === undefined) throw new Error("no browser");
+  const otherPage = await other.newPage();
+  await routeFakeSendo(other, failing);
+  await otherPage.goto("/system");
+  await signIn(otherPage);
+  const otherMain = otherPage.locator("main.system");
+  await expect(otherMain.getByRole("alert").first()).toContainText(
+    "sendo でうまくいきませんでした。",
+  );
+  await expect(otherMain.getByRole("region", { name: "Health" })).toHaveCount(0);
+  await other.close();
+});
+
+test("スマートフォンの幅では、Health を 2 列に並べ、横に流れない", async ({ page, context }) => {
+  const server = new FakeSendo();
+  server.adminEmails.add(USER.email);
+  const body = server.defaultAdminStatus();
+  body.health = [
+    healthItem(server, {
+      metric: "a-very-long-metric-name-that-sendo-might-add-someday-without-any-spaces",
+      state: "a-very-long-state-name-without-spaces",
+    }),
+    ...(body.health as unknown[]),
+  ];
+  server.adminStatus = body;
+  await page.setViewportSize({ width: 390, height: 844 });
+  await routeFakeSendo(context, server);
+  await page.goto("/system");
+  await signIn(page);
+
+  const health = page.locator("main.system").getByRole("region", { name: "Health" });
+  const cards = health.locator(".metrics > li");
+  await expect(cards).toHaveCount(11);
+  const boxes = await Promise.all([0, 1, 2].map((index) => cards.nth(index).boundingBox()));
+  expect(boxes[0]?.y).toBe(boxes[1]?.y);
+  expect(boxes[2]?.y).toBeGreaterThan(boxes[0]?.y ?? 0);
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  );
+  expect(overflow).toBe(0);
 });

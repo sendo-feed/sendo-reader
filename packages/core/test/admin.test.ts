@@ -244,6 +244,117 @@ describe("今の状態（GET /admin/status）", () => {
     expect(error.kind).toBe("server");
   });
 
+  test("健全性の指標ごとの今の判定を、sendo の順のまま受ける（知らない指標・状態・単位・対象も文字のまま）", async () => {
+    const { server, admin } = setup();
+    const judgedAt = new Date(server.now - 60_000).toISOString();
+    server.adminStatus = {
+      ...server.defaultAdminStatus(),
+      health: [
+        {
+          metric: "backlog-delay",
+          state: "critical",
+          value: 32,
+          unit: "minutes",
+          judgedAt,
+          targets: [
+            { target: "feed-fetch", state: "critical", value: 32, unit: "minutes" },
+            { target: "tag-judge", state: "unknown", value: null, unit: null },
+          ],
+        },
+        {
+          metric: "new-metric",
+          state: "degraded",
+          value: 3,
+          unit: "widgets",
+          judgedAt: null,
+          targets: [{ target: "", state: "paused", value: 0, unit: "widgets" }],
+        },
+        {
+          metric: "storage-usage",
+          state: "unknown",
+          value: null,
+          unit: null,
+          judgedAt,
+          targets: [],
+        },
+      ],
+    };
+    expect((await admin.status()).health).toEqual([
+      {
+        metric: "backlog-delay",
+        state: "critical",
+        value: 32,
+        unit: "minutes",
+        judgedAt: server.now - 60_000,
+        targets: [
+          { target: "feed-fetch", state: "critical", value: 32, unit: "minutes" },
+          { target: "tag-judge", state: "unknown", value: null, unit: null },
+        ],
+      },
+      {
+        metric: "new-metric",
+        state: "degraded",
+        value: 3,
+        unit: "widgets",
+        judgedAt: null,
+        targets: [{ target: "", state: "paused", value: 0, unit: "widgets" }],
+      },
+      {
+        metric: "storage-usage",
+        state: "unknown",
+        value: null,
+        unit: null,
+        judgedAt: server.now - 60_000,
+        targets: [],
+      },
+    ]);
+  });
+
+  test("今の判定を返さない前の版の sendo では health が null で、ほかはそのまま受ける", async () => {
+    const { server, admin } = setup();
+    const { health: _, ...old } = server.defaultAdminStatus();
+    server.adminStatus = old;
+    const status = await admin.status();
+    expect(status.health).toBeNull();
+    expect(status.backlogs.length).toBeGreaterThan(0);
+  });
+
+  test("今の判定が空なら空の一覧", async () => {
+    const { server, admin } = setup();
+    server.adminStatus = { ...server.defaultAdminStatus(), health: [] };
+    expect((await admin.status()).health).toEqual([]);
+  });
+
+  const okHealth = {
+    metric: "memory",
+    state: "ok",
+    value: 100,
+    unit: "mebibytes",
+    judgedAt: "2026-11-01T00:00:00Z",
+    targets: [],
+  };
+  test.each([
+    ["一覧でない", { health: null }],
+    ["状態が文字でない", { health: [{ ...okHealth, state: 1 }] }],
+    ["値が負", { health: [{ ...okHealth, value: -1 }] }],
+    ["値がない", { health: [{ ...okHealth, value: undefined }] }],
+    ["判定した時刻が読めない", { health: [{ ...okHealth, judgedAt: "yesterday" }] }],
+    ["対象が一覧でない", { health: [{ ...okHealth, targets: null }] }],
+    [
+      "対象の値が小数",
+      {
+        health: [
+          { ...okHealth, targets: [{ target: "a", state: "warning", value: 1.5, unit: null }] },
+        ],
+      },
+    ],
+  ])("今の判定の形が違えば server（%s）", async (_, patch) => {
+    const { server, admin } = setup();
+    server.adminStatus = { ...server.defaultAdminStatus(), ...patch };
+    const error = (await admin.status().catch((e: unknown) => e)) as ApiError;
+    expect(error.kind).toBe("server");
+  });
+
   test("管理者でなければ 403（admin_required）", async () => {
     const { admin } = setup({ admin: false });
     const error = await admin.status().catch((e: unknown) => e);

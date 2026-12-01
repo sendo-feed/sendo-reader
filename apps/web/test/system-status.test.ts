@@ -29,6 +29,7 @@ function status(collectedAt: number): AdminStatus {
     storage: { usedBytes: 0, limitBytes: 0, databaseBytes: 0 },
     memory: { rssBytes: 0, heapUsedBytes: 0 },
     lastSampleAt: null,
+    health: null,
   };
 }
 
