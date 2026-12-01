@@ -3,6 +3,9 @@ import { describe, expect, test } from "vitest";
 import {
   ACTIVE_WINDOW_MS,
   ArticleViewTracker,
+  DEPTH_GROUP_ATTRIBUTE,
+  type DepthBlockElement,
+  depthBlocks,
   depthOf,
   FLUSH_INTERVAL_MS,
   IDLE_END_MS,
@@ -224,6 +227,32 @@ describe("記事の閲覧を測る（docs/decisions/activity.md）", () => {
     expect(depthOf([0, 0, 0], 1)).toBe(0);
     expect(depthOf([0, 0, 0], 2)).toBe(100);
     expect(depthOf([], 0)).toBe(0);
+  });
+
+  test("かたまりは、根と入れ物の div の中に降りて選ぶ（入れ子も同じ。入れ物でない要素には降りない）", () => {
+    interface Fake extends DepthBlockElement {
+      name: string;
+      children: Fake[];
+    }
+    const el = (name: string, children: Fake[] = [], group = false): Fake => ({
+      name,
+      children,
+      hasAttribute: (attribute) => group && attribute === DEPTH_GROUP_ATTRIBUTE,
+    });
+    const names = (root: Fake) => depthBlocks(root).map((block) => block.name);
+    // ページから抜いた全文のように、本文全体が 1 つの div に包まれている
+    const wrapped = el("body", [
+      el("div", [el("h2"), el("p1"), el("div", [el("span"), el("p2")], true), el("p3")], true),
+    ]);
+    expect(names(wrapped)).toEqual(["h2", "p1", "span", "p2", "p3"]);
+    // 入れ物でない要素（引用、表の横スクロールの入れ物など）の中には降りない
+    const blockquote = el("blockquote", [el("p")]);
+    const table = el("table-scroll", [el("table")]);
+    expect(names(el("body", [blockquote, table]))).toEqual(["blockquote", "table-scroll"]);
+    // 空の入れ物は、かたまりにならない。入れ物だけの本文は、かたまりがない
+    expect(names(el("body", [el("p1"), el("div", [], true), el("p2")]))).toEqual(["p1", "p2"]);
+    expect(names(el("body", [el("div", [el("div", [], true)], true)]))).toEqual([]);
+    expect(names(el("body"))).toEqual([]);
   });
 
   test("操作のない 10 分で終えたあと、同じ記事を出し続けているだけでは始め直さない", async () => {

@@ -329,9 +329,17 @@ test("悪意のある本文でも、スクリプトは動かず、画面のス�
     }
     return { tags: [...tags].sort(), attributes: [...attributes].sort() };
   });
-  // span は、いちばん外側の文字を reader が包んだもの（どこまで読んだかを測るため。属性は付けない）
+  // span は、入れ物（根と div）の中の文字を reader が包んだもの、data-depth-group は、reader が入れ物の
+  // div に付けた印（どちらも、どこまで読んだかを測るため。本文の属性ではない）
   expect(found.tags).toEqual(["div", "img", "p", "span"]);
-  expect(found.attributes).toEqual(["alt", "class", "decoding", "loading", "src"]);
+  expect(found.attributes).toEqual([
+    "alt",
+    "class",
+    "data-depth-group",
+    "decoding",
+    "loading",
+    "src",
+  ]);
   // class は、reader が付けたものだけ（本文の class は使わない）
   expect(await body.locator(".toolbar, .article-view, #app").count()).toBe(0);
   await expect(page.locator("#app")).toHaveCount(1);

@@ -8,7 +8,7 @@
     toSafeHttpUrl,
   } from "@sendo-reader/core";
   import { onDestroy, tick, untrack } from "svelte";
-  import { ArticleViewTracker, depthOf } from "../lib/article-view-tracker";
+  import { ArticleViewTracker, depthBlocks, depthOf } from "../lib/article-view-tracker";
   import { useReader } from "../lib/context";
   import {
     describeTranslationError,
@@ -450,8 +450,8 @@
   });
 
   /**
-   * どこまで読んだか（docs/decisions/activity.md の 3）。本文の取得が済んでから、本文のいちばん外側の
-   * かたまりが画面に入ったかを IntersectionObserver で知り、入ったかたまりまでの文字数の割合にする。
+   * どこまで読んだか（docs/decisions/activity.md の 3）。本文の取得が済んでから、本文のかたまり（根と
+   * 入れ物の div の子）が画面に入ったかを IntersectionObserver で知り、入ったかたまりまでの文字数の割合にする。
    * 出す本文が替わったら測り直す（大きいほうは tracker が残す）
    */
   $effect(() => {
@@ -459,14 +459,17 @@
     const pending = translatedBody
       ? translatedState === "checking" || translatedState === "loading"
       : contentState === "checking" || contentState === "loading" || pageLoading;
-    // 出す本文が替わったら、かたまりを選び直す
-    void [content, translatedContent, paragraphs, translatedParagraphs];
+    // 出す本文が替わったら、かたまりを選び直す。本文を出している間は、要約（記事の行から作るので、記事を
+    // 読み直すたびに替わる）に頼らない。かたまりが多い本文で、既読やスターのたびに見張り直さないため
+    const showingBody = translatedBody ? translatedContent !== null : content !== null;
+    void (showingBody ? [content, translatedContent] : [paragraphs, translatedParagraphs]);
     // 見張るかたまりの記事。記事を替えた直後は、前の記事の見張りが残っていても、その値を新しい記事に使わない
     const measured = articleId;
     if (element === undefined || element === null || pending || !hasArticle || measured === null)
       return;
     const body = element.querySelector(":scope > .body");
-    const blocks = body ? [...body.children] : [...element.querySelectorAll(":scope > p.summary")];
+    // 本文は、根と入れ物の div の中のかたまり（決定の 3）。要約は段落ごと
+    const blocks = body ? depthBlocks(body) : [...element.querySelectorAll(":scope > p.summary")];
     const lengths = blocks.map((block) => (block.textContent ?? "").length);
     if (blocks.length === 0) return;
     // いま画面に入っているかたまり。閲覧を始めたときは、ここから測り直す（照合のあと、前に戻ったとき、
@@ -474,9 +477,12 @@
     const intersecting = new Set<number>();
     const deepestNow = () => Math.max(-1, ...intersecting);
     currentDepth = (id) => (id === measured ? depthOf(lengths, deepestNow()) : 0);
+    // 最初の知らせは、見張るかたまりすべてについて一度に届くので、番号は表で引く
+    const indexes = new Map<Element, number>(blocks.map((block, index) => [block, index]));
     const observer = new IntersectionObserver((entries) => {
       for (const entry of entries) {
-        const index = blocks.indexOf(entry.target);
+        const index = indexes.get(entry.target);
+        if (index === undefined) continue;
         if (entry.isIntersecting) intersecting.add(index);
         else intersecting.delete(index);
       }

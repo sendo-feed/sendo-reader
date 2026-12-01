@@ -66,22 +66,30 @@
 {/snippet}
 
 <!--
-  いちばん外側の文字は span で包み、ほかのかたまりと同じく要素にする（どこまで読んだかを、かたまりごとに
-  数えるため。docs/decisions/activity.md の 3）。空白だけの文字は包まない（:first-child の余白を変えず、
-  高さのないかたまりを数えないため）
+  根と div は入れ物にし、その子をかたまりにする（どこまで読んだかを、かたまりごとに数えるため。
+  docs/decisions/activity.md の 3）。入れ物の中の文字は span で包み、ほかのかたまりと同じく要素にする。
+  空白だけの文字は包まない（:first-child の余白を変えず、高さのないかたまりを数えないため）。入れ物の
+  div には data-depth-group を付け、測る側（ArticleView.svelte の depthBlocks）はその中に降りる。
+  表の横スクロールの入れ物や X の投稿の div は、本文の div ではないので付けない
 -->
-<div class="body">
-  {#each nodes as node, index (index)}
+{#snippet group(children: readonly ContentNode[])}
+  {#each children as node, index (index)}
     {#if typeof node === "string"}
       {#if node.trim() === ""}
         {node}
       {:else}
         <span>{node}</span>
       {/if}
+    {:else if node.tag === "div"}
+      <div data-depth-group>{@render group(node.children)}</div>
     {:else}
       {@render render([node])}
     {/if}
   {/each}
+{/snippet}
+
+<div class="body">
+  {@render group(nodes)}
 </div>
 
 <style>
