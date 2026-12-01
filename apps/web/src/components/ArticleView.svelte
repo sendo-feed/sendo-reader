@@ -896,8 +896,41 @@
 
   /** 元の記事を新しいタブで開く（リンクにできる URL のときだけ） */
   export function openOriginal() {
-    if (link !== null) window.open(link, "_blank", "noopener,noreferrer");
+    if (link === null) return;
+    window.open(link, "_blank", "noopener,noreferrer");
+    if (article !== null) viewTracker.linkOpened(article.id, "original", link);
   }
+
+  /**
+   * 見出しのリンク（元の記事）と本文の中のリンク（X の投稿の元の投稿を開くリンクを含む）を開いたことを
+   * 積む（docs/decisions/activity.md の 6）。主ボタンと修飾キー付きのクリック、キーボードで開く操作は
+   * click、中ボタンは auxclick で拾う。右クリックのメニューから開いたときは分からないので積まない
+   */
+  function linkActivity(event: MouseEvent) {
+    if (event.type === "auxclick" && event.button !== 1) return;
+    if (event.type === "click" && event.button !== 0) return;
+    const target = event.target instanceof Element ? event.target : null;
+    const anchor = target?.closest("a[href]");
+    if (!(anchor instanceof HTMLAnchorElement) || article === null) return;
+    const kind = anchor.classList.contains("original-title")
+      ? "original"
+      : anchor.closest(".body") !== null
+        ? "body"
+        : null;
+    if (kind !== null) viewTracker.linkOpened(article.id, kind, anchor.href);
+  }
+  $effect(() => {
+    const element = scroller;
+    if (element === undefined || element === null) return;
+    // 本文の部品が伝わりを止めても拾えるように、捕まえる段で聞く
+    const options = { capture: true, passive: true } as const;
+    element.addEventListener("click", linkActivity, options);
+    element.addEventListener("auxclick", linkActivity, options);
+    return () => {
+      element.removeEventListener("click", linkActivity, options);
+      element.removeEventListener("auxclick", linkActivity, options);
+    };
+  });
 
   /**
    * 指で記事を横にスワイプする。割り当ては設定で変えられる（既定は、右へスワイプすると一覧に

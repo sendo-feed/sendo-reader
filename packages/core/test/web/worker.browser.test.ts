@@ -395,6 +395,40 @@ describe("代表が名乗り直したときと、代表が替わったとき", (
     expect([...server.workspaces.keys()]).toEqual([originalId]);
   });
 
+  test("一覧から元の記事を開いた記録を積んだ代表が応答前に閉じても、送り直しで 1 件にする", async () => {
+    const { server, open, signIn } = world();
+    const feed = server.subscribe({ url: "https://example.com/feed" });
+    const article = server.deliver(feed.id);
+    const first = open();
+    await signIn(first);
+    await first.client.syncNow();
+    const second = open();
+    await second.client.countPending();
+    const dropping = Promise.withResolvers<void>();
+    const dropped = Promise.withResolvers<void>();
+    first.worker.addEventListener("message", (event: MessageEvent) => {
+      if (event.data.type === "droppingWorkspaceResult") dropping.resolve();
+      if (event.data.type === "droppedWorkspaceResult") dropped.resolve();
+    });
+    first.worker.postMessage({ type: "dropNextResult" });
+    await dropping.promise;
+    const recorded = second.client.recordLinkOpen({
+      articleId: article.id,
+      kind: "original",
+      url: "https://example.com/post",
+      viewEventId: null,
+      userId: null,
+    });
+    // 代表は積んだが、答えは届かない。代表が閉じると、次の代表に同じ頼みを送り直す
+    await dropped.promise;
+    first.worker.terminate();
+    await recorded;
+    await second.client.syncNow();
+    expect([...server.links.values()].map((link) => link.url)).toEqual([
+      "https://example.com/post",
+    ]);
+  });
+
   test("同じ名前のフォルダにまとめたあと代表が替わっても、画面が持っている前の ID で操作できる", async () => {
     const { server, open, signIn } = world();
     const first = open();

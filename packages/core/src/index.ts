@@ -15,6 +15,7 @@ export {
   type Scope,
   type TokenPurpose,
 } from "./account";
+export { type LinkKind, MAX_LINK_URL_CHARS, normalizeLinkUrl } from "./activity-links";
 export {
   type AdminApi,
   type AdminBacklog,
@@ -116,6 +117,7 @@ export {
   type ArticleViewStart,
   type ArticleViewValues,
   type ChangeListener,
+  type LinkOpenInput,
   MAX_BELLS,
   MAX_FEED_DISPLAY_NAME_LENGTH,
   MAX_FOLDER_NAME_LENGTH,

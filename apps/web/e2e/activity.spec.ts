@@ -86,3 +86,104 @@ test("ワークスペースで絞って開いた記事も、照合のあとに�
   await expect.poll(() => server.views.size).toBe(1);
   expect([...server.views.values()][0]).toMatchObject({ articleId: article.id, depth: 100 });
 });
+
+test("本文のリンクと元の記事を開いたことを送り、閲覧の中の同じリンクは 1 件、一覧の v は押すたびに 1 件", async ({
+  page,
+  context,
+}) => {
+  const server = new FakeSendo();
+  const feed = server.subscribe({ url: "https://example.com/feed", title: "Example" });
+  const article = server.deliver(feed.id, {
+    title: "リンクのある記事",
+    url: "https://example.com/original",
+    content: '<p><a href="https://example.com/linked">本文のリンク</a></p>',
+  });
+  await routeFakeSendo(context, server);
+  // 開いたタブは外へ出さない
+  await context.route(/^https:\/\/example\.com\//, (route) => route.fulfill({ body: "ok" }));
+  await page.goto("/");
+  await signIn(page);
+  const row = page.locator(".article-list").getByText(article.title ?? "");
+  await expect(row).toBeVisible();
+
+  // 一覧で記事を選び（開かない）、v を 2 回押す（閲覧がないので 2 件）
+  await page.keyboard.press("n");
+  for (let i = 0; i < 2; i += 1) {
+    const popup = page.waitForEvent("popup");
+    await page.keyboard.press("v");
+    await (await popup).close();
+  }
+
+  await row.click();
+  const body = page.locator(".article-view .body");
+  const link = body.getByRole("link", { name: "本文のリンク" });
+  await expect(link).toBeVisible();
+  // 主ボタン、中ボタン、修飾キー付きで開いても、同じ閲覧の同じリンクは 1 件
+  for (const options of [{}, { button: "middle" as const }, { modifiers: ["Shift" as const] }]) {
+    const popup = page.waitForEvent("popup", { timeout: 2000 }).catch(() => null);
+    await link.click(options);
+    await (await popup)?.close();
+  }
+  await page.keyboard.press("Escape");
+
+  const sync = page.getByRole("button", { name: "Sync now" });
+  await sync.click();
+  await expect(sync).toBeEnabled();
+  await expect.poll(() => server.links.size).toBe(3);
+  const links = [...server.links.values()];
+  expect(links.filter((item) => item.kind === "original")).toHaveLength(2);
+  expect(links.filter((item) => item.kind === "body")).toEqual([
+    expect.objectContaining({ articleId: article.id, url: "https://example.com/linked" }),
+  ]);
+});
+
+test("記事の画面の見出しのリンクと v は元の記事として同じ閲覧で 1 件、右クリックは積まない", async ({
+  page,
+  context,
+}) => {
+  const server = new FakeSendo();
+  const feed = server.subscribe({ url: "https://example.com/feed", title: "Example" });
+  const article = server.deliver(feed.id, {
+    title: "見出しから開く記事",
+    url: "https://example.com/headline",
+    content: '<p><a href="https://example.com/inner">本文のリンク</a></p>',
+  });
+  await routeFakeSendo(context, server);
+  await context.route(/^https:\/\/example\.com\//, (route) => route.fulfill({ body: "ok" }));
+  await page.goto("/");
+  await signIn(page);
+  await page
+    .locator(".article-list")
+    .getByText(article.title ?? "")
+    .click();
+  const view = page.locator(".article-view");
+  const heading = view.locator("a.original-title");
+  await expect(heading).toBeVisible();
+
+  let popup = page.waitForEvent("popup");
+  await heading.click();
+  await (await popup).close();
+  popup = page.waitForEvent("popup");
+  await page.keyboard.press("v");
+  await (await popup).close();
+  // 右クリックのメニューから開いたかは分からないので積まない
+  await view
+    .locator(".body")
+    .getByRole("link", { name: "本文のリンク" })
+    .click({ button: "right" });
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await expect(heading).toBeHidden();
+
+  const sync = page.getByRole("button", { name: "Sync now" });
+  await sync.click();
+  await expect(sync).toBeEnabled();
+  await expect.poll(() => server.links.size).toBe(1);
+  expect([...server.links.values()]).toEqual([
+    expect.objectContaining({
+      articleId: article.id,
+      kind: "original",
+      url: "https://example.com/headline",
+    }),
+  ]);
+});

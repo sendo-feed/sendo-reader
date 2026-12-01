@@ -1,4 +1,9 @@
-import type { ArticleViewStart, ArticleViewValues } from "@sendo-reader/core";
+import type {
+  ArticleViewStart,
+  ArticleViewValues,
+  LinkKind,
+  LinkOpenInput,
+} from "@sendo-reader/core";
 
 /**
  * 記事の閲覧の、読んでいた時間とどこまで読んだかを測って積む（docs/decisions/activity.md）。
@@ -25,6 +30,7 @@ export interface ArticleViewClient {
   beginArticleView(articleId: string): Promise<ArticleViewStart>;
   touchArticleView(view: ArticleViewValues): Promise<void>;
   recordArticleView(view: ArticleViewValues): Promise<void>;
+  recordLinkOpen(input: LinkOpenInput): Promise<void>;
 }
 
 export interface ArticleViewEnvironment {
@@ -126,6 +132,36 @@ export class ArticleViewTracker {
     // 始めるときに、いま画面に入っているかたまりで測り直す
     if (this.#view === null || this.#view.articleId !== articleId) return;
     this.#view.depth = Math.max(this.#view.depth, clampDepth(value));
+  }
+
+  /**
+   * 記事の画面で、元の記事を開いた、本文のリンクを押した（docs/decisions/activity.md の 6）。閲覧の
+   * 中なら、閲覧のイベント ID を渡して同じリンクを同じ ID にする。頼みは閲覧の書き込みと同じ列で
+   * 流すので、begin の答えを待っていれば、その答えを使う
+   */
+  linkOpened(articleId: string, kind: LinkKind, url: string): void {
+    const view = this.#view?.articleId === articleId ? this.#view : null;
+    const generation = this.#generation;
+    this.#queue(async () => {
+      if (generation !== this.#generation) return;
+      // 閲覧の中なのに begin が失敗したままなら、やり直してから積む（同じリンクを同じ ID にするため）
+      if (view !== null && view.start === null) {
+        try {
+          view.start = await this.#client.beginArticleView(view.articleId);
+        } catch {
+          // 始められなければ、閲覧なしとして積む
+        }
+        if (generation !== this.#generation) return;
+      }
+      const start = view?.start ?? null;
+      await this.#client.recordLinkOpen({
+        articleId,
+        kind,
+        url,
+        viewEventId: start?.eventId ?? null,
+        userId: start?.userId ?? null,
+      });
+    });
   }
 
   /** ログアウトとユーザーの切り替えで、出している閲覧を積まずに捨てる */

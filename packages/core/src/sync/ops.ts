@@ -138,9 +138,22 @@ export interface ArticleViewEvent {
   depth: number;
 }
 
-export type ActivityEvent = ArticleViewEvent;
+/** 元の記事を開いたこと、本文のリンクを押したこと（sendo の POST /activity の LinkOpenedEvent） */
+export interface LinkOpenedEvent {
+  id: string;
+  type: "link_opened";
+  articleId: string;
+  openedAt: string;
+  kind: "original" | "body";
+  url: string;
+}
 
-/** 同じイベント ID の閲覧を、値ごとに大きいほうでまとめる（始めた時刻と記事は前のものを使う） */
+export type ActivityEvent = ArticleViewEvent | LinkOpenedEvent;
+
+/**
+ * 同じイベント ID の閲覧を、値ごとに大きいほうでまとめる（始めた時刻と記事は前のものを使う）。
+ * 同じイベント ID のリンクは、最初のものを残す
+ */
 function mergeActivityEvents(
   previous: readonly ActivityEvent[],
   next: readonly ActivityEvent[],
@@ -154,7 +167,11 @@ function mergeActivityEvents(
       const copy = { ...event };
       events.push(copy);
       byId.set(copy.id, copy);
-    } else if (existing.articleId === event.articleId) {
+    } else if (
+      existing.type === "article_opened" &&
+      event.type === "article_opened" &&
+      existing.articleId === event.articleId
+    ) {
       existing.activeSeconds = Math.max(existing.activeSeconds, event.activeSeconds);
       existing.depth = Math.max(existing.depth, event.depth);
     }
