@@ -208,7 +208,7 @@
 
 <div class="job-runs">
   <div class="group">
-    <h3>Job runs</h3>
+    <h3 id="system-job-runs" tabindex="-1">Job runs</h3>
     {#if totalsError !== null}
       <Problem
         error={totalsError}
@@ -251,7 +251,7 @@
   </div>
 
   <div class="group">
-    <h3>Failed runs</h3>
+    <h3 id="system-failed-runs" tabindex="-1">Failed runs</h3>
     {#if failuresError !== null}
       <Problem error={failuresError} retry={() => failuresAttempt++} retryLabel="Retry" />
     {:else if failures === null}

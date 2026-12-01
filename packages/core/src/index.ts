@@ -30,6 +30,8 @@ export {
 export {
   type AdminApi,
   type AdminBacklog,
+  type AdminCurrentHealth,
+  type AdminCurrentHealthTarget,
   type AdminHealthEvent,
   type AdminJobAttempt,
   type AdminJobQueueType,

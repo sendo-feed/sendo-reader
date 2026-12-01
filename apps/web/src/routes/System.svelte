@@ -1,5 +1,6 @@
 <script lang="ts">
   import Problem from "../components/settings/Problem.svelte";
+  import Health from "../components/system/Health.svelte";
   import History from "../components/system/History.svelte";
   import JobRuns from "../components/system/JobRuns.svelte";
   import RecentIssues from "../components/system/RecentIssues.svelte";
@@ -79,9 +80,21 @@
     return waitedSince === null ? "—" : formatDuration(collectedAt - waitedSince);
   }
 
+  /**
+   * 押した指標の区画（8）まで画面を送り、焦点を移す。URL と履歴は変えない。区画がまだない（History を読んでいる
+   * など）ときは何もしない
+   */
+  function moveTo(id: string) {
+    const target = document.getElementById(id);
+    if (target === null) return;
+    target.scrollIntoView({ block: "start" });
+    target.focus({ preventScroll: true });
+  }
+
+  /** 使用量の割合。Health の storage-usage（sendo の判定）と同じく、切り捨てた百分率にする（8） */
   function percent(used: number, limit: number): string {
     if (limit === 0) return "";
-    return ` (${Math.round((used / limit) * 100)}%)`;
+    return ` (${Math.floor((used * 100) / limit)}%)`;
   }
 </script>
 
@@ -99,7 +112,7 @@
     {#if fatal === null}
       <p class="lead">
         セルフホストした Sendo の管理者（ADMIN_EMAILS
-        にメールがある人）だけが見られる、裏の仕事の今の状態と、時間の変化です。直近の問題（Recent
+        にメールがある人）だけが見られる、裏の仕事の今の状態と、時間の変化です。今の判定（Health）、直近の問題（Recent
         issues）と今の状態は、開いている間 15
         秒ごとに読み直します。History（グラフと実行の記録）は、開いたときと期間を選んだときに読みます。インターネット接続が必要です。
       </p>
@@ -111,6 +124,11 @@
   {:else if fatal === "unavailable"}
     <p class="message" role="alert">この sendo は System の画面に対応していません。</p>
   {:else}
+    {@render statusMeta()}
+    {#if status !== null && status.health !== null && status.health.length > 0}
+      <!-- 今の判定を返さない前の版の sendo では、区画ごと出さない（8） -->
+      <Health health={status.health} collectedAt={status.collectedAt} onMove={moveTo} />
+    {/if}
     {#if !healthPoller.hidden}
       <RecentIssues poller={healthPoller} />
     {/if}
@@ -137,7 +155,11 @@
   {/if}
 </main>
 
-{#snippet current()}
+{#snippet statusMeta()}
+  <!--
+    今の状態の時刻と表示（8）。今の状態から出す区画（Health、Backlogs など）の読み込み・失敗・読み直せなかった
+    ことを、ここに 1 つだけ出す
+  -->
   {#if status === null}
     {#if poller.error !== null && !poller.loading}
       <Problem error={poller.error} retry={() => poller.retry()} retryLabel="Retry" />
@@ -145,7 +167,7 @@
       <p class="muted" role="status">読み込んでいます…</p>
     {/if}
   {:else}
-    <p class="meta">
+    <p class="meta" id="system-collected" tabindex="-1">
       Collected {@render time(status.collectedAt)} · Last sample {@render time(status.lastSampleAt)}
     </p>
     {#if poller.error !== null}
@@ -160,9 +182,13 @@
         />
       </div>
     {/if}
+  {/if}
+{/snippet}
 
+{#snippet current()}
+  {#if status !== null}
     <section aria-labelledby="system-backlogs">
-      <h2 id="system-backlogs">Backlogs</h2>
+      <h2 id="system-backlogs" tabindex="-1">Backlogs</h2>
       <p class="note">
         ジョブの表の外に待ちを持つ仕組みごとの積み残しです。Due は待っている数と 1
         回に拾える数、Waited
@@ -217,7 +243,7 @@
     </section>
 
     <section aria-labelledby="system-queue">
-      <h2 id="system-queue">Job queue</h2>
+      <h2 id="system-queue" tabindex="-1">Job queue</h2>
       <p class="note">
         仕事の種類ごとの数です。Due は時期の来た仕事、Retry due
         は借りの期限が切れたかやり直しの時期が来た仕事、Scheduled は時刻を指定して積んだ仕事、Leased
@@ -284,7 +310,7 @@
     </section>
 
     <section aria-labelledby="system-resources">
-      <h2 id="system-resources">Storage and memory</h2>
+      <h2 id="system-resources" tabindex="-1">Storage and memory</h2>
       <dl class="resources">
         <div>
           <dt>Storage</dt>
@@ -329,6 +355,14 @@
     .system {
       padding: 1.5rem 1rem 2rem;
       overflow-y: visible;
+    }
+
+    /*
+     * Health から移る先（tabindex="-1" の見出しと時刻の行。JobRuns の h3 を含む）を、ページの上に固定した
+     * バー（routes/Reader.svelte の .bar。高さ 3.25rem）の下に送る（docs/decisions/system.md の 8）
+     */
+    .system :global([tabindex="-1"]) {
+      scroll-margin-top: 3.75rem;
     }
   }
 

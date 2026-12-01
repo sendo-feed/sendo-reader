@@ -73,6 +73,33 @@ export interface AdminMemory {
   heapUsedBytes: number;
 }
 
+/** 健全性の指標の、ok でない対象（sendo の system-status.md の 6） */
+export interface AdminCurrentHealthTarget {
+  /** 対象の名前（積み残しの仕組み、仕事の種類、外のサービス）。知らない値もそのまま */
+  target: string;
+  /** critical・warning・unknown（知らない値もそのまま） */
+  state: string;
+  value: number | null;
+  unit: string | null;
+}
+
+/**
+ * 健全性の指標ごとの今の判定（sendo の system-status.md の 6）。sendo が決め、reader は出すだけにする
+ * （docs/decisions/system.md の 8）。指標の名前、状態、単位、対象は sendo が足していくので、知らない値も文字のまま
+ * 受ける
+ */
+export interface AdminCurrentHealth {
+  metric: string;
+  /** ok・warning・critical・unknown（知らない値もそのまま） */
+  state: string;
+  value: number | null;
+  unit: string | null;
+  /** 判定した時刻。sendo がまだ判定していなければ null */
+  judgedAt: number | null;
+  /** ok でない対象（sendo が返した順。悪い順、値の大きい順、名前の順） */
+  targets: AdminCurrentHealthTarget[];
+}
+
 /** 今の状態（GET /admin/status） */
 export interface AdminStatus {
   /** 重い集計を数え始めた時刻（sendo は 15 秒使い回す） */
@@ -84,6 +111,8 @@ export interface AdminStatus {
   memory: AdminMemory;
   /** 最後に取った標本の時刻。まだなければ null */
   lastSampleAt: number | null;
+  /** 健全性の指標ごとの今の判定（sendo の順）。返さない前の版の sendo では null */
+  health: AdminCurrentHealth[] | null;
 }
 
 /** 標本（sendo の system-status.md の 3）。10 分の区切りの定期実行が取る */
@@ -434,6 +463,30 @@ function toAdminStatus(body: unknown): AdminStatus {
     storage: toStorage(value.storage),
     memory: toMemory(value.memory),
     lastSampleAt: nullableTime(value.lastSampleAt, "lastSampleAt"),
+    // 今の判定を返さない前の版の sendo では null（docs/decisions/system.md の 8）
+    health: value.health === undefined ? null : list(value.health, "health").map(toCurrentHealth),
+  };
+}
+
+function toCurrentHealth(item: unknown): AdminCurrentHealth {
+  const value = record(item, "health");
+  return {
+    metric: text(value.metric, "health.metric"),
+    state: text(value.state, "health.state"),
+    value: value.value === null ? null : count(value.value, "health.value"),
+    unit: value.unit === null ? null : text(value.unit, "health.unit"),
+    judgedAt: nullableTime(value.judgedAt, "health.judgedAt"),
+    targets: list(value.targets, "health.targets").map(toCurrentHealthTarget),
+  };
+}
+
+function toCurrentHealthTarget(item: unknown): AdminCurrentHealthTarget {
+  const value = record(item, "health.target");
+  return {
+    target: text(value.target, "health.target.target"),
+    state: text(value.state, "health.target.state"),
+    value: value.value === null ? null : count(value.value, "health.target.value"),
+    unit: value.unit === null ? null : text(value.unit, "health.target.unit"),
   };
 }
 

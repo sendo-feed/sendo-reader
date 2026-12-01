@@ -512,6 +512,26 @@ export class FakeSendo {
       storage: { usedBytes: 50_000_000, limitBytes: 1_000_000_000, databaseBytes: 80_000_000 },
       memory: { rssBytes: 200_000_000, heapUsedBytes: 90_000_000 },
       lastSampleAt: at(this.now - 300_000),
+      // 健全性の指標ごとの今の判定（sendo の system-status.md の 6）。既定はすべて ok
+      health: [
+        "backlog-delay",
+        "storage-usage",
+        "job-queue-delay",
+        "job-gave-up",
+        "job-lease-expired",
+        "memory",
+        "article-intake",
+        "feed-fetch-failure",
+        "external-service",
+        "sampling-stall",
+      ].map((metric) => ({
+        metric,
+        state: "ok",
+        value: null,
+        unit: null,
+        judgedAt: at(this.now - 5_000),
+        targets: [],
+      })),
     };
   }
 
