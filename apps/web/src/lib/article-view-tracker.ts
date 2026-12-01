@@ -34,8 +34,11 @@ export interface ArticleViewEnvironment {
   wall(): number;
   /** 文書が見えていて、フォーカスがあるか */
   attentive(): boolean;
-  /** いま画面に入っている本文のかたまりで測った、どこまで読んだか（0〜100）。閲覧を始めるときに読む */
-  currentDepth(): number;
+  /**
+   * いま画面に入っている本文のかたまりで測った、その記事のどこまで読んだか（0〜100）。閲覧を始めるときに
+   * 読む。別の記事のかたまりしか見張っていなければ 0
+   */
+  currentDepth(articleId: string): number;
   setInterval(fn: () => void, ms: number): unknown;
   clearInterval(handle: unknown): void;
 }
@@ -118,9 +121,11 @@ export class ArticleViewTracker {
   }
 
   /** 測ったどこまで読んだか（0〜100）。大きいほうを残す */
-  depth(value: number): void {
-    // 閲覧がない間の値は捨てる。始めるときに、いま画面に入っているかたまりで測り直す
-    if (this.#view !== null) this.#view.depth = Math.max(this.#view.depth, clampDepth(value));
+  depth(articleId: string, value: number): void {
+    // 閲覧がない間の値と、別の記事の値（記事を替えた直後に、前の記事の見張りから届く）は捨てる。
+    // 始めるときに、いま画面に入っているかたまりで測り直す
+    if (this.#view === null || this.#view.articleId !== articleId) return;
+    this.#view.depth = Math.max(this.#view.depth, clampDepth(value));
   }
 
   /** ログアウトとユーザーの切り替えで、出している閲覧を積まずに捨てる */
@@ -150,7 +155,7 @@ export class ArticleViewTracker {
       countedAt: now,
       lastOperation: now,
       lastOperationWall: this.#env.wall(),
-      depth: clampDepth(this.#env.currentDepth()),
+      depth: clampDepth(this.#env.currentDepth(articleId)),
       recorded: null,
       starting: false,
       generation: this.#generation,
@@ -244,8 +249,9 @@ export class ArticleViewTracker {
         seconds > view.recorded.seconds ||
         values.depth > view.recorded.depth;
       if (grown) {
-        view.recorded = { seconds, depth: values.depth };
         await this.#client.recordArticleView(values);
+        // 積めたときだけ覚える（失敗したら、次の 60 秒か終わりにもう一度積む）
+        view.recorded = { seconds, depth: values.depth };
       } else {
         await this.#client.touchArticleView(values);
       }

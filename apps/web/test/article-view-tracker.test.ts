@@ -13,7 +13,8 @@ function harness() {
   let monotonic = 0;
   let wall = Date.parse("2026-12-01T03:00:00Z");
   let attentive = true;
-  let onScreen = 0;
+  let onScreen = { articleId: "a", depth: 0 };
+  let recordFails = 0;
   let timer: { fn: () => void; ms: number; next: number } | null = null;
   const calls: { method: "record" | "touch"; values: ArticleViewValues }[] = [];
   const begun: string[] = [];
@@ -45,6 +46,10 @@ function harness() {
       calls.push({ method: "touch", values });
     },
     async recordArticleView(values: ArticleViewValues) {
+      if (recordFails > 0) {
+        recordFails -= 1;
+        throw new Error("worker is gone");
+      }
       calls.push({ method: "record", values });
     },
   };
@@ -52,7 +57,7 @@ function harness() {
     monotonic: () => monotonic,
     wall: () => wall,
     attentive: () => attentive,
-    currentDepth: () => onScreen,
+    currentDepth: (articleId) => (articleId === onScreen.articleId ? onScreen.depth : 0),
     setInterval: (fn, ms) => {
       timer = { fn, ms, next: monotonic + ms };
       return timer;
@@ -85,8 +90,11 @@ function harness() {
     setAttentive(value: boolean) {
       attentive = value;
     },
-    setOnScreen(value: number) {
-      onScreen = value;
+    setOnScreen(depth: number, articleId = "a") {
+      onScreen = { articleId, depth };
+    },
+    failRecord(times: number) {
+      recordFails = times;
     },
     forget() {
       memo = null;
@@ -178,8 +186,8 @@ describe("記事の閲覧を測る（docs/decisions/activity.md）", () => {
     const h = harness();
     h.tracker.show("a");
     await h.advance(10_000);
-    h.tracker.depth(60);
-    h.tracker.depth(30);
+    h.tracker.depth("a", 60);
+    h.tracker.depth("a", 30);
     h.tracker.hide();
     await h.tracker.settled();
     // 同じ記事を開き直すと、覚えの続き（覚えの値は client が返す）
@@ -225,7 +233,7 @@ describe("記事の閲覧を測る（docs/decisions/activity.md）", () => {
   test("始めるときは、いま画面に入っているかたまりで測り直し、閲覧がない間や前の閲覧の値は使わない", async () => {
     const h = harness();
     // 照合の間（閲覧がない）に測った値は捨て、始めたときに画面に入っている分で測る
-    h.tracker.depth(90);
+    h.tracker.depth("a", 90);
     h.setOnScreen(100);
     h.tracker.show("a");
     await h.advance(5_000);
@@ -236,8 +244,8 @@ describe("記事の閲覧を測る（docs/decisions/activity.md）", () => {
     // 下まで読んで先頭に戻り、操作のない 10 分で終えたあとの閲覧は、先頭の分から測る
     const g = harness();
     g.tracker.show("a");
-    g.tracker.depth(100);
-    g.tracker.depth(10);
+    g.tracker.depth("a", 100);
+    g.tracker.depth("a", 10);
     g.setOnScreen(10);
     await g.advance(IDLE_END_MS + FLUSH_INTERVAL_MS);
     g.forget();
@@ -256,7 +264,7 @@ describe("記事の閲覧を測る（docs/decisions/activity.md）", () => {
     const h = harness();
     const release = h.holdBegin();
     h.tracker.show("a");
-    h.tracker.depth(40);
+    h.tracker.depth("a", 40);
     // begin の答えが来る前に閲覧が終わる
     h.tracker.hide();
     release();
@@ -332,6 +340,36 @@ describe("記事の閲覧を測る（docs/decisions/activity.md）", () => {
     await h.tracker.settled();
     expect(h.begun).toEqual(["a"]);
     expect(h.calls).toEqual([]);
+  });
+
+  test("別の記事に替えた直後は、前の記事のかたまりで測った値を新しい閲覧に使わない", async () => {
+    const h = harness();
+    h.setOnScreen(100, "a");
+    h.tracker.show("a");
+    await h.advance(5_000);
+    // 前の記事の見張りが片付く前に、次の記事の閲覧が始まり、前の記事の知らせも届く
+    h.tracker.show("b");
+    h.tracker.depth("a", 100);
+    await h.advance(5_000);
+    h.tracker.hide();
+    await h.tracker.settled();
+    expect(h.calls.map(({ values }) => [values.articleId, values.depth])).toEqual([
+      ["a", 100],
+      ["b", 0],
+    ]);
+  });
+
+  test("積むのに失敗した値は、増えていなくても次の 60 秒でもう一度積む", async () => {
+    const h = harness();
+    h.tracker.show("a");
+    h.failRecord(1);
+    await h.advance(FLUSH_INTERVAL_MS);
+    expect(h.calls).toEqual([]);
+    // 操作はなく、値は増えない
+    await h.advance(FLUSH_INTERVAL_MS);
+    expect(h.calls.map(({ method, values }) => [method, values.activeMs])).toEqual([
+      ["record", ACTIVE_WINDOW_MS],
+    ]);
   });
 
   test("ログアウトなどで捨てたあとは、操作があっても前の記事で始めない", async () => {

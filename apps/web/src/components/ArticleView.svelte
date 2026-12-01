@@ -404,13 +404,13 @@
    */
   /** 記事があるか（記事の読み直しのたびに、どこまで読んだかの見張りを作り直さないため） */
   const hasArticle = $derived(article !== null);
-  /** いま画面に入っているかたまりで測る（閲覧を始めるときに読む）。見張りがなければ 0 */
-  let currentDepth = () => 0;
+  /** いま画面に入っているかたまりで、その記事を測る（閲覧を始めるときに読む）。見張りがなければ 0 */
+  let currentDepth = (_articleId: string) => 0;
   const viewTracker = new ArticleViewTracker(reader.client, {
     monotonic: () => performance.now(),
     wall: () => Date.now(),
     attentive: () => document.visibilityState === "visible" && document.hasFocus(),
-    currentDepth: () => currentDepth(),
+    currentDepth: (id) => currentDepth(id),
     setInterval: (fn, ms) => window.setInterval(fn, ms),
     clearInterval: (handle) => window.clearInterval(handle as number),
   });
@@ -454,8 +454,11 @@
       ? translatedState === "checking" || translatedState === "loading"
       : contentState === "checking" || contentState === "loading" || pageLoading;
     // 出す本文が替わったら、かたまりを選び直す
-    void [content, translatedContent, paragraphs, translatedParagraphs, articleId];
-    if (element === undefined || element === null || pending || !hasArticle) return;
+    void [content, translatedContent, paragraphs, translatedParagraphs];
+    // 見張るかたまりの記事。記事を替えた直後は、前の記事の見張りが残っていても、その値を新しい記事に使わない
+    const measured = articleId;
+    if (element === undefined || element === null || pending || !hasArticle || measured === null)
+      return;
     const body = element.querySelector(":scope > .body");
     const blocks = body ? [...body.children] : [...element.querySelectorAll(":scope > p.summary")];
     const lengths = blocks.map((block) => (block.textContent ?? "").length);
@@ -464,7 +467,7 @@
     // 操作のない 10 分のあと。始める前に入ったかたまりは、新しい知らせを出さないため）
     const intersecting = new Set<number>();
     const deepestNow = () => Math.max(-1, ...intersecting);
-    currentDepth = () => depthOf(lengths, deepestNow());
+    currentDepth = (id) => (id === measured ? depthOf(lengths, deepestNow()) : 0);
     const observer = new IntersectionObserver((entries) => {
       for (const entry of entries) {
         const index = blocks.indexOf(entry.target);
@@ -472,7 +475,7 @@
         else intersecting.delete(index);
       }
       // 大きいほうは tracker が閲覧ごとに残す
-      viewTracker.depth(depthOf(lengths, deepestNow()));
+      viewTracker.depth(measured, depthOf(lengths, deepestNow()));
     });
     for (const block of blocks) observer.observe(block);
     return () => {
