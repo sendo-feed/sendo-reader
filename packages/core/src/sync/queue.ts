@@ -101,6 +101,19 @@ export async function listPending(db: Executor): Promise<PendingOperation[]> {
   }));
 }
 
+/** これらの種類の操作が、まだ送り終えずに残っているか */
+export async function hasPendingKinds(
+  db: Executor,
+  kinds: readonly Operation["kind"][],
+): Promise<boolean> {
+  if (kinds.length === 0) return false;
+  const rows = await db.all<{ found: number }>(
+    `select 1 as found from pending_ops where kind in (${kinds.map(() => "?").join(", ")}) limit 1`,
+    [...kinds],
+  );
+  return rows.length > 0;
+}
+
 export async function countPending(db: Executor): Promise<number> {
   const [row] = await db.all<{ count: number }>("select count(*) as count from pending_ops");
   return row?.count ?? 0;

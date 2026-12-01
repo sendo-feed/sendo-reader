@@ -1,0 +1,362 @@
+import { describe, expect, test } from "vitest";
+import { ACCOUNT_CHANGED, ApiError, type ReadingSummaryQuery } from "../src";
+import { readReadingSummary } from "../src/activity-summary";
+import { createSendoApi } from "../src/api/client";
+import { setup } from "./helpers";
+
+/**
+ * 読書の記録の期間の集計（docs/decisions/dashboard.md の 2・5、sendo の docs/decisions/activity.md の 8）。
+ * 画面は ReaderCore の summarizeReading（ワーカー越し）で読む
+ */
+
+const USER_B = { id: "user-b", email: "b@example.com" };
+const DAY_START = Date.parse("2026-12-01T00:00:00+09:00");
+
+/** 2026-12-01（日本時間）の 1 日 */
+const TODAY: ReadingSummaryQuery = {
+  since: "2026-12-01T00:00:00+09:00",
+  until: "2026-12-02T00:00:00+09:00",
+  timeZone: "Asia/Tokyo",
+};
+
+function summaryRequests(requests: readonly string[]): string[] {
+  return requests.filter((request) => request.startsWith("GET /activity/summary"));
+}
+
+async function withRecords() {
+  const context = await setup();
+  const { server, core } = context;
+  const news = server.subscribe({ url: "https://news.example/feed", title: "News" });
+  const blog = server.subscribe({ url: "https://blog.example/feed", title: "Blog" });
+  const long = server.deliver(news.id, { title: "Long read", url: "https://news.example/long" });
+  const short = server.deliver(blog.id, { title: "Short read", url: "https://blog.example/short" });
+  const linked = server.deliver(blog.id, { title: "Only linked", url: "https://blog.example/l" });
+  server.setArticleState(long.id, { starred: true });
+  // 日本時間の 9:00（月曜から数えて火曜）と 22:30
+  server.recordView({
+    articleId: long.id,
+    startedAt: DAY_START + 9 * 3_600_000,
+    activeSeconds: 600,
+    depth: 80,
+  });
+  server.recordView({
+    articleId: short.id,
+    startedAt: DAY_START + 22.5 * 3_600_000,
+    activeSeconds: 30,
+    depth: 100,
+  });
+  server.recordLinkOpen({ articleId: linked.id, openedAt: DAY_START + 10 * 3_600_000 });
+  // 期間の外（前の日）
+  server.recordView({
+    articleId: short.id,
+    startedAt: DAY_START - 1,
+    activeSeconds: 999,
+    depth: 10,
+  });
+  await core.sync();
+  return { ...context, news, blog, long, short, linked };
+}
+
+describe("summarizeReading", () => {
+  test("切り口ごとの 3 回を読み、合計・記事・フィード・曜日 × 時を 1 つにまとめる", async () => {
+    const { server, core, news, blog, long, short, linked } = await withRecords();
+    server.requests.length = 0;
+    const summary = await core.summarizeReading("user-1", TODAY);
+
+    // 読む前に同じ人かを確かめ、件数は article と feed にだけ、タイムゾーンは weekday_hour にだけ渡す
+    expect(server.requests[0]).toBe("GET /me");
+    const sent = summaryRequests(server.requests).map(
+      (request) => new URL(request.slice("GET ".length), "https://sendo.test").searchParams,
+    );
+    expect(sent.map((params) => params.get("groupBy"))).toEqual([
+      "article",
+      "feed",
+      "weekday_hour",
+    ]);
+    expect(sent.map((params) => params.get("limit"))).toEqual(["20", "20", null]);
+    expect(sent.map((params) => params.get("timeZone"))).toEqual([null, null, "Asia/Tokyo"]);
+    expect(sent.every((params) => !params.has("workspaceIds"))).toBe(true);
+    expect(sent[0]?.get("since")).toBe(TODAY.since);
+    expect(sent[0]?.get("until")).toBe(TODAY.until);
+
+    expect(summary.totals).toEqual({ views: 2, activeSeconds: 630, articles: 3, linkOpens: 1 });
+    expect(summary.workspacesKnown).toBe(true);
+    expect(summary.workspaces).toBeNull();
+    expect(summary.articles.map((a) => a.articleId)).toEqual([long.id, short.id, linked.id]);
+    expect(summary.articles[0]).toMatchObject({
+      title: "Long read",
+      url: "https://news.example/long",
+      feedId: news.id,
+      feedTitle: "News",
+      views: 1,
+      activeSeconds: 600,
+      maxDepth: 80,
+      linkOpens: 0,
+      starred: true,
+    });
+    // リンクだけの記事は、閲覧 0、どこまで読んだかなし
+    expect(summary.articles[2]).toMatchObject({ views: 0, maxDepth: null, linkOpens: 1 });
+    expect(summary.articlesTruncated).toBe(false);
+    expect(summary.feeds.map((f) => [f.feedId, f.title, f.articles, f.activeSeconds])).toEqual([
+      [news.id, "News", 1, 600],
+      [blog.id, "Blog", 2, 30],
+    ]);
+    expect(summary.slots).toEqual([
+      { weekday: 2, hour: 9, views: 1, activeSeconds: 600 },
+      { weekday: 2, hour: 22, views: 1, activeSeconds: 30 },
+    ]);
+  });
+
+  test("ワークスペースを渡すと、その範囲の購読の記録だけを数え、当たったワークスペースの名前を返す", async () => {
+    const { server, core } = await setup();
+    server.workspacesSupported = true;
+    const work = server.createWorkspace("Work");
+    const home = server.createWorkspace("Home");
+    const workFeed = server.subscribe({ url: "https://w.example/feed", workspaceId: work.id });
+    const homeFeed = server.subscribe({ url: "https://h.example/feed", workspaceId: home.id });
+    const inWork = server.deliver(workFeed.id, { title: "Work article" });
+    const inHome = server.deliver(homeFeed.id, { title: "Home article" });
+    for (const article of [inWork, inHome]) {
+      server.recordView({
+        articleId: article.id,
+        startedAt: DAY_START + 3_600_000,
+        activeSeconds: 60,
+        depth: 50,
+      });
+    }
+    await core.sync();
+    server.requests.length = 0;
+    const summary = await core.summarizeReading("user-1", {
+      ...TODAY,
+      workspaceIds: [work.id, "gone"],
+    });
+    expect(
+      summaryRequests(server.requests).map((request) =>
+        new URL(request.slice(4), "https://sendo.test").searchParams.get("workspaceIds"),
+      ),
+    ).toEqual([`${work.id},gone`, `${work.id},gone`, `${work.id},gone`]);
+    expect(summary.workspaces).toEqual([{ id: work.id, name: "Work" }]);
+    expect(summary.articles.map((a) => a.title)).toEqual(["Work article"]);
+    expect(summary.totals.views).toBe(1);
+  });
+
+  test("ワークスペースの指定を知らない sendo では、workspacesKnown が false", async () => {
+    const { server, core } = await withRecords();
+    server.activitySummaryWorkspacesSupported = false;
+    const summary = await core.summarizeReading("user-1", { ...TODAY, workspaceIds: ["w"] });
+    expect(summary.workspacesKnown).toBe(false);
+    expect(summary.workspaces).toBeNull();
+    // 指定は無視され、すべての記録を数えている
+    expect(summary.totals.articles).toBe(3);
+  });
+
+  test("集計の API のない sendo では not_found、入力を断られたら 400、ログインが切れていたら unauthorized", async () => {
+    const { server, core } = await withRecords();
+    server.activitySummarySupported = false;
+    await expect(core.summarizeReading("user-1", TODAY)).rejects.toMatchObject({
+      kind: "not_found",
+    });
+
+    server.activitySummarySupported = true;
+    await expect(
+      core.summarizeReading("user-1", { ...TODAY, timeZone: "Not/AZone" }),
+    ).rejects.toMatchObject({ kind: "invalid", status: 400 });
+
+    server.expireSession();
+    const error = await core.summarizeReading("user-1", TODAY).catch((e: unknown) => e);
+    expect(error).toMatchObject({ kind: "unauthorized" });
+    expect((error as ApiError).code).not.toBe(ACCOUNT_CHANGED);
+    // セッションが切れても、手元のユーザーは残す
+    expect(core.currentUser()?.id).toBe("user-1");
+  });
+
+  test("届かなければ network。届かないものと 404 が混ざったら 404、401 と 400 なら 401 を出す", async () => {
+    const { server, core } = await withRecords();
+    server.onRequest = async (path) => {
+      if (path === "GET /activity/summary") throw new TypeError("offline");
+    };
+    await expect(core.summarizeReading("user-1", TODAY)).rejects.toMatchObject({
+      kind: "network",
+    });
+
+    // 1 回目（article）は届かず、2 回目（feed）から 404
+    let count = 0;
+    server.onRequest = async (path) => {
+      if (path !== "GET /activity/summary") return;
+      count += 1;
+      if (count === 1) throw new TypeError("offline");
+      server.activitySummarySupported = false;
+    };
+    await expect(core.summarizeReading("user-1", TODAY)).rejects.toMatchObject({
+      kind: "not_found",
+    });
+    server.onRequest = null;
+    server.activitySummarySupported = true;
+
+    // 偽の sendo の答えを、切り口ごとに替える（article は 400、feed は 401）
+    const responses = new Map<string, Response>([
+      ["article", jsonResponse(400, { error: { code: "invalid_request", message: "bad" } })],
+      ["feed", jsonResponse(401, { error: { code: "unauthorized", message: "no" } })],
+    ]);
+    const api = createSendoApi({
+      baseUrl: "https://sendo.test/api/v1",
+      fetch: async (input) => {
+        const url = new URL(input instanceof Request ? input.url : String(input));
+        return responses.get(url.searchParams.get("groupBy") ?? "") ?? server.fetch(input);
+      },
+    });
+    await expect(readReadingSummary(api, TODAY)).rejects.toMatchObject({ kind: "unauthorized" });
+  });
+
+  test("sendo のセッションが別のユーザーなら、手元を消してそのユーザーに替え、集計は読まない", async () => {
+    const { server, core } = await withRecords();
+    server.signInAs(USER_B);
+    server.requests.length = 0;
+    const error = await core.summarizeReading("user-1", TODAY).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error).toMatchObject({ kind: "unauthorized", code: ACCOUNT_CHANGED });
+    expect(summaryRequests(server.requests)).toEqual([]);
+    expect(core.currentUser()?.id).toBe(USER_B.id);
+  });
+
+  test("画面が読み始めたときのユーザーが手元のユーザーと違えば（もう替わっていた）、読まない", async () => {
+    const { server, core } = await withRecords();
+    server.requests.length = 0;
+    await expect(core.summarizeReading("user-before", TODAY)).rejects.toMatchObject({
+      code: ACCOUNT_CHANGED,
+    });
+    expect(server.requests).toEqual([]);
+  });
+
+  test("読んでいる途中でログアウトしたら、答えを返さない", async () => {
+    const { server, core } = await withRecords();
+    let signingOut: Promise<void> | null = null;
+    server.onRequest = async (path) => {
+      if (path === "GET /activity/summary" && signingOut === null) signingOut = core.signOut();
+    };
+    await expect(core.summarizeReading("user-1", TODAY)).rejects.toMatchObject({
+      code: ACCOUNT_CHANGED,
+    });
+    await signingOut;
+  });
+});
+
+describe("readReadingSummary の応答の確かめ", () => {
+  function apiReturning(bodies: Record<string, unknown>) {
+    return createSendoApi({
+      baseUrl: "https://sendo.test/api/v1",
+      fetch: async (input) => {
+        const url = new URL(input instanceof Request ? input.url : String(input));
+        return jsonResponse(200, bodies[url.searchParams.get("groupBy") ?? ""]);
+      },
+    });
+  }
+
+  const totals = { views: 1, activeSeconds: 61, articles: 1, linkOpens: 0 };
+  const base = { totals, workspaces: null, articles: null, feeds: null, slots: null };
+
+  test("知らない項目は無視し、http ／ https でない URL は null にする。workspaces がなければ指定を知らない sendo", async () => {
+    const api = apiReturning({
+      article: {
+        ...base,
+        workspaces: undefined,
+        extra: "ignored",
+        articles: [
+          {
+            article: { id: "a1", title: "<b>Title</b>", url: "javascript:alert(1)", more: 1 },
+            feed: null,
+            views: 1,
+            activeSeconds: 61,
+            maxDepth: 100,
+            linkOpens: 0,
+            firstAt: "2026-12-01T00:00:00Z",
+            lastAt: "2026-12-01T00:01:00Z",
+            starred: null,
+          },
+        ],
+        truncated: true,
+      },
+      feed: { ...base, feeds: [], truncated: false },
+      weekday_hour: { ...base, slots: [], truncated: false },
+    });
+    const summary = await readReadingSummary(api, TODAY);
+    expect(summary.workspacesKnown).toBe(false);
+    expect(summary.workspaces).toBeNull();
+    expect(summary.articlesTruncated).toBe(true);
+    expect(summary.articles).toEqual([
+      {
+        articleId: "a1",
+        title: "<b>Title</b>",
+        url: null,
+        feedId: null,
+        feedTitle: null,
+        views: 1,
+        activeSeconds: 61,
+        maxDepth: 100,
+        linkOpens: 0,
+        firstAt: Date.parse("2026-12-01T00:00:00Z"),
+        lastAt: Date.parse("2026-12-01T00:01:00Z"),
+        starred: null,
+      },
+    ]);
+  });
+
+  test.each([
+    ["合計が負", { article: { ...base, totals: { ...totals, views: -1 } } }],
+    ["どこまで読んだかが 100 を超える", { article: { ...base, articles: [{ maxDepth: 101 }] } }],
+    ["曜日が 1〜7 の外", { weekday_hour: { ...base, slots: [{ weekday: 0, hour: 1 }] } }],
+    ["切り口の答えがない", { feed: { ...base, truncated: false } }],
+  ])("形が違えば server の失敗にする（%s）", async (_, override) => {
+    const good = {
+      article: { ...base, articles: [], truncated: false },
+      feed: { ...base, feeds: [], truncated: false },
+      weekday_hour: { ...base, slots: [], truncated: false },
+    };
+    const bodies: Record<string, unknown> = { ...good };
+    for (const [key, value] of Object.entries(override)) {
+      bodies[key] = { truncated: false, ...(value as object) };
+    }
+    await expect(readReadingSummary(apiReturning(bodies), TODAY)).rejects.toMatchObject({
+      kind: "server",
+    });
+  });
+});
+
+describe("hasPendingScopeChanges", () => {
+  test("ワークスペースへ移す操作か購読をやめる操作が残っている間は true、送り終えたら false", async () => {
+    const { server, core } = await setup();
+    server.workspacesSupported = true;
+    const work = server.createWorkspace("Work");
+    const feed = server.subscribe({ url: "https://w.example/feed" });
+    const other = server.subscribe({ url: "https://o.example/feed" });
+    await core.sync();
+    expect(await core.hasPendingScopeChanges()).toBe(false);
+
+    // ほかの操作（既読など）では false のまま
+    const article = server.deliver(feed.id, { title: "A" });
+    await core.sync();
+    await core.setRead(article.id, true);
+    expect(await core.hasPendingScopeChanges()).toBe(false);
+
+    await core.moveFeedToWorkspace(feed.id, feed.subscriptionId, work.id);
+    expect(await core.hasPendingScopeChanges()).toBe(true);
+    await core.sync();
+    expect(await core.hasPendingScopeChanges()).toBe(false);
+
+    await core.unsubscribe(other.id);
+    expect(await core.hasPendingScopeChanges()).toBe(true);
+    // 届かなければ残る
+    server.failNext("network");
+    await core.sync().catch(() => {});
+    expect(await core.hasPendingScopeChanges()).toBe(true);
+    await core.sync();
+    expect(await core.hasPendingScopeChanges()).toBe(false);
+  });
+});
+
+function jsonResponse(status: number, body: unknown): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json" },
+  });
+}
