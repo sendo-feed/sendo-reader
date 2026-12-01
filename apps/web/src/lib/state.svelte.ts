@@ -123,7 +123,15 @@ export class ReaderState {
    * workspaceIds を、最後の選択の写しから引き継いだまま、まだ手元のワークスペースの一覧と照らして
    * いない（docs/decisions/workspaces.md の 2）
    */
-  #inheritedSelection = false;
+  #inheritedSelection = $state(false);
+
+  /**
+   * 引き継いだ選択を、まだ手元のワークスペースの一覧と照らしていない（範囲がまだ決まっていない。
+   * docs/decisions/workspaces.md の 2）。Dashboard は、照らすまで sendo に聞かない（dashboard.md の 3）
+   */
+  get workspaceSelectionInherited(): boolean {
+    return this.#inheritedSelection;
+  }
 
   constructor(client: ReaderClient, leave: (url: string) => Promise<void>) {
     this.leave = leave;

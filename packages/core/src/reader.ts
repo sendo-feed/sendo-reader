@@ -1,5 +1,10 @@
 import { disconnectDiscord, getDiscord, unsubscribeDiscord } from "./account";
 import { type LinkKind, linkEventId, normalizeLinkUrl } from "./activity-links";
+import {
+  type ReadingSummary,
+  type ReadingSummaryQuery,
+  readReadingSummary,
+} from "./activity-summary";
 import { ApiError, createSendoApi, type SendoApi } from "./api/client";
 import { BELL_WORDS_PROBLEMS, type BellWords, parseBellWords } from "./bell-words";
 import {
@@ -148,6 +153,7 @@ import { confirmAutoTagging, getCompleteCursor, type PullResult, pull } from "./
 import {
   countPending,
   enqueue,
+  hasPendingKinds,
   lastPendingId,
   type PushResult,
   push,
@@ -1744,6 +1750,50 @@ export class ReaderCore {
       }
     }
     return results;
+  }
+
+  /**
+   * 読書の記録の期間の集計を sendo から読む（Dashboard の画面。docs/decisions/dashboard.md の 2・5）。切り口ごと
+   * の 3 回を 1 つの読み込みにし、手元には置かない。
+   *
+   * - userId は、画面が読み始めたときの手元のユーザー。手元のユーザーが userId でなければ読まない
+   * - 読む前に、sendo のセッションのユーザーを確かめる（docs/decisions/local-first.md の 6）。違えば、手元を
+   *   消してそのユーザーに替え（ユーザーの切り替えと同じ）、読まない
+   * - 読んでいる途中に手元の DB を消した（ログアウト、ユーザーの切り替え）か、手元のユーザーが替わったら、
+   *   答えを返さない
+   *
+   * どれも code が account_changed の ApiError（unauthorized）で投げる。手元には書かず、積んである操作とも
+   * 関わらないので、同期の列には並ばない
+   */
+  async summarizeReading(userId: string, query: ReadingSummaryQuery): Promise<ReadingSummary> {
+    this.#requireSignedIn();
+    const session = this.#session.signal;
+    const current = () => !session.aborted && this.#user?.id === userId;
+    if (!current()) throw sessionEnded();
+    try {
+      await this.#confirmSameUser(session);
+    } catch (error) {
+      if (!current()) throw sessionEnded();
+      throw error;
+    }
+    if (!current()) throw sessionEnded();
+    let summary: ReadingSummary;
+    try {
+      summary = await readReadingSummary(this.#api, query, session);
+    } catch (error) {
+      if (!current()) throw sessionEnded();
+      throw error;
+    }
+    if (!current()) throw sessionEnded();
+    return summary;
+  }
+
+  /**
+   * 購読の所属を変える操作（ワークスペースへ移す、購読をやめる）が、まだ送り終えずに操作キューにあるか。
+   * あるうちは、sendo の所属と手元の範囲がずれているので、Dashboard は読まない（dashboard.md の 3）
+   */
+  hasPendingScopeChanges(): Promise<boolean> {
+    return hasPendingKinds(this.#db, ["moveFeedToWorkspace", "unsubscribe"]);
   }
 
   /**

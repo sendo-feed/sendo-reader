@@ -1,7 +1,7 @@
 import { ApiError } from "../api/errors";
 import type { Database } from "../db/database";
 import { TABLES, type Table } from "../models";
-import type { TagCandidateAction, TagCandidateResult } from "../online";
+import { ACCOUNT_CHANGED, type TagCandidateAction, type TagCandidateResult } from "../online";
 import { DEFAULT_PREFETCH_CONTENTS, ReaderCore } from "../reader";
 import { SyncScheduler, type SyncStatus } from "../sync/scheduler";
 import { SyncUpdates, syncUpdatesUrl, type WebSocketLike } from "../sync/updates";
@@ -398,6 +398,15 @@ async function dispatch(
       method === "requestTranslation" &&
       error instanceof ApiError &&
       error.code === "retranslation_not_allowed"
+    ) {
+      leader.scheduler.requestNow();
+    }
+    // 読書の記録を読む前に、sendo のセッションが別のユーザーだと分かり、手元を消してそのユーザーに替えた
+    // （docs/decisions/dashboard.md の 2）。そのユーザーで同期し、画面に新しいユーザーを知らせる
+    if (
+      method === "summarizeReading" &&
+      error instanceof ApiError &&
+      error.code === ACCOUNT_CHANGED
     ) {
       leader.scheduler.requestNow();
     }

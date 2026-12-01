@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { FakeSendo, routeFakeSendo, signIn, USER } from "./fake-sendo";
 
 /**
- * System の画面（docs/decisions/system.md）。管理者にだけサイドバーの Manage semantic tags の下に入口を出し、sendo の今の状態を、
+ * System の画面（docs/decisions/system.md）。管理者にだけサイドバーの Dashboard の下に入口を出し、sendo の今の状態を、
  * 見えている間だけ 15 秒ごとに読み直して出す。管理者でない（403）か古い sendo（404）なら中身を出さない
  */
 function statusRequests(server: FakeSendo): number {
@@ -25,11 +25,12 @@ test("管理者はサイドバーの入口から開き、今の状態を 15 秒�
   await page.goto("/");
   await signIn(page);
 
-  // Manage semantic tags の下、Settings の上に、Admin のラベル付きで出す
+  // Dashboard の下、Settings の上に、Admin のラベル付きで出す
   const links = page.locator("nav footer .links a");
   await expect(links).toHaveText([
     "Manage feeds",
     "Manage semantic tags",
+    "Dashboard",
     /System\s*Admin/,
     "Settings",
   ]);

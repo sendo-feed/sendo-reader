@@ -17,6 +17,17 @@ export {
 } from "./account";
 export { type LinkKind, MAX_LINK_URL_CHARS, normalizeLinkUrl } from "./activity-links";
 export {
+  type ActivityArticle,
+  type ActivityFeed,
+  type ActivitySlot,
+  type ActivityTotals,
+  type ActivityWorkspace,
+  MAX_SUMMARY_WORKSPACES,
+  READING_SUMMARY_LIMIT,
+  type ReadingSummary,
+  type ReadingSummaryQuery,
+} from "./activity-summary";
+export {
   type AdminApi,
   type AdminBacklog,
   type AdminHealthEvent,

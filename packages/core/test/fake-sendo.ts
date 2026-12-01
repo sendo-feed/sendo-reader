@@ -209,6 +209,17 @@ interface RecordedView {
   depth: number;
 }
 
+/** 記録を作ったときの記事とフィード */
+interface ActivitySubject {
+  articleTitle: string | null;
+  articleUrl: string | null;
+  feedId: string;
+  feedTitle: string | null;
+}
+
+/** 集計の期間の端は、UTC からのずれ（Z か ±HH:MM）を付けた ISO 8601 だけを受ける（sendo と同じ） */
+const OFFSET_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
+
 /** 短い閲覧として捨てる長さ（sendo の ACTIVITY_MIN_VIEW_SECONDS の既定） */
 const MIN_VIEW_SECONDS = 3;
 
@@ -346,6 +357,23 @@ export class FakeSendo {
   readonly links = new Map<string, Omit<LinkOpenedEvent, "type">>();
   /** 閲覧を記録できない前の版の sendo のふりをする（新しい形の項目を 400 で断る） */
   viewsSupported = true;
+  /**
+   * 読書の記録の集計（GET /activity/summary。sendo の docs/decisions/activity.md の 8）に対応しているか。対応する
+   * 前の sendo のふりをするなら false（404）
+   */
+  activitySummarySupported = true;
+  /**
+   * 集計がワークスペースの指定を知っているか。知らない前の版の sendo のふりをするなら false（応答に workspaces の
+   * 項目がなく、workspaceIds は無視する）
+   */
+  activitySummaryWorkspacesSupported = true;
+  /** 集計をこの状態コードで断る（400 なら invalid_request）。null なら断らない */
+  activitySummaryStatus: number | null = null;
+  /**
+   * 記録を作ったときの記事とフィード（sendo の activity.md の 1。集計は、行を作ったときのフィードとその名前で
+   * 数える）。鍵は views ／ links と同じ
+   */
+  readonly #activitySubjects = new Map<string, ActivitySubject>();
   /** サイトの URL ごとの、フィードの候補（GET /feeds/discover） */
   readonly discoverable = new Map<string, { url: string; title: string | null }[]>();
   /** 購読できるフィードの URL と、そのタイトル（POST /feeds で取得できたことにする） */
@@ -738,6 +766,13 @@ export class FakeSendo {
     };
     this.folders.set(id, row);
     return row;
+  }
+
+  /** ほかの端末でワークスペースを削除したことにする（同期で消した印が届く） */
+  deleteWorkspace(id: string): void {
+    const row = this.#mustGet(this.workspaces, id);
+    row.deletedAt = this.now;
+    row.seq = this.#bump("workspaces");
   }
 
   createWorkspace(name: string, id: string = crypto.randomUUID()): FolderRow {
@@ -1186,6 +1221,281 @@ export class FakeSendo {
     this.#failures.push(...failures);
   }
 
+  /**
+   * 閲覧を記録したことにする（ほかの端末で読んだ、など。sendo の activity.md の 1〜3）。記事は受信箱にあるもの。
+   * startedAt はミリ秒の数
+   */
+  recordView(input: {
+    articleId: string;
+    startedAt: number;
+    activeSeconds: number;
+    depth: number;
+    id?: string;
+    user?: FakeUser;
+  }): void {
+    const id = input.id ?? crypto.randomUUID();
+    const key = `${(input.user ?? USER).id}:${id}`;
+    this.#mustGet(this.inbox, input.articleId);
+    this.views.set(key, {
+      id,
+      articleId: input.articleId,
+      startedAt: new Date(input.startedAt).toISOString(),
+      activeSeconds: input.activeSeconds,
+      depth: input.depth,
+    });
+    this.#noteActivitySubject(key, input.articleId);
+  }
+
+  /** リンクを開いたことを記録したことにする。openedAt はミリ秒の数 */
+  recordLinkOpen(input: {
+    articleId: string;
+    openedAt: number;
+    url?: string;
+    kind?: "original" | "body";
+    id?: string;
+    user?: FakeUser;
+  }): void {
+    const id = input.id ?? crypto.randomUUID();
+    const key = `${(input.user ?? USER).id}:${id}`;
+    const row = this.#mustGet(this.inbox, input.articleId);
+    this.links.set(key, {
+      id,
+      articleId: input.articleId,
+      openedAt: new Date(input.openedAt).toISOString(),
+      kind: input.kind ?? "original",
+      url: input.url ?? row.url ?? "https://example.com/",
+    });
+    this.#noteActivitySubject(key, input.articleId);
+  }
+
+  /** 記録を作ったときの記事とフィード（名前は、そのときの購読の名前）を覚える */
+  #noteActivitySubject(key: string, articleId: string): void {
+    const row = this.inbox.get(articleId);
+    if (row === undefined) return;
+    const feed = this.feeds.get(row.feedId);
+    this.#activitySubjects.set(key, {
+      articleTitle: row.title,
+      articleUrl: row.url,
+      feedId: row.feedId,
+      feedTitle: feed === undefined ? null : (feed.displayName ?? feed.title),
+    });
+  }
+
+  /**
+   * 読書の記録の集計（sendo の activity.md の 8）。期間に始めた閲覧と、期間に開いたリンクを、そのユーザーの分だけ
+   * 数える。workspaceIds を渡すと、記録のフィードの今の有効な購読が、そのどれかに属する記録だけを数える。
+   * 90 日より前を数えない決まりは、偽では見ない
+   */
+  #activitySummary(params: URLSearchParams, user: FakeUser): Response {
+    const invalid = (message: string) => error(400, "invalid_request", message);
+    const since = Date.parse(params.get("since") ?? "");
+    const until = Date.parse(params.get("until") ?? "");
+    if (!Number.isFinite(since) || !Number.isFinite(until)) return invalid("since and until");
+    if (
+      !OFFSET_TIME.test(params.get("since") ?? "") ||
+      !OFFSET_TIME.test(params.get("until") ?? "")
+    ) {
+      return invalid("since and until need an offset");
+    }
+    if (since >= until) return invalid("since must be before until");
+    const groupBy = params.get("groupBy");
+    if (groupBy !== "article" && groupBy !== "feed" && groupBy !== "weekday_hour") {
+      return invalid("groupBy");
+    }
+    const rawLimit = params.get("limit");
+    if (groupBy === "weekday_hour" && rawLimit !== null) return invalid("limit with weekday_hour");
+    const limit = rawLimit === null ? 20 : Number(rawLimit);
+    if (!/^[0-9]+$/.test(rawLimit ?? "20") || limit < 1 || limit > 100) return invalid("limit");
+    const timeZone = params.get("timeZone");
+    if (groupBy === "weekday_hour") {
+      if (timeZone === null) return invalid("timeZone");
+      try {
+        new Intl.DateTimeFormat("en", { timeZone });
+      } catch {
+        return invalid("timeZone");
+      }
+    }
+    let workspaceIds: Set<string> | null = null;
+    if (this.activitySummaryWorkspacesSupported && params.has("workspaceIds")) {
+      const values = params.getAll("workspaceIds");
+      if (values.length !== 1) return invalid("workspaceIds more than once");
+      const ids = (values[0] ?? "").split(",");
+      if (ids.length > 100 || ids.some((id) => id === "" || id.length > 64)) {
+        return invalid("workspaceIds");
+      }
+      workspaceIds = new Set(ids);
+    }
+
+    const prefix = `${user.id}:`;
+    const inScope = (key: string): boolean => {
+      if (workspaceIds === null) return true;
+      const feedId = this.#activitySubjects.get(key)?.feedId;
+      const feed = feedId === undefined ? undefined : this.feeds.get(feedId);
+      return (
+        feed !== undefined &&
+        feed.deletedAt === null &&
+        feed.workspaceId !== null &&
+        workspaceIds.has(feed.workspaceId) &&
+        this.workspaces.get(feed.workspaceId)?.deletedAt === null
+      );
+    };
+    const views = [...this.views.entries()].filter(([key, view]) => {
+      const at = Date.parse(view.startedAt);
+      return key.startsWith(prefix) && at >= since && at < until && inScope(key);
+    });
+    const links = [...this.links.entries()].filter(([key, link]) => {
+      const at = Date.parse(link.openedAt);
+      return key.startsWith(prefix) && at >= since && at < until && inScope(key);
+    });
+
+    interface Group {
+      id: string;
+      subject: ActivitySubject | undefined;
+      subjectAt: number;
+      views: number;
+      activeSeconds: number;
+      maxDepth: number | null;
+      linkOpens: number;
+      firstAt: number;
+      lastAt: number;
+      articles: Set<string>;
+    }
+    const groups = new Map<string, Group>();
+    const add = (
+      id: string,
+      key: string,
+      articleId: string,
+      at: number,
+      view: RecordedView | null,
+    ): void => {
+      const group = groups.get(id) ?? {
+        id,
+        subject: undefined,
+        subjectAt: Number.NEGATIVE_INFINITY,
+        views: 0,
+        activeSeconds: 0,
+        maxDepth: null,
+        linkOpens: 0,
+        firstAt: at,
+        lastAt: at,
+        articles: new Set<string>(),
+      };
+      // 名前は、時刻がいちばん新しい行の値を使う
+      if (at >= group.subjectAt) {
+        group.subject = this.#activitySubjects.get(key);
+        group.subjectAt = at;
+      }
+      group.articles.add(articleId);
+      group.firstAt = Math.min(group.firstAt, at);
+      group.lastAt = Math.max(group.lastAt, at);
+      if (view === null) group.linkOpens += 1;
+      else {
+        group.views += 1;
+        group.activeSeconds += view.activeSeconds;
+        group.maxDepth = Math.max(group.maxDepth ?? 0, view.depth);
+      }
+      groups.set(id, group);
+    };
+    const groupId = (key: string, articleId: string): string | null =>
+      groupBy === "feed" ? (this.#activitySubjects.get(key)?.feedId ?? null) : articleId;
+    for (const [key, view] of views) {
+      const id = groupId(key, view.articleId);
+      if (id !== null) add(id, key, view.articleId, Date.parse(view.startedAt), view);
+    }
+    for (const [key, link] of links) {
+      const id = groupId(key, link.articleId);
+      if (id !== null) add(id, key, link.articleId, Date.parse(link.openedAt), null);
+    }
+    const sorted = [...groups.values()].sort(
+      (a, b) =>
+        b.activeSeconds - a.activeSeconds ||
+        b.lastAt - a.lastAt ||
+        (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+    );
+
+    const slots = new Map<
+      string,
+      { weekday: number; hour: number; views: number; activeSeconds: number }
+    >();
+    if (groupBy === "weekday_hour" && timeZone !== null) {
+      const format = new Intl.DateTimeFormat("en-US", {
+        timeZone,
+        weekday: "short",
+        hour: "numeric",
+        hourCycle: "h23",
+      });
+      const weekdays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+      for (const [, view] of views) {
+        const parts = format.formatToParts(Date.parse(view.startedAt));
+        const weekday = weekdays.indexOf(parts.find((p) => p.type === "weekday")?.value ?? "") + 1;
+        const hour = Number(parts.find((p) => p.type === "hour")?.value);
+        const slotKey = `${weekday}:${hour}`;
+        const slot = slots.get(slotKey) ?? { weekday, hour, views: 0, activeSeconds: 0 };
+        slot.views += 1;
+        slot.activeSeconds += view.activeSeconds;
+        slots.set(slotKey, slot);
+      }
+    }
+
+    const iso = (ms: number) => new Date(ms).toISOString();
+    return json(200, {
+      totals: {
+        views: views.length,
+        activeSeconds: views.reduce((sum, [, view]) => sum + view.activeSeconds, 0),
+        articles: new Set([...views, ...links].map(([, row]) => row.articleId)).size,
+        linkOpens: links.length,
+      },
+      ...(this.activitySummaryWorkspacesSupported && {
+        workspaces:
+          workspaceIds === null
+            ? null
+            : [...this.workspaces.values()]
+                .filter((row) => row.deletedAt === null && workspaceIds.has(row.id))
+                .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+                .map((row) => ({ id: row.id, name: row.name })),
+      }),
+      articles:
+        groupBy === "article"
+          ? sorted.slice(0, limit).map((group) => {
+              const row = this.inbox.get(group.id);
+              return {
+                article: {
+                  id: group.id,
+                  title: group.subject?.articleTitle ?? null,
+                  url: group.subject?.articleUrl ?? null,
+                },
+                feed:
+                  group.subject === undefined
+                    ? null
+                    : { id: group.subject.feedId, title: group.subject.feedTitle },
+                views: group.views,
+                activeSeconds: group.activeSeconds,
+                maxDepth: group.maxDepth,
+                linkOpens: group.linkOpens,
+                firstAt: iso(group.firstAt),
+                lastAt: iso(group.lastAt),
+                starred: row === undefined ? null : row.starredAt !== null,
+              };
+            })
+          : null,
+      feeds:
+        groupBy === "feed"
+          ? sorted.slice(0, limit).map((group) => ({
+              feed: { id: group.id, title: group.subject?.feedTitle ?? null },
+              views: group.views,
+              articles: group.articles.size,
+              activeSeconds: group.activeSeconds,
+              linkOpens: group.linkOpens,
+            }))
+          : null,
+      slots:
+        groupBy === "weekday_hour"
+          ? [...slots.values()].sort((a, b) => a.weekday - b.weekday || a.hour - b.hour)
+          : null,
+      truncated: groupBy !== "weekday_hour" && sorted.length > limit,
+    });
+  }
+
   // --- HTTP ---
 
   readonly fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
@@ -1342,6 +1652,7 @@ export class FakeSendo {
           if (this.links.has(key) || !this.inbox.has(event.articleId)) continue;
           const { id, articleId, openedAt, kind, url } = event;
           this.links.set(key, { id, articleId, openedAt, kind, url });
+          this.#noteActivitySubject(key, articleId);
           recorded += 1;
           continue;
         }
@@ -1358,9 +1669,17 @@ export class FakeSendo {
         if (!this.inbox.has(event.articleId) || event.activeSeconds < MIN_VIEW_SECONDS) continue;
         const { id, articleId, startedAt, activeSeconds, depth } = event;
         this.views.set(key, { id, articleId, startedAt, activeSeconds, depth });
+        this.#noteActivitySubject(key, articleId);
         recorded += 1;
       }
       return json(200, { recorded });
+    }
+    if (request.method === "GET" && path === "/activity/summary") {
+      if (!this.activitySummarySupported) return error(404, "not_found", "not found");
+      if (this.activitySummaryStatus !== null) {
+        return error(this.activitySummaryStatus, "invalid_request", "injected");
+      }
+      return this.#activitySummary(url.searchParams, user);
     }
     if (this.savedPagesSupported && (path === "/saved" || path.startsWith("/saved/"))) {
       const pages = this.#savedPages.get(user.id) ?? new Map<string, SavedPageRow>();
