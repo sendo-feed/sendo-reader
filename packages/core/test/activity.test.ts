@@ -31,7 +31,9 @@ test("閲覧を始めても積まず、積むと同じイベント ID の値を�
 
   server.advance(60_000);
   // 画面は単調な時計で数えるので、ミリ秒に端数がある
-  await core.recordArticleView(valuesOf(start, { activeMs: 60_500.75, depth: 40 }, server.now + 0.5));
+  await core.recordArticleView(
+    valuesOf(start, { activeMs: 60_500.75, depth: 40 }, server.now + 0.5),
+  );
   server.advance(10_000);
   await core.recordArticleView(valuesOf(start, { activeMs: 70_900, depth: 30 }, server.now));
   // 同じイベント ID は 1 つの項目にまとまる（値はそれぞれ大きいほう）

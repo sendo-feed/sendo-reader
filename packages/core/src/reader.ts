@@ -177,7 +177,7 @@ const CONTENT_STORAGE_LIMIT_KEY = "content.storageLimit";
 const PUSH_UNSUBSCRIBE_PENDING_KEY = "push.unsubscribePending";
 
 /**
- * 最後に開いた記事（いま開いている記事）の ID を置く設定の鍵。開封の記録を積むときに覚え、
+ * 最後に開いた記事（いま開いている記事）の ID を置く設定の鍵。閲覧を始めたとき（beginArticleView）に覚え、
  * その記事の本文は上限のために消さない（docs/decisions/local-first.md の「記事の本文」）。
  * sendo には預けず、ログアウトで消える
  */

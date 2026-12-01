@@ -17,9 +17,16 @@ function harness() {
   const calls: { method: "record" | "touch"; values: ArticleViewValues }[] = [];
   const begun: string[] = [];
   let memo: ArticleViewStart | null = null;
+  let beginGate: Promise<void> | null = null;
+  let beginFails = 0;
   const client = {
     async beginArticleView(articleId: string): Promise<ArticleViewStart> {
       begun.push(articleId);
+      if (beginGate !== null) await beginGate;
+      if (beginFails > 0) {
+        beginFails -= 1;
+        throw new Error("worker is gone");
+      }
       if (memo?.articleId !== articleId) {
         memo = {
           userId: "user",
@@ -78,6 +85,22 @@ function harness() {
     },
     forget() {
       memo = null;
+    },
+    holdBegin() {
+      let release = () => {};
+      beginGate = new Promise((resolve) => {
+        release = () => {
+          beginGate = null;
+          resolve();
+        };
+      });
+      return release;
+    },
+    failBegin(times: number) {
+      beginFails = times;
+    },
+    setWall(value: number) {
+      wall = value;
     },
     now: () => wall,
   };
@@ -183,5 +206,76 @@ describe("記事の閲覧を測る（docs/decisions/activity.md）", () => {
     expect(depthOf([0, 0, 0], 1)).toBe(0);
     expect(depthOf([0, 0, 0], 2)).toBe(100);
     expect(depthOf([], 0)).toBe(0);
+  });
+
+  test("操作のない 10 分で終えたあと、同じ記事を出し続けているだけでは始め直さない", async () => {
+    const h = harness();
+    h.tracker.show("a");
+    await h.advance(IDLE_END_MS + FLUSH_INTERVAL_MS);
+    h.tracker.show("a");
+    await h.tracker.settled();
+    expect(h.begun).toEqual(["a"]);
+  });
+
+  test("閲覧がない間に測ったどこまで読んだかを、始めた閲覧に引き継ぐ", async () => {
+    const h = harness();
+    h.tracker.show("a");
+    await h.advance(IDLE_END_MS + FLUSH_INTERVAL_MS);
+    h.tracker.depth(70);
+    h.forget();
+    h.tracker.operation();
+    await h.advance(5_000);
+    h.tracker.hide();
+    await h.tracker.settled();
+    expect(h.calls.at(-1)?.values.depth).toBe(70);
+  });
+
+  test("begin の答えを待つ間に閲覧が終わっても積み、begin が失敗したら次の 60 秒でやり直す", async () => {
+    const h = harness();
+    const release = h.holdBegin();
+    h.tracker.show("a");
+    h.tracker.depth(40);
+    // begin の答えが来る前に閲覧が終わる
+    h.tracker.hide();
+    release();
+    await h.tracker.settled();
+    expect(h.calls.map(({ method, values }) => [method, values.eventId, values.depth])).toEqual([
+      ["record", "event-1", 40],
+    ]);
+
+    const g = harness();
+    g.failBegin(1);
+    g.tracker.show("b");
+    await g.tracker.settled();
+    await g.advance(FLUSH_INTERVAL_MS);
+    // 1 回目の begin は失敗し、60 秒目でやり直して積む
+    expect(g.begun).toEqual(["b", "b"]);
+    await g.advance(FLUSH_INTERVAL_MS);
+    expect(g.calls.length).toBeGreaterThan(0);
+  });
+
+  test("スリープで単調な時計が止まっても、壁の時計で 10 分を過ぎたら閲覧を終える", async () => {
+    const h = harness();
+    h.tracker.show("a");
+    await h.advance(5_000);
+    const lastOperation = h.now();
+    h.tracker.operation();
+    // 単調な時計は 1 分しか進まず、壁の時計は一晩進んだ
+    h.setWall(h.now() + 8 * 60 * 60 * 1000);
+    await h.advance(FLUSH_INTERVAL_MS);
+    expect(h.calls.at(-1)?.values.touchedAt).toBe(lastOperation);
+    h.tracker.show("b");
+    await h.tracker.settled();
+    expect(h.begun).toEqual(["a", "b"]);
+  });
+
+  test("ログアウトなどで捨てたあとは、操作があっても前の記事で始めない", async () => {
+    const h = harness();
+    h.tracker.show("a");
+    await h.tracker.settled();
+    h.tracker.discard();
+    h.tracker.operation();
+    await h.tracker.settled();
+    expect(h.begun).toEqual(["a"]);
   });
 });

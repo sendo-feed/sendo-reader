@@ -402,6 +402,8 @@
    * 記事の閲覧を測る（docs/decisions/activity.md）。見えている記事の画面に記事を出している間を
    * 閲覧にする。先読み、一覧の既読操作、本文の取り直しでは始めない
    */
+  /** 記事があるか（記事の読み直しのたびに、どこまで読んだかの見張りを作り直さないため） */
+  const hasArticle = $derived(article !== null);
   const viewTracker = new ArticleViewTracker(reader.client, {
     monotonic: () => performance.now(),
     wall: () => Date.now(),
@@ -450,14 +452,11 @@
       : contentState === "checking" || contentState === "loading" || pageLoading;
     // 出す本文が替わったら、かたまりを選び直す
     void [content, translatedContent, paragraphs, translatedParagraphs, articleId];
-    if (element === undefined || element === null || pending || article === null) return;
+    if (element === undefined || element === null || pending || !hasArticle) return;
     const body = element.querySelector(":scope > .body");
     const blocks = body ? [...body.children] : [...element.querySelectorAll(":scope > p.summary")];
     const lengths = blocks.map((block) => (block.textContent ?? "").length);
-    if (blocks.length === 0) {
-      viewTracker.depth(100);
-      return;
-    }
+    if (blocks.length === 0) return;
     let deepest = -1;
     const observer = new IntersectionObserver((entries) => {
       for (const entry of entries) {

@@ -52,6 +52,8 @@ interface ActiveView {
   depth: number;
   /** 最後に積んだ値（まだ積んでいなければ null） */
   recorded: { seconds: number; depth: number } | null;
+  /** begin の答えを待っている */
+  starting: boolean;
 }
 
 export class ArticleViewTracker {
@@ -60,6 +62,8 @@ export class ArticleViewTracker {
   #view: ActiveView | null = null;
   /** 出している記事（閲覧が終わっても、操作があれば同じ記事で始め直す） */
   #shown: string | null = null;
+  /** 出している記事で、閲覧がない間にも測ったどこまで読んだか（始めたときに引き継ぐ） */
+  #measured = 0;
   #timer: unknown = null;
   #attentive = false;
   /** 書き込みを 1 つずつ流す（積む順を入れ替えない） */
@@ -72,9 +76,11 @@ export class ArticleViewTracker {
 
   /** 見えている記事の画面に記事を出した（前に戻った、読み込み直したときも）。null なら出していない */
   show(articleId: string | null): void {
-    if (articleId === this.#shown && (articleId === null || this.#view !== null)) return;
+    // 同じ記事を出し続けているなら何もしない。操作のない 10 分で終えたあとは、操作で始め直す（1）
+    if (articleId === this.#shown) return;
     this.#end(false);
     this.#shown = articleId;
+    this.#measured = 0;
     if (articleId !== null) this.#begin(articleId);
   }
 
@@ -108,14 +114,18 @@ export class ArticleViewTracker {
 
   /** 測ったどこまで読んだか（0〜100）。大きいほうを残す */
   depth(value: number): void {
-    if (this.#view === null) return;
-    this.#view.depth = Math.max(this.#view.depth, Math.min(100, Math.max(0, Math.floor(value))));
+    const depth = Math.min(100, Math.max(0, Math.floor(value)));
+    // 閲覧がない間（始める前、終えたあと）に測った分も、次の閲覧に引き継ぐ
+    this.#measured = Math.max(this.#measured, depth);
+    if (this.#view !== null) this.#view.depth = Math.max(this.#view.depth, depth);
   }
 
   /** ログアウトとユーザーの切り替えで、出している閲覧を積まずに捨てる */
   discard(): void {
     this.#stopTimer();
     this.#view = null;
+    this.#shown = null;
+    this.#measured = 0;
   }
 
   /** 部品を外すとき */
@@ -137,17 +147,30 @@ export class ArticleViewTracker {
       countedAt: now,
       lastOperation: now,
       lastOperationWall: this.#env.wall(),
-      depth: 0,
+      depth: this.#measured,
       recorded: null,
+      starting: false,
     };
     this.#view = view;
     this.#attentive = this.#env.attentive();
     this.#stopTimer();
     this.#timer = this.#env.setInterval(() => this.#tick(), FLUSH_INTERVAL_MS);
+    this.#requestStart(view);
+  }
+
+  /**
+   * core に閲覧を始めてもらう。答えを待つ間に閲覧が終わっても、終わりの書き込みは同じ閲覧を見るので、
+   * 答えはいつも使う。失敗したら、次の 60 秒ごとにやり直す
+   */
+  #requestStart(view: ActiveView): void {
+    if (view.start !== null || view.starting) return;
+    view.starting = true;
     this.#queue(async () => {
-      const start = await this.#client.beginArticleView(articleId);
-      // 待っている間に別の閲覧に替わっていたら、使わない
-      if (this.#view === view) view.start = start;
+      try {
+        view.start = await this.#client.beginArticleView(view.articleId);
+      } finally {
+        view.starting = false;
+      }
     });
   }
 
@@ -166,12 +189,17 @@ export class ArticleViewTracker {
     const view = this.#view;
     if (view === null) return;
     const now = this.#env.monotonic();
-    if (now - view.lastOperation >= IDLE_END_MS) {
+    // 単調な時計はスリープの間に止まることがあるので、壁の時計でも見る
+    if (
+      now - view.lastOperation >= IDLE_END_MS ||
+      this.#env.wall() - view.lastOperationWall >= IDLE_END_MS
+    ) {
       // 操作のない 10 分で終える。更新した時刻は最後の操作の時刻（すぐあとの操作を続きにしない）
       this.#end(true);
       return;
     }
     this.#account(now);
+    this.#requestStart(view);
     this.#write(view, this.#env.wall());
   }
 
