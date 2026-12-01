@@ -75,12 +75,17 @@ sendo の管理者は、sendo の裏の仕事（取得、解析、翻訳など�
 7. **健全性の指標の直近の記録（`GET /api/v1/admin/health-events`）を、画面の見出しと説明の文（1）のすぐ下、今の状態（集めた時刻の行と Backlogs）より上に、`Recent issues` の表で出す。** 今の状態がまだ届いていないか、読めないときも、同じ場所に出す。
    - 記録は、sendo が 10 分ごとの標本で見つけた、管理者が対処すべき悪い状態の 1 回ごとの行（sendo の[裏の仕事の実行状況](https://github.com/sendo-feed/sendo/blob/main/docs/decisions/system-status.md)の 8〜10）。新しい順（始めた時刻の新しい順）に 20 件を 1 回で頼み、sendo が返した順のまま出す。続き（More）は持たない
    - 列は Metric、Target、State、Started、Duration、Worst
-     - Metric：指標の名前。知っている名前は短い呼び名にする（`backlog-delay` は `Backlog delay`）。知らない名前は、値をそのまま文字で出す（2。仕組みの名前と同じく 64 文字で切る）
+     - Metric：指標の名前。知っている名前は、sendo の[裏の仕事の実行状況](https://github.com/sendo-feed/sendo/blob/main/docs/decisions/system-status.md)の 12 の呼び名にする（`backlog-delay` は `Backlog delay`、`storage-usage` は `Storage usage`、`job-queue-delay` は `Job queue delay`、`job-gave-up` は `Job gave up`、`job-lease-expired` は `Job lease expired`、`memory` は `Memory`、`article-intake` は `Article intake`、`feed-fetch-failure` は `Feed fetch failure`、`external-service` は `External service`、`sampling-stall` は `Sampling stalled`）。知らない名前は、値をそのまま文字で出す（2。仕組みの名前と同じく 64 文字で切る）
      - Target：対象（積み残しなら仕組みの名前）。文字のまま出し（2。仕組みの名前と同じく 64 文字で切る）、空なら `—`
      - State：sendo が返した状態（その 1 回でいちばん悪かったもの）のバッジ。`critical` は `Critical`（赤。Backlogs の `Delayed` と同じ色）、`warning` は `Warning`（黄。`Delay expected` と同じ色）。知らない値は、値をそのまま文字で、色を付けないバッジで出す。色だけに頼らず、言葉を必ず出す（3 と同じ）
      - Started：始めた時刻を、ほかの時刻と同じく今からの長さで出す
      - Duration：終えた記録は、始めた時刻から終えた時刻までの長さ。続いている記録（終えた時刻が null）は `Ongoing` と出し、最後の状態（sendo が返す、最後に当てた悪い標本の状態）が `critical` なら赤、`warning` なら黄の文字にし、知らない値なら色を付けない。長さの書き方は Waited と同じ（3）
-     - Worst：いちばん悪かった値。単位が `minutes` なら Waited と同じ書き方（`45m`、`1h 20m`）で出す。知らない単位は、数と単位をそのまま文字で（`12 items` のように。単位は 64 文字で切る）出す。単位が空か null なら数だけを出す。値が null なら `—`
+     - Worst：いちばん悪かった値。単位ごとに次のように出す
+       - `minutes`：Waited と同じ書き方（`45m`、`1h 20m`）
+       - `percent`：数に `%` を付ける（`91%`）
+       - `mebibytes`：3 桁ごとに区切った数に ` MiB` を付ける（`1,600 MiB`）
+       - `runs`（諦めた仕事の数）と `requests`（失敗した要求の数）を含む、そのほかの単位：数と単位をそのまま文字で（`3 runs`、`12 items` のように。単位は 64 文字で切る）出す
+       - 単位が空か null なら数だけを出す。値が null なら `—`
    - 表の上の説明の文は、次のとおりにする：「sendo が 10 分ごとの標本で見つけた、管理者が対処すべき問題です。1 回の悪い状態を 1 行にし、State はその間でいちばん悪かった状態です。Critical が続くと、sendo は、Settings で通知を受けている管理者の端末に知らせ、解けたときも知らせます。」
    - 記録がなければ、表の代わりに「記録された問題はありません。」と出す
    - 今の状態（3）と同じく、画面が見えている間だけ、15 秒ごとに読み直す。今の状態とは別の求めにし、片方が失敗しても、もう片方は出す。前の読み直しが終わってから次の 15 秒を数え、裏に回ったら読み直さず、前に戻ったらすぐ読み直す
@@ -122,8 +127,10 @@ sendo の管理者は、sendo の裏の仕事（取得、解析、翻訳など�
 - **Recent issues をいちばん上に置く**：管理者の知らせ（sendo の[裏の仕事の実行状況](https://github.com/sendo-feed/sendo/blob/main/docs/decisions/system-status.md)の 11）を押して開いたときに、まず見たいのは、何が、いつから、どれだけ悪いか。いちばん上に出せば、その下の Backlogs で今の値を確かめられる。グラフや実行の記録の下に置くと、知らせから来た人がスクロールして探すことになる。
 - **20 件にし、続きを持たない**：記録は悪い状態 1 回に 1 行で、sendo は 30 日（既定）残す。ふつうは 30 日でも数十行に収まり、知らせを受けたときに見たいのは直近の数件。20 件あれば、今続いているものと、その前の数日を見られる。古い記録をたどりたいときのための More は、使う場面がまだない。
 - **State をいちばん悪かった状態にし、続いている間は Ongoing の色で今の状態を出す**：1 回の間に注意と危険を行き来しても、その 1 回がどこまで悪くなったかを 1 つの言葉で見られる。続いている行は、今どちらなのかも知りたいので、Duration の `Ongoing` に色を付ける。
-- **`Critical` ／ `Warning` を、`Delayed` ／ `Delay expected` と同じ色にする**：指標は積み残しの遅れのあとにも増える（保存容量、仕事の失敗など）ので、言葉は指標によらない状態の名前にする。色をそろえれば、Backlogs の行と見比べられる。
+- **`Critical` ／ `Warning` を、`Delayed` ／ `Delay expected` と同じ色にする**：指標は積み残しの遅れのほかにもある（保存容量、仕事の失敗など）ので、言葉は指標によらない状態の名前にする。色をそろえれば、Backlogs の行と見比べられる。
 - **今の状態と一緒に 15 秒ごとに読み直す**：知らせを受けて開いた画面で、詰まりが解けたかを、Backlogs と同じ速さで確かめたい。sendo は索引で上限の行だけを読むので、重い集計は動かない。
+- **Metric の呼び名を sendo の決定の呼び名にそろえる**：sendo は、同じ呼び名を管理者への知らせの題に使う（sendo の[裏の仕事の実行状況](https://github.com/sendo-feed/sendo/blob/main/docs/decisions/system-status.md)の 11、12）。知らせを押して開いた画面で、同じ言葉の行を探せる。
+- **`percent` と `mebibytes` だけを特別に書く**：割合は `91 percent` より `91%`、大きさは `1600 mebibytes` より `1,600 MiB` のほうが、ひと目で読める。`runs` と `requests` は、数と単位をそのまま書けば英語として読めるので、書き方を足さない。
 - **知らない指標・単位・状態も文字のまま出す**：sendo は判定の処理を足すだけで指標を増やす（sendo の[裏の仕事の実行状況](https://github.com/sendo-feed/sendo/blob/main/docs/decisions/system-status.md)の 8）。知っている値に限ると、sendo が指標を足した時点で、古い reader の Recent issues がまるごと読めなくなる。
 - **記録の API のない sendo では、区画ごと出さない**：今の状態の API はあるので、画面全体を「対応していません」にすると、見られる Backlogs まで見えなくなる。空の表や失敗の文を出すと、問題がないのか、見られないのかを取り違える。
 - **今の状態の失敗で、前の値を残す**：一時的に届かないときに表示が消えると、直前まで何が見えていたかが分からなくなる。読み直せなかったことを添えれば、古い値だと分かる。
@@ -154,7 +161,7 @@ sendo の管理者は、sendo の裏の仕事（取得、解析、翻訳など�
 
 ## 見直す条件
 
-- sendo が健全性の指標を足したとき（保存容量、仕事の失敗など）。Metric の呼び名と、Worst の単位の書き方を足す。
+- sendo が健全性の指標か、値の単位を足したとき。Metric の呼び名と、Worst の単位の書き方を足す。
 - Recent issues が 20 件では足りない（続いている記録が押し出される、など）と分かったとき。件数か、続いている記録を先に並べるかを決める。
 - sendo が遅れの状態を足したとき。言葉と色を決める。
 - sendo の管理者の API の形が変わったとき（期間の上限、間引き、結果の絞り込みなど）。
