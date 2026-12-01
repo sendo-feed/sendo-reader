@@ -25,7 +25,8 @@ describe("Metric の呼び名", () => {
   test("知らない名前は文字のまま（64 文字で切る）。Object.prototype の名前を引かない", () => {
     expect(metricLabel("disk-free")).toBe("disk-free");
     expect(metricLabel("constructor")).toBe("constructor");
-    expect(metricLabel("x".repeat(80)).length).toBeLessThanOrEqual(65);
+    expect(metricLabel("x".repeat(80))).toBe(`${"x".repeat(64)}…`);
+    expect(metricLabel("x".repeat(64))).toBe("x".repeat(64));
   });
 });
 
@@ -62,7 +63,7 @@ describe("Worst の書き方", () => {
     expect(formatWorst(5000, null)).toBe(n(5000));
     expect(formatWorst(5000, "")).toBe(n(5000));
     expect(formatWorst(null, "percent")).toBe("—");
-    expect(formatWorst(3, "u".repeat(80)).length).toBeLessThanOrEqual(2 + 65);
+    expect(formatWorst(3, "u".repeat(80))).toBe(`3 ${"u".repeat(64)}…`);
     // Object.prototype の名前を単位として受けても、単数の決まりに当てない
     expect(formatWorst(1, "constructor")).toBe("1 constructor");
   });
