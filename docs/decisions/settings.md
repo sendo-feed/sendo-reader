@@ -1,7 +1,7 @@
 # 設定の同期
 
 - 状態：提案中
-- 関連：[ローカルファースト](local-first.md)（決定の 2・4・6）、[UI とツール](ui.md)、[記事の中の X の投稿](embeds.md)、[タグ](tags.md)、sendo の[クライアントの設定](https://github.com/sendo-feed/sendo/blob/main/docs/decisions/settings.md)・[差分同期](https://github.com/sendo-feed/sendo/blob/main/docs/decisions/sync.md)
+- 関連：[ローカルファースト](local-first.md)（決定の 2・4・6）、[UI とツール](ui.md)、[記事の中の埋め込み](embeds.md)、[タグ](tags.md)、sendo の[クライアントの設定](https://github.com/sendo-feed/sendo/blob/main/docs/decisions/settings.md)・[差分同期](https://github.com/sendo-feed/sendo/blob/main/docs/decisions/sync.md)
 
 表示の設定（テーマ、文字の大きさ、未読だけを出すか、スワイプの割り当てなど）を、sendo に預けて、同じ人のほかの端末に引き継ぐ。スマホと PC では合う設定が違うので、端末の種類（`mobile` ／ `desktop`）ごとに分ける。
 
@@ -43,7 +43,7 @@
    - 一覧ごとの設定は、一覧 1 つにつき 1 項目（`reader.list:/feeds/<id>` など）。名前に使えない一覧のパス（ASCII でない、長すぎる）の設定は、預けない
    - 読むときは、値の形を確かめる。知らない値や壊れた値は、既定として扱う（新しい版の reader が置いた値を、古い版が読んでも壊れない）
    - 頻繁に変わるもの（スクロールの位置、最後に開いた一覧）は、入れない
-   - **`reader.xPosts`** は、Settings の、読むことに関する設定の並びに出す。隔離フレームのオリジンが未設定のときは、出さない（切り替えても何も変わらない）。出さない間も、預けた値は消さない。切ったときは X へ通信せず、元の引用と、投稿を X で開くリンクを出す（[記事の中の X の投稿](embeds.md)の 1）
+   - **`reader.xPosts`** は、Settings の、読むことに関する設定の並びに出す。隔離フレームのオリジンが未設定のときは、出さない（切り替えても何も変わらない）。出さない間も、預けた値は消さない。切ったときは X へ通信せず、元の引用と、投稿を X で開くリンクを出す（[記事の中の埋め込み](embeds.md)の 1）
 3. **購読をやめたら、そのフィードの一覧の設定を消す。フォルダを消したときも同じ。** sendo は名前を解釈しないので、消すのは reader の仕事。
    - 両方の種類（`mobile` と `desktop`）の項目を消す。ない項目を消しても、何も起きない
    - この reader でやめたときにだけ消す。ほかのクライアントでやめた購読の分は残る（上限に対して小さいので、探して消すことはしない）

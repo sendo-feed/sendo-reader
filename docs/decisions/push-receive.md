@@ -1,7 +1,7 @@
 # プッシュの受信と、押したとき
 
 - 状態：提案中
-- 関連：[通知](notifications.md)（許可と登録、バッジ）、[UI とツール](ui.md)（1 の履歴、5 の PWA）、[ローカルファースト](local-first.md)（1、3 の同期）、[ワークスペース](workspaces.md)（3 の範囲）、[画像](images.md)（3・4 のキャッシュ）、[コンテナ版](container.md)（3、5）、[記事の中の X の投稿](embeds.md)（3）、[System の画面](system.md)（1 の `/system`、7 の Recent issues、8 の Health）、sendo の[通知](https://github.com/sendo-feed/sendo/blob/main/docs/decisions/notifications.md)、sendo の[裏の仕事の実行状況](https://github.com/sendo-feed/sendo/blob/main/docs/decisions/system-status.md)（11 の管理者への知らせ）
+- 関連：[通知](notifications.md)（許可と登録、バッジ）、[UI とツール](ui.md)（1 の履歴、5 の PWA）、[ローカルファースト](local-first.md)（1、3 の同期）、[ワークスペース](workspaces.md)（3 の範囲）、[画像](images.md)（3・4 のキャッシュ）、[コンテナ版](container.md)（3、5）、[記事の中の埋め込み](embeds.md)（3）、[System の画面](system.md)（1 の `/system`、7 の Recent issues、8 の Health）、sendo の[通知](https://github.com/sendo-feed/sendo/blob/main/docs/decisions/notifications.md)、sendo の[裏の仕事の実行状況](https://github.com/sendo-feed/sendo/blob/main/docs/decisions/system-status.md)（11 の管理者への知らせ）
 
 sendo は、ベルに当たった新しい記事と、sendo の管理者への健全性の知らせ（裏の仕事の詰まりなど）を Web Push で送る。通知の中身と形は、sendo の決定が正で、ここには書き写さない。reader は、Service Worker で通知を出し、押されたベルの通知の記事を開き、押された管理者への知らせでは System の画面を開く（7）。通知の許可と登録、アプリのバッジは、[通知](notifications.md)に書く。
 
@@ -12,7 +12,7 @@ sendo は、ベルに当たった新しい記事と、sendo の管理者への�
 1. **Service Worker は、vite-plugin-pwa の injectManifest で自分で書く。** push、`notificationclick`、`notificationclose` を受けるため。
    - Workbox の部品は import し、1 つのファイル（`sw.js`）にまとめる。`importScripts` は使わない。Service Worker も本番の CSP の下で動き、Trusted Types を強制しているので、`importScripts` に文字列を渡せない
    - 今の動きを保つ。アプリの外枠と SQLite の wasm の precache（`/version.json` は入れない）、ないパスに返す `index.html`（sendo のパスは `sendo-paths.ts` の一覧で除く。[コンテナ版](container.md)の 3）、画像のキャッシュ（[画像](images.md)の 3・4。消したあとに遅れて届いた画像を入れない世代の印を含む）、古いキャッシュの片付け、新しい版の取り込みと切り替え（[UI とツール](ui.md)の 5。取り込んだらすぐ使い始め、開いている画面を受け持つ）
-   - precache の一覧は、injectManifest が差し込む形のまま `sw.js` に入れる。workbox-build が鍵を並べた JSON にするので、`index.html` の項目は `{"revision":"…","url":"index.html"}` になる。コンテナは、この形の `index.html` の版の印を書き換える（[コンテナ版](container.md)の 5、[記事の中の X の投稿](embeds.md)の 3）。generateSW の出力の形（`{url:"index.html",revision:"…"}`）は探さない
+   - precache の一覧は、injectManifest が差し込む形のまま `sw.js` に入れる。workbox-build が鍵を並べた JSON にするので、`index.html` の項目は `{"revision":"…","url":"index.html"}` になる。コンテナは、この形の `index.html` の版の印を書き換える（[コンテナ版](container.md)の 5、[記事の中の埋め込み](embeds.md)の 3）。generateSW の出力の形（`{url:"index.html",revision:"…"}`）は探さない
 2. **push を受けたら、届いた中身で通知を出し直す。** 中身の形は sendo の[通知](https://github.com/sendo-feed/sendo/blob/main/docs/decisions/notifications.md)の 14（管理者への知らせも同じ形。sendo の[裏の仕事の実行状況](https://github.com/sendo-feed/sendo/blob/main/docs/decisions/system-status.md)の 11）。
    - 宣言型の push（`web_push: 8030`）を読むブラウザーでは `event.notification` から、読まないブラウザーでは `event.data` の JSON の `notification` から読む
    - `showNotification` に、`title`、`body`、`tag`、`data` と、`navigate` を必ず渡す。宣言型の push で出し直すときに `navigate` がないと、例外になる。`navigate` には届いた値を使わず、`tag` の記事の ID（3）から、自分のオリジンの記事の URL に、通知から開いたことの印を付けたもの（`/?article=<記事の ID>&from=notification`。値は `URLSearchParams` で符号化する。印は 3・5）を組み立てて渡す。管理者への知らせ（`tag` が `health:` で始まる）は、`/system` を渡す（7）。`tag` を読めなければ、reader の先頭（`/`）を渡す
