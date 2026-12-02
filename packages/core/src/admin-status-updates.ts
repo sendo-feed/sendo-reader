@@ -131,7 +131,7 @@ export class AdminStatusUpdates {
       this.#halted = true;
       return;
     }
-    this.#reconnectLater(this.#backoff());
+    this.#reconnectLater(this.#backoff(), ADMIN_UPDATES_MAX_DELAY_MS);
   }
 
   /**
@@ -165,7 +165,7 @@ export class AdminStatusUpdates {
       socket = this.#connect();
     } catch (error) {
       console.warn("今の状態の通知につなげなかった", error);
-      this.#reconnectLater(this.#backoff());
+      this.#reconnectLater(this.#backoff(), ADMIN_UPDATES_MAX_DELAY_MS);
       return;
     }
     this.#socket = socket;

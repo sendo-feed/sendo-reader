@@ -6,6 +6,7 @@ import {
   isAdminUnavailable,
   type WebSocketLike,
 } from "@sendo-reader/core";
+import { untrack } from "svelte";
 
 /** 今の状態を読み直す間隔（system.md の 3。sendo が重い集計を使い回す長さと同じ） */
 export const STATUS_INTERVAL_MS = 15_000;
@@ -114,7 +115,9 @@ export class StatusPoller<T> {
   start(): () => void {
     this.#running = true;
     this.#visibility.addEventListener("visibilitychange", this.#onVisibilityChange);
-    if (!this.#visibility.hidden) void this.#read();
+    // 画面は $effect の中で呼ぶ。読み直しの中で読む状態（signedOut など）を、その effect の依存にしない
+    // （依存にすると、401 で止めたときに effect が走り直して、Retry を待たずに読み直してしまう）
+    if (!this.#visibility.hidden) untrack(() => void this.#read());
     return () => {
       this.#running = false;
       this.#visibility.removeEventListener("visibilitychange", this.#onVisibilityChange);
@@ -238,14 +241,15 @@ export class StatusPoller<T> {
     const checking = this.#checkWanted;
     this.#checkWanted = null;
     this.#checking = checking;
-    const wasSignedOut = this.signedOut;
     let checked: SessionCheck = "ok";
     try {
       const status = await this.#load(controller.signal);
       if (controller.signal.aborted) return;
       this.status = status;
       this.error = null;
-      if (wasSignedOut) {
+      // 401 で止めていたら再開する。もう片方の Retry で先に再開していれば（signedOut が戻っていれば）、
+      // もう一度は再開しない
+      if (this.signedOut) {
         this.signedOut = false;
         this.#onResumed();
       }

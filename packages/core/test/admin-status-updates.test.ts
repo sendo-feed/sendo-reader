@@ -240,6 +240,25 @@ describe("今の状態の通知（docs/decisions/system.md の 3）", () => {
     expect(updates.connected).toBe(true);
   });
 
+  test("1008 のあとと、つなげなかったあとのつなぎ直しも、ずらして最大 5 分を超えない", () => {
+    let fail = false;
+    const { updates, last, nextDelay, advance } = setup({
+      random: 0.99,
+      connectThrows: () => fail,
+    });
+    updates.resume();
+    for (let i = 0; i < 9; i++) {
+      last().end(1006);
+      advance(nextDelay() ?? 0);
+    }
+    last().end(1008);
+    updates.sessionChecked("ok");
+    expect(nextDelay()).toBe(ADMIN_UPDATES_MAX_DELAY_MS);
+    fail = true;
+    advance(nextDelay() ?? 0);
+    expect(nextDelay()).toBe(ADMIN_UPDATES_MAX_DELAY_MS);
+  });
+
   test("1008 のあとの確かめで 401 なら、restart まで、前に戻ってもつながない", () => {
     const { updates, sockets, calls, last, nextDelay, advance } = setup();
     updates.resume();

@@ -37,13 +37,14 @@ test("開くとつなぎ、つながったときと知らせを受けたとき�
   page.on("console", (message) => {
     if (/Content Security Policy/i.test(message.text())) violations.push(message.text());
   });
-  // 15 秒ごとの読み直しを動かさないよう、時計を止める
   await page.clock.install();
   await page.goto("/");
   await signIn(page);
   await page.getByRole("link", { name: "System Admin" }).click();
   const main = page.locator("main.system");
   await expect(main.getByRole("heading", { name: "Backlogs" })).toBeVisible();
+  // 15 秒ごとの読み直しで数がぶれないよう、ここから時計を止める（読み直しは知らせだけで起きる）
+  await page.clock.pauseAt(Date.now() + 1_000);
 
   // 同じオリジンから、ブラウザーのセッションのクッキーを付けてつなぐ
   await expect.poll(() => statusConnections().length).toBe(1);
@@ -95,6 +96,8 @@ test("1008 で閉じられたら、今の状態を 1 回読み直して確かめ
   await page.getByRole("link", { name: "System Admin" }).click();
   await expect.poll(() => statusConnections().length).toBe(1);
   await expect.poll(() => count(server, "GET /admin/status")).toBe(2);
+  // つなぎ直しの待ちを時計で確かめるため、ここから時計を止める
+  await page.clock.pauseAt(Date.now() + 1_000);
   const [ws] = statusConnections();
   ws?.close(1008);
   // 確かめは今の状態だけ

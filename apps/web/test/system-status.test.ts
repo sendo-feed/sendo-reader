@@ -13,6 +13,7 @@ import {
   StatusUpdatesConnection,
   type Visibility,
 } from "../src/lib/system-status.svelte";
+import { flushEffects, startLikeSystemPage } from "./system-effects.svelte";
 
 class FakeVisibility implements Visibility {
   hidden = false;
@@ -59,6 +60,7 @@ function controllableLoad() {
 
 async function settle() {
   await vi.advanceTimersByTimeAsync(0);
+  flushEffects();
 }
 
 beforeEach(() => {
@@ -403,7 +405,7 @@ function systemPage() {
       return socket;
     },
   });
-  const stops = [poller.start(), health.start(), connection.start()];
+  const destroy = startLikeSystemPage(poller, health, connection);
   const socket = () => {
     const last = sockets.at(-1);
     if (last === undefined) throw new Error("つないでいない");
@@ -425,9 +427,7 @@ function systemPage() {
     sockets,
     socket,
     answerAll,
-    stop: () => {
-      for (const stop of stops) stop();
-    },
+    stop: () => destroy(),
   };
 }
 
@@ -664,6 +664,27 @@ describe("状態の通知で読み直す（docs/decisions/system.md の 3）", (
     // 15 秒ごとの読み直しも戻る
     await vi.advanceTimersByTimeAsync(STATUS_INTERVAL_MS);
     expect(page.statusCalls).toHaveLength(6);
+    page.stop();
+  });
+
+  test("401 で止めたあと、両方の区画の Retry が続けて通っても、つなぎ直すのは 1 回", async () => {
+    const page = systemPage();
+    await page.answerAll(1);
+    page.socket().open();
+    await page.answerAll(2);
+    page.socket().end(1008);
+    page.statusCalls[2]?.reject(unauthorized());
+    await settle();
+    page.poller.retry();
+    page.health.retry();
+    page.statusCalls[3]?.resolve(status(4));
+    await settle();
+    expect(page.sockets).toHaveLength(2);
+    const reconnected = page.socket();
+    page.healthCalls.at(-1)?.resolve([]);
+    await settle();
+    expect(page.sockets).toHaveLength(2);
+    expect(reconnected.closedWith).toBeNull();
     page.stop();
   });
 
