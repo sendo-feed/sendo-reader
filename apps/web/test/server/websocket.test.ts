@@ -182,6 +182,47 @@ describe("WebSocket の中継", () => {
     expect(await code).toBe(1001);
   });
 
+  test("今の状態の通知（/api/v1/admin/status/updates）も、sendo-paths.ts を変えずに sendo に中継する", async () => {
+    // docs/decisions/system.md の 3：パスは /api/ の下なので、中継の一覧に足さなくても Upgrade を通す
+    const upgraded: Upgraded[] = [];
+    const { reader } = await start((request, socket, head) => {
+      upgraded.push({ request, socket, head });
+      acceptWebSocket(request, socket);
+      socket.write(textFrame('{"type":"status_changed"}'));
+    });
+    const ws = new WebSocket(`${reader.origin.replace("http", "ws")}/api/v1/admin/status/updates`);
+    const message = await new Promise<string>((resolve, reject) => {
+      ws.onmessage = (event) => resolve(String(event.data));
+      ws.onerror = () => reject(new Error("つながらなかった"));
+    });
+    expect(JSON.parse(message)).toEqual({ type: "status_changed" });
+    const [sendoSide] = upgraded;
+    if (sendoSide === undefined) throw new Error("sendo に届かなかった");
+    expect(sendoSide.request.url).toBe("/api/v1/admin/status/updates");
+    expect(sendoSide.request.headers.upgrade).toBe("websocket");
+
+    // セッションが切れたか、管理者でなくなった（1008）も、そのまま届く
+    const code = new Promise<number>((resolve) => {
+      ws.onclose = (event) => resolve(event.code);
+    });
+    sendoSide.socket.end(closeFrame(1008));
+    expect(await code).toBe(1008);
+  });
+
+  test("今の状態の通知で 101 の前に断られた（403）ら、状態と本文をそのまま返す", async () => {
+    const { reader } = await start((_request, socket) => {
+      socket.end(
+        'HTTP/1.1 403 Forbidden\r\nContent-Type: application/json\r\nContent-Length: 35\r\n\r\n{"error":{"code":"admin_required"}}',
+      );
+    });
+    const result = await upgradeRequest(reader.origin, "/api/v1/admin/status/updates");
+    expect(result).toMatchObject({
+      kind: "response",
+      status: 403,
+      body: '{"error":{"code":"admin_required"}}',
+    });
+  });
+
   test("101 にならなかった応答は、状態と本文をそのまま返す", async () => {
     const { reader } = await start((_request, socket) => {
       socket.end(

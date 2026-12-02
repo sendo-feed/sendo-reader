@@ -226,6 +226,90 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/status/updates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 今の状態が変わったことを WebSocket で受け取る（管理者だけ）
+         * @description 同じオリジンからセッションのクッキーで接続する（アクセストークンは受けない）。仕事を積んだ・取り出した・終えたときと、標本と見張りの判定が新しくなったときに {"type":"status_changed"} が届くので、GET /api/v1/admin/status を読み直す。知らせはプロセス全体で 1 秒にまとめ、値は載せない。積み残しの数が変わっただけでは届かない。知らせは重なることも欠けることもある。クライアントからはメッセージを送らない（docs/decisions/system-status.md の 15）。
+         *
+         *     閉じるコードと意味は、同期の通知（GET /api/v1/sync/updates）と同じ。
+         *     - 1001（going away）：Sendo が止まる、または入れ替わる
+         *     - 1008（session ended）：セッションが切れたか、管理者でなくなった。クライアントからメッセージが届いたとき（client messages are not supported）も 1008 で閉じる
+         *     - 1013（try again later）：接続の数の上限（1 人 4 本、全体 16 本。同期の通知の接続とは別に数える）に達した
+         *     - そのほか（1006 など）：ネットワークの都合や、応答しない接続を切ったとき
+         *
+         *     101 を返す前に断ったとき（下の 401、403、429、503）は、ブラウザの WebSocket からは状態コードが見えず、1006 で閉じたように見える。
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description WebSocket 接続を開始した */
+                101: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description 切り替えが必要か、ハンドシェイクの形式が不正。通常の HTTP で受けた場合は本文なし */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/html": string;
+                    };
+                };
+                /** @description 有効なブラウザのセッションが必要 */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description 管理者でない（admin_required）、公開オリジンと一致しない、または公開オリジンの設定が不正（本文なし） */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description WebSocket の接続数の上限に達した */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description サーバーは終了処理中 */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/mcp-icon.png": {
         parameters: {
             query?: never;
@@ -658,6 +742,10 @@ export interface paths {
          *     フィードが見つからなければ、プレビューと同じくそのページを記事の一覧のページとして読み、記事が見つかれば
          *     一覧のページから作るフィードとして購読する。記事が見つからなければ 422（no_articles）、robots.txt で
          *     許されていなければ 422（robots_disallowed）、同時に進めるプレビューが多いときは 503（preview_busy）を返す。
+         *     sitemapPrefixes を渡すと、プレビューがサイトマップの区切りの候補を返すときだけ、サイトマップの方式のフィードとして購読する。
+         *     ふつうのフィードがあるか、同じホストの記事のカードがあるか、別のホストのカードだけでサイトマップがないか、まとめられる URL がなければ 422（sitemap_not_available）、
+         *     記事のカードもサイトマップもなければ 422（no_articles）、
+         *     サイトマップが大きすぎれば 422（sitemap_too_large）、一部しか読めなければ 422（sitemap_unreadable）を返す。
          *     同じフィードをすでに購読していれば、それを返す（200）。
          */
         post: {
@@ -704,7 +792,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
-                /** @description 取得できなかった（fetch_failed）、記事の一覧のページとして読んでも記事が見つからなかった（no_articles）、robots.txt で許されていない（robots_disallowed） */
+                /** @description 取得できなかった（fetch_failed）、記事の一覧のページとして読んでも記事が見つからなかった（no_articles）、robots.txt で許されていない（robots_disallowed）、区切りを渡したが、ふつうのフィードがある・同じホストのカードがある・別のホストのカードだけでサイトマップがないか、まとめられる URL がない（sitemap_not_available）、サイトマップが大きすぎる（sitemap_too_large）、サイトマップの一部が読めない（sitemap_unreadable） */
                 422: {
                     headers: {
                         [name: string]: unknown;
@@ -713,7 +801,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
-                /** @description 同時に進めるプレビューが多い（preview_busy）。あとで試す */
+                /** @description 同時に進めるプレビューが多いか、ほかのプレビューがサイトマップを読んでいる（preview_busy）。あとで試す */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -807,7 +895,7 @@ export interface paths {
          *     見つからなければ、そのページを記事の一覧のページとして読み、見つけた記事を返す（kind: page）。
          *     一覧のページの取得は、robots.txt と同じホストへの順番を守る。
          *     同じホストの記事のカードが 0 件なら、同じホストのサイトマップを 3 ファイル・30 秒まで読み、URL をパスの先頭の区切りでまとめた候補を返す（page.sitemap）。
-         *     サイトマップの目次の子が 20 個を超えるか、ファイルが大きすぎれば 422（sitemap_too_large）、一部のファイルしか読めなければ 422（sitemap_unreadable）、一時的に取れなければ（5xx、429、時間切れなど）422（fetch_failed）を返す。
+         *     サイトマップのファイル（最初に読むファイルのうち目次でないものと、目次の子。重なりを除く）が 20 個を超えると分かったか、目次の子がまた目次か、ファイルが大きすぎれば 422（sitemap_too_large）、一部のファイルしか読めなければ 422（sitemap_unreadable）、一時的に取れなければ（5xx、429、時間切れなど）422（fetch_failed）を返す。
          *     記事のカードもサイトマップの候補もなければ 422（no_articles）、robots.txt で許されていなければ 422（robots_disallowed）、
          *     取れなければ 422（fetch_failed）を返す。同時に進めるプレビューが多いときは、取りにいかずに 503（preview_busy）を返す。
          *     サイトマップを読むのはプロセスの中で同時に 1 本だけで、ほかのプレビューがサイトマップを読んでいるときに、サイトマップを読む必要が出たら 503（preview_busy）を返す。
@@ -3556,7 +3644,7 @@ export interface paths {
         };
         /**
          * 裏の仕事の今の状態（管理者だけ）
-         * @description 裏の仕組みの積み残し、ジョブの表の種類ごとの数（行のない種類は返さない）、今動いている仕事、保存容量、プロセスのメモリ、健全性の指標ごとの今の判定。重い読み取りで集める値（積み残し、ジョブの表の数、DB ファイルの大きさ）は、集め終えてから 15 秒使い回し、collectedAt に数え始めた時刻を返す。今動いている仕事、保存容量の使用量と上限、メモリは求めのたびに読む。
+         * @description 裏の仕組みの積み残し、ジョブの表の種類ごとの数（行のない種類は返さない）、今動いている仕事、保存容量、プロセスのメモリ、健全性の指標ごとの今の判定。重い読み取りで集める値のうち、積み残し、DB ファイルの大きさ、実行の記録の数、記事とフィードの数は、集め終えてから 15 秒使い回し、collectedAt に数え始めた時刻を返す。ジョブの表の数は、読み始めてから 1 秒だけ使い回し（ジョブの表が変わったあとは、変わる前に読み始めた値を使わない）、jobQueueCollectedAt に読み始めた時刻を返す。今動いている仕事、保存容量の使用量と上限、メモリは求めのたびに読む。変わったことは GET /api/v1/admin/status/updates の WebSocket で知らせる（docs/decisions/system-status.md の 6、15）。
          */
         get: {
             parameters: {
@@ -3578,6 +3666,11 @@ export interface paths {
                             collectedAt: string;
                             backlogs: components["schemas"]["AdminBacklog"][];
                             jobQueue: components["schemas"]["AdminJobQueueType"][];
+                            /**
+                             * Format: date-time
+                             * @description jobQueue を重い読み取りのスレッドで読み始めた時刻。健全性の指標 job-queue-delay は、この時刻で判定する
+                             */
+                            jobQueueCollectedAt: string;
                             /** @description 直近 60 分に終えた実行の記録のうち、結果が gave_up のものの種類ごとの数（数が 0 の種類は載せない）。健全性の指標 job-gave-up と job-lease-expired の材料 */
                             gaveUpRuns: components["schemas"]["AdminGaveUpRuns"][];
                             feedActivity: components["schemas"]["AdminFeedActivity"];
@@ -3603,7 +3696,7 @@ export interface paths {
                              * @description 最後に取った標本の時刻。まだなければ null
                              */
                             lastSampleAt: string | null;
-                            /** @description 健全性の指標ごとの今の判定（docs/decisions/system-status.md の 6）。すべての指標を、ok と unknown を含めて、決定の 12 の順に返す。external-service は最後に取った標本の判定、sampling-stall は見張りの最後の判定、ほかはこの応答の値で求めのたびに判定したもの（重い読み取りの値は 15 秒使い回すが、判定は使い回さない）。全体の結論は返さない */
+                            /** @description 健全性の指標ごとの今の判定（docs/decisions/system-status.md の 6）。すべての指標を、ok と unknown を含めて、決定の 12 の順に返す。external-service は最後に取った標本の判定、sampling-stall は見張りの最後の判定、ほかはこの応答の値で求めのたびに判定したもの（重い読み取りの値は 15 秒、ジョブの表の数は 1 秒使い回すが、判定は使い回さない）。job-queue-delay の判定した時刻は jobQueueCollectedAt、ほかの求めのたびに判定する指標は collectedAt。全体の結論は返さない */
                             health: components["schemas"]["AdminCurrentHealth"][];
                         };
                     };
@@ -4051,6 +4144,8 @@ export interface components {
             folderId?: string | null;
             /** @description 購読の所属先。省略または null ならデフォルトに追加する */
             workspaceId?: string | null;
+            /** @description サイトマップの区切り（例：/inside/）。プレビューが page.sitemap に区切りの候補を返す URL で、サイトマップの方式のフィードとして購読するときに渡す。1〜5 個で、どれも / で始まり / で終わる 200 文字までのパス（%XX にした形）。同じ区切りと、ほかの区切りに含まれる長い区切りは除いて扱い、一覧のページと区切りの集まりの組が同じなら同じフィードになる */
+            sitemapPrefixes?: string[];
         };
         SubscriptionPreview: {
             /**

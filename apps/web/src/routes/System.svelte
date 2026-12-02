@@ -8,36 +8,52 @@
   import { formatBytes } from "../lib/content-storage.svelte";
   import { formatDateTime, formatDuration, fromNow, truncate } from "../lib/format";
   import { DEFAULT_PERIOD, PERIODS, type Period, periodRange } from "../lib/system-charts";
-  import { STATUS_INTERVAL_MS, StatusPoller } from "../lib/system-status.svelte";
+  import {
+    STATUS_INTERVAL_MS,
+    StatusPoller,
+    StatusUpdatesConnection,
+  } from "../lib/system-status.svelte";
 
   /**
    * System の画面（docs/decisions/system.md）。sendo の管理者が、裏の仕事が進んでいるか、詰まっていないかを
    * 確かめる。sendo のその時の値なので、手元に置かず、開くたびに sendo に聞く（2）。今の状態は、画面が
-   * 見えている間だけ 15 秒ごとに読み直す（3）。管理者でない（403）か、管理者の API のない古い sendo（404）
+   * 見えている間だけ、状態の通知で変わったと知らされたときと 15 秒ごとに読み直す（3）。管理者でない（403）か、管理者の API のない古い sendo（404）
    * なら、中身を出さず、読み直しも止める（6）。
    *
    * 仕組みの名前と仕事の種類は sendo から来た文字なので、プレーンテキストのまま出す。
    */
-  const poller = new StatusPoller((signal) => admin.status(signal));
-  $effect(() => poller.start());
+  const poller = new StatusPoller((signal) => admin.status(signal), document, STATUS_INTERVAL_MS, {
+    onResumed: () => connection.resumed(),
+  });
 
   /**
-   * 健全性の指標の直近の記録（7）。今の状態とは別の求めにし、同じく見えている間だけ 15 秒ごとに読み直す。
-   * 記録の API のない古い sendo（404）では、区画ごと出さず、画面全体は替えない。403 は画面全体を替える
+   * 健全性の指標の直近の記録（7）。今の状態とは別の求めにし、同じく見えている間だけ、知らせと 15 秒ごとに
+   * 読み直す。記録の API のない古い sendo（404）では、区画ごと出さず、画面全体は替えない。403 は画面全体を替える
    */
   const healthPoller = new StatusPoller(
     (signal) => admin.recentHealthEvents(signal),
     document,
     STATUS_INTERVAL_MS,
-    { unavailable: "hide" },
+    { unavailable: "hide", onResumed: () => connection.resumed() },
   );
+
+  /**
+   * 状態の通知（3）。画面を出していて、見えている間だけつなぎ、知らせで今の状態と Recent issues を読み直す。
+   * つながらなくても、15 秒ごとの読み直しで動く
+   */
+  const connection = new StatusUpdatesConnection(poller, healthPoller);
+  $effect(() => poller.start());
   $effect(() => healthPoller.start());
-  // 画面全体を替える失敗は、どちらで受けても、もう片方の読み直しも止める
+  $effect(() => connection.start());
+  // 画面全体を替える失敗は、どちらで受けても、もう片方の読み直しと状態の通知も止める
   $effect(() => {
     if (healthPoller.fatal !== null) poller.fail(healthPoller.fatal);
   });
   $effect(() => {
-    if (poller.fatal !== null) healthPoller.fail(poller.fatal);
+    if (poller.fatal !== null) {
+      healthPoller.fail(poller.fatal);
+      connection.stop();
+    }
   });
 
   const status = $derived(poller.status);
@@ -113,7 +129,7 @@
       <p class="lead">
         セルフホストした Sendo の管理者（ADMIN_EMAILS
         にメールがある人）だけが見られる、裏の仕事の今の状態と、時間の変化です。今の判定（Health）、直近の問題（Recent
-        issues）と今の状態は、開いている間 15
+        issues）と今の状態は、開いている間、変わったと知らされたときと 15
         秒ごとに読み直します。History（グラフと実行の記録）は、開いたときと期間を選んだときに読みます。インターネット接続が必要です。
       </p>
     {/if}

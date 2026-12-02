@@ -55,6 +55,16 @@ export {
   jobAttempts,
   RECENT_HEALTH_EVENTS,
 } from "./admin";
+export {
+  ADMIN_UPDATES_FIRST_DELAY_MS,
+  ADMIN_UPDATES_GOING_AWAY_DELAY_MS,
+  ADMIN_UPDATES_MAX_DELAY_MS,
+  ADMIN_UPDATES_STABLE_CONNECTION_MS,
+  ADMIN_UPDATES_TRY_AGAIN_LATER_DELAY_MS,
+  AdminStatusUpdates,
+  type AdminStatusUpdatesOptions,
+  adminStatusUpdatesUrl,
+} from "./admin-status-updates";
 export { ApiError, type ApiErrorKind } from "./api/errors";
 export {
   BELL_WORDS_PROBLEMS,
@@ -152,4 +162,5 @@ export {
   SyncScheduler,
   type SyncStatus,
 } from "./sync/scheduler";
+export type { WebSocketLike } from "./sync/updates";
 export { toSafeHttpUrl, toSameOriginUrl } from "./url";
