@@ -42,6 +42,7 @@
    * つながらなくても、15 秒ごとの読み直しで動く
    */
   const connection = new StatusUpdatesConnection(poller, healthPoller);
+  // 下の effect の並びは、テスト（test/system-effects.svelte.ts）が写している。変えたら、そちらも直す
   $effect(() => poller.start());
   $effect(() => healthPoller.start());
   $effect(() => connection.start());

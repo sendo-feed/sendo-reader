@@ -3,7 +3,8 @@ import type { StatusPoller, StatusUpdatesConnection } from "../src/lib/system-st
 
 /**
  * System の画面（routes/System.svelte）と同じ順と同じ effect で、読み直しと状態の通知を始める。effect の
- * 依存の取り違え（読み直しの中で読む状態で effect が走り直す）を、本番と同じ道で確かめるため
+ * 依存の取り違え（読み直しの中で読む状態で effect が走り直す）を、本番と同じ道で確かめるため。
+ * System.svelte の effect（読み直し、状態の通知、画面全体を替える失敗）を足すか並べ替えたら、ここも直す
  */
 export function startLikeSystemPage(
   poller: StatusPoller<unknown>,
