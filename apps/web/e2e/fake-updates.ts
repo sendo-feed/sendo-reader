@@ -3,9 +3,10 @@ import { createServer, type IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
 
 /**
- * 偽の sendo の通知（WebSocket の /api/v1/sync/updates）。画面のワーカーは vite preview の中継
- * （SENDO_DEV_URL）を通って、ここにつなぐ。HTTP の /api は、これまでどおり Playwright が偽の sendo
- * に答えさせる（fake-sendo.ts）
+ * 偽の sendo の通知（WebSocket の /api/v1/sync/updates と、管理者の今の状態の通知
+ * /api/v1/admin/status/updates）。画面のワーカー（同期の通知）と System の画面（今の状態の通知）は、
+ * vite preview の中継（SENDO_DEV_URL）を通って、ここにつなぐ。どちらの接続かは request.url で見分ける。
+ * HTTP の /api は、これまでどおり Playwright が偽の sendo に答えさせる（fake-sendo.ts）
  */
 export const FAKE_UPDATES_PORT = 8798;
 
@@ -42,7 +43,10 @@ export async function startFakeUpdates(): Promise<FakeUpdates> {
     sockets.add(socket);
     socket.on("error", () => socket.destroy());
     socket.on("close", () => sockets.delete(socket));
-    if (!request.url?.startsWith("/api/v1/sync/updates")) {
+    if (
+      !request.url?.startsWith("/api/v1/sync/updates") &&
+      !request.url?.startsWith("/api/v1/admin/status/updates")
+    ) {
       socket.end("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n");
       return;
     }

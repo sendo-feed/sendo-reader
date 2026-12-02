@@ -167,10 +167,11 @@ function securityHeadersPlugin(): Plugin[] {
 const SENDO_DEV_URL = process.env.SENDO_DEV_URL || "http://localhost:8787";
 
 /**
- * e2e では、偽の通知のサーバーを、通知のテスト（e2e/sync-updates.spec.ts）の間だけ立てる。ほかの
- * テストの間は、ワーカーがつなぎにいくたびに中継の先に断られ（ECONNREFUSED）、そのたびに Vite が
+ * e2e では、偽の通知のサーバーを、通知のテスト（e2e/sync-updates.spec.ts、e2e/system-updates.spec.ts）の
+ * 間だけ立てる。ほかのテストの間は、ワーカー（と System の画面）がつなぎにいくたびに中継の先に断られ
+ * （ECONNREFUSED）、そのたびに Vite が
  * エラーとスタックを出して、e2e のログが読めなくなる。e2e（playwright.config.ts が
- * E2E_QUIET_UPDATES_REFUSED を付ける）のときだけ、その断りのログを出さない。ワーカーは届かなければ
+ * E2E_QUIET_UPDATES_REFUSED を付ける）のときだけ、その断りのログを出さない。どちらも届かなければ
  * 間隔を延ばしてやり直すので、テストの結果には関わらない。ほかのエラーは、そのまま出す
  */
 function e2eLogger(): Logger {
