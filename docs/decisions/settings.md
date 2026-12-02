@@ -25,7 +25,7 @@
    | `reader.theme` | `"auto"` ／ `"light"` ／ `"dark"` | `"auto"` |
    | `reader.textSize` | `"xsmall"` ／ `"small"` ／ `"medium"` ／ `"large"` ／ `"xlarge"`（小さい順の 5 段） | `"medium"` |
    | `reader.unreadOnly` | 真偽（未読だけを出す、の既定） | `true` |
-   | `reader.markReadOnScroll` | 真偽 | `true` |
+   | `reader.markReadOnScroll` | 真偽（一覧を動かして通り過ぎた記事を既読にする。[UI とツール](ui.md)の 9） | `true` |
    | `reader.hideReadFeeds` | 真偽 | `false` |
    | `reader.hideReadTags` | 真偽（サイドバーで、未読のないタグの箱を隠す。[タグ](tags.md)の 6） | `true` |
    | `reader.sidebarCollapsed` | 真偽（広い画面のサイドバーを、アイコンだけで出す） | `false` |
