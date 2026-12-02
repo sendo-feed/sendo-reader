@@ -89,21 +89,53 @@ export interface PreviewArticle {
 }
 
 /**
+ * サイトマップの区切りの候補（sendo の page-feed-sitemaps.md の 13）。どれも信頼できないデータ
+ */
+export interface SitemapGroup {
+  /** パスの先頭の区切り（例：/inside/）。購読するときに sitemapPrefixes で渡す */
+  prefix: string;
+  /** 区切りに合う URL の数 */
+  count: number;
+  /** 区切りに合う URL の例（3 件まで。文字のまま出す） */
+  examples: string[];
+}
+
+/**
+ * 同じホストの記事のカードが 0 件のサイトで、サイトマップから見つけた区切りの候補。partial なら、
+ * サイトマップを途中まで読んで止めたので、count はそこまでの数で、groups が空のこともある
+ */
+export interface SitemapPreview {
+  partial: boolean;
+  /** 件数の多い順 */
+  groups: SitemapGroup[];
+}
+
+/** 購読するときに選べる区切りの数の上限（sendo の page-feed-sitemaps.md の 3。下限は 1） */
+export const MAX_SITEMAP_PREFIXES = 5;
+
+/**
  * URL を購読したときに入るもの。feed はふつうのフィード、page はフィードのないサイトを記事の一覧の
- * ページとして読んだもの（購読すると、一覧のページから作るフィードになる）
+ * ページとして読んだもの（購読すると、一覧のページから作るフィードになる）。page の sitemap は、
+ * 同じホストのカードがないサイトのサイトマップの区切りの候補で、なければ null（このとき articles には
+ * 別のホストのカードだけが並ぶ。空のこともある）
  */
 export type SubscriptionPreview =
   | { kind: "feed"; feed: FeedCandidate }
   | {
       kind: "page";
-      page: { url: string; title: string | null; articles: PreviewArticle[] };
+      page: {
+        url: string;
+        title: string | null;
+        articles: PreviewArticle[];
+        sitemap: SitemapPreview | null;
+      };
     };
 
 /**
  * 購読する前に、URL を購読したときに入るものを調べる（GET /feeds/preview。sendo の
  * page-feed-discovery.md の 12）。プレビューの API のない sendo（404）なら null。
  * 断られたら ApiError（code に理由：no_articles、robots_disallowed、fetch_failed、preview_busy、
- * url_not_allowed）。応答は外から来たデータなので形を確かめ、違えば ApiError（server）
+ * url_not_allowed、sitemap_too_large、sitemap_unreadable）。応答は外から来たデータなので形を確かめ、違えば ApiError（server）
  */
 export async function previewSubscription(
   api: SendoApi,
@@ -137,7 +169,12 @@ function toSubscriptionPreview(data: unknown): SubscriptionPreview {
     return { kind: "feed", feed: { url: feed.url, title: feed.title } };
   }
   if (body?.kind !== "page") throw previewShapeError();
-  const page = body.page as { url?: unknown; title?: unknown; articles?: unknown } | null;
+  const page = body.page as {
+    url?: unknown;
+    title?: unknown;
+    articles?: unknown;
+    sitemap?: unknown;
+  } | null;
   if (
     typeof page?.url !== "string" ||
     !isNullableString(page.title) ||
@@ -168,12 +205,41 @@ function toSubscriptionPreview(data: unknown): SubscriptionPreview {
       otherHost: row.otherHost,
     };
   });
-  return { kind: "page", page: { url: page.url, title: page.title, articles } };
+  return {
+    kind: "page",
+    page: { url: page.url, title: page.title, articles, sitemap: toSitemapPreview(page.sitemap) },
+  };
+}
+
+function toSitemapPreview(value: unknown): SitemapPreview | null {
+  // サイトマップの区切りを返す前の版の sendo では、項目そのものがない
+  if (value === undefined || value === null) return null;
+  const sitemap = value as { partial?: unknown; groups?: unknown };
+  if (typeof sitemap.partial !== "boolean" || !Array.isArray(sitemap.groups)) {
+    throw previewShapeError();
+  }
+  const groups = sitemap.groups.map((item: unknown): SitemapGroup => {
+    const row = item as { prefix?: unknown; count?: unknown; examples?: unknown } | null;
+    if (
+      typeof row?.prefix !== "string" ||
+      typeof row.count !== "number" ||
+      !Array.isArray(row.examples) ||
+      !row.examples.every((example) => typeof example === "string")
+    ) {
+      throw previewShapeError();
+    }
+    return { prefix: row.prefix, count: row.count, examples: row.examples as string[] };
+  });
+  // sendo は件数の多い順に返すが、外から来た順には頼らない（同じ件数は来た順のまま）
+  groups.sort((a, b) => b.count - a.count);
+  return { partial: sitemap.partial, groups };
 }
 
 /**
  * フィードを購読する。すでに購読していれば、それを返す。購読したフィードはすぐ手元にも入れる
- * （記事は次の同期で届く）。folderId は sendo の ID で渡す。
+ * （記事は次の同期で届く）。folderId は sendo の ID で渡す。sitemapPrefixes を渡すと、プレビューで
+ * 選んだサイトマップの区切りで、サイトマップの方式のフィードとして購読する（sendo の
+ * page-feed-sitemaps.md の 1、3。null ならふつうのフィードか、カードの方式の一覧のページ）。
  *
  * 応答を書き込むトランザクションの中で、afterWrite を呼び、まだ送っていない操作を重ね直す
  * （応答を待っている間にした操作の、手元の表示を保つ）。返すのは重ね直したあとの手元の状態で、
@@ -182,15 +248,22 @@ function toSubscriptionPreview(data: unknown): SubscriptionPreview {
 export async function subscribe(
   db: Database,
   api: SendoApi,
-  input: { url: string; folderId: string | null; workspaceId: string | null },
+  input: {
+    url: string;
+    folderId: string | null;
+    workspaceId: string | null;
+    sitemapPrefixes?: readonly string[] | null;
+  },
   signal: AbortSignal,
   afterWrite: (tx: Executor, feed: Feed) => Promise<void> = async () => {},
 ): Promise<{ feed: Feed | null; workspacesChanged: boolean }> {
+  const sitemapPrefixes = input.sitemapPrefixes ?? null;
   const { data, error, response } = await api.client(signal).POST("/feeds", {
     body: {
       url: input.url,
       folderId: input.folderId,
       ...(input.workspaceId !== null && { workspaceId: input.workspaceId }),
+      ...(sitemapPrefixes !== null && { sitemapPrefixes: [...sitemapPrefixes] }),
     },
   });
   if (data === undefined) throw errorFromBody(response.status, error);

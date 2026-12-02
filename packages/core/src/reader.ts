@@ -1443,6 +1443,9 @@ export class ReaderCore {
    * ばかりのフォルダも渡せる。まだ sendo に作っていなければ、フォルダなしで購読してから、
    * 操作キューでそのフォルダに移す（フォルダを作る操作のあとに送る）。
    *
+   * sitemapPrefixes は、プレビューがサイトマップの区切りの候補を返した URL で、選んだ区切り（1〜5 個）。
+   * 渡すとサイトマップの方式のフィードとして購読する。null なら付けない（ふつうのフィードか、カードの方式）。
+   *
    * 返すのは手元の状態（応答を待っている間にした操作を重ねたもの）。待っている間に購読を
    * やめていれば null。
    */
@@ -1450,6 +1453,7 @@ export class ReaderCore {
     url: string,
     folderId: string | null = null,
     workspace: string | null | { useDefault: true } = null,
+    sitemapPrefixes: readonly string[] | null = null,
   ): Promise<Feed | null> {
     this.#requireSignedIn();
     const workspaceId = typeof workspace === "string" ? workspace : null;
@@ -1486,7 +1490,7 @@ export class ReaderCore {
         return subscribe(
           this.#db,
           this.#api,
-          { url, folderId: ready ? wanted : null, workspaceId },
+          { url, folderId: ready ? wanted : null, workspaceId, sitemapPrefixes },
           signal,
           async (tx, feed) => {
             // sendo はすでに購読していたフィードのフォルダを変えずに返すので、ここで移す。

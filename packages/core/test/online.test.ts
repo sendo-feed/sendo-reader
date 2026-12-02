@@ -104,6 +104,7 @@ describe("購読する前のプレビュー", () => {
             otherHost: true,
           },
         ],
+        sitemap: null,
       },
     });
     expect(await core.listFeeds()).toEqual([]);
@@ -169,11 +170,11 @@ describe("購読する前のプレビュー", () => {
     expect(await core.previewSubscription("https://news.example/")).toBeNull();
   });
 
-  test("知らない項目（あとの版の sendo が足すサイトマップの区切りなど）があっても、無視して記事を返す", async () => {
+  test("知らない項目（あとの版の sendo が足すもの）があっても、無視して記事を返す", async () => {
     const { server, core } = await setup();
     server.previewable.set("https://news.example/", {
       ...listPage,
-      sitemap: { partial: false, groups: [{ key: "posts", count: 3 }] },
+      layout: { cards: 2 },
       articles: listPage.articles.map((article) => ({ ...article, extra: 1 })),
     } as typeof listPage);
     const preview = await core.previewSubscription("https://news.example/");
@@ -196,7 +197,18 @@ describe("購読する前のプレビュー", () => {
             otherHost: true,
           },
         ],
+        sitemap: null,
       },
+    });
+  });
+
+  test("サイトマップの区切りを返す前の版の sendo（sitemap の項目がない）でも、区切りなしで記事を返す", async () => {
+    const { server, core } = await setup();
+    server.sitemapPreviewSupported = false;
+    server.previewable.set("https://news.example/", listPage);
+    expect(await core.previewSubscription("https://news.example/")).toMatchObject({
+      kind: "page",
+      page: { url: listPage.url, sitemap: null },
     });
   });
 
@@ -222,6 +234,187 @@ describe("購読する前のプレビュー", () => {
     expect(await core.previewSubscription("https://broken.example/")).toMatchObject({
       page: { articles: [{ publishedAt: null }] },
     });
+  });
+});
+
+describe("サイトマップの区切りで購読する", () => {
+  const site = "https://block.example/news";
+  const sitemapPage = {
+    url: "https://block.example/news",
+    title: "Block",
+    articles: [
+      {
+        url: "https://media.example/interview",
+        title: "外のインタビュー",
+        publishedAt: null,
+        otherHost: true,
+      },
+    ],
+    sitemap: {
+      partial: false,
+      // 件数の少ない順に並べて、core が件数の多い順に並べ直すことを確かめる
+      groups: [
+        { prefix: "/documents/", count: 3, examples: ["https://block.example/documents/a.pdf"] },
+        {
+          prefix: "/inside/",
+          count: 42,
+          examples: [
+            "https://block.example/inside/<b>one</b>",
+            "https://block.example/inside/two",
+            "https://block.example/inside/three",
+          ],
+        },
+        { prefix: "/press/", count: 3, examples: [] },
+      ],
+    },
+  };
+
+  test("プレビューは、区切りの候補を件数の多い順に、例の URL を受けたままの文字で返す", async () => {
+    const { server, core } = await setup();
+    server.previewable.set(site, sitemapPage);
+    const preview = await core.previewSubscription(site);
+    expect(preview).toEqual({
+      kind: "page",
+      page: {
+        url: site,
+        title: "Block",
+        articles: [
+          {
+            url: "https://media.example/interview",
+            title: "外のインタビュー",
+            publishedAt: null,
+            otherHost: true,
+          },
+        ],
+        sitemap: {
+          partial: false,
+          groups: [
+            {
+              prefix: "/inside/",
+              count: 42,
+              examples: [
+                "https://block.example/inside/<b>one</b>",
+                "https://block.example/inside/two",
+                "https://block.example/inside/three",
+              ],
+            },
+            // 同じ件数は、来た順のまま
+            {
+              prefix: "/documents/",
+              count: 3,
+              examples: ["https://block.example/documents/a.pdf"],
+            },
+            { prefix: "/press/", count: 3, examples: [] },
+          ],
+        },
+      },
+    });
+    expect(server.subscribeRequests).toEqual([]);
+  });
+
+  test("途中まで読んで止めたプレビューは、その印を返す。候補が空でもよい", async () => {
+    const { server, core } = await setup();
+    server.previewable.set(site, {
+      ...sitemapPage,
+      articles: [],
+      sitemap: { partial: true, groups: [] },
+    });
+    expect(await core.previewSubscription(site)).toMatchObject({
+      page: { articles: [], sitemap: { partial: true, groups: [] } },
+    });
+  });
+
+  test("選んだ区切りを sitemapPrefixes に付けて購読し、手元にフィードが入る", async () => {
+    const { server, core } = await setup();
+    server.previewable.set(site, sitemapPage);
+    await core.previewSubscription(site);
+
+    const feed = must(await core.subscribe(site, null, null, ["/inside/"]));
+    expect(server.subscribeRequests).toEqual([
+      { url: site, folderId: null, sitemapPrefixes: ["/inside/"] },
+    ]);
+    expect(feed).toMatchObject({ url: site, title: "Block (/inside/)" });
+    expect(await core.listFeeds()).toMatchObject([{ id: feed.id, title: "Block (/inside/)" }]);
+  });
+
+  test("区切りを渡さなければ（カードの方式）、sitemapPrefixes を付けずに購読する", async () => {
+    const { server, core } = await setup();
+    server.previewable.set(site, sitemapPage);
+    await core.previewSubscription(site);
+
+    const feed = must(await core.subscribe(site));
+    expect(server.subscribeRequests).toEqual([{ url: site, folderId: null }]);
+    expect(feed).toMatchObject({ url: site, title: "Block" });
+    // 同じ一覧のページでも、区切りを付けたフィードとは別のフィードになる
+    const sitemapFeed = must(await core.subscribe(site, null, null, ["/inside/", "/press/"]));
+    expect(sitemapFeed.id).not.toBe(feed.id);
+    expect(sitemapFeed.title).toBe("Block (/inside/, /press/)");
+    expect(await core.listFeeds()).toHaveLength(2);
+  });
+
+  test("サイトマップが大きすぎる・読めないサイトは、プレビューが理由のコードで失敗する", async () => {
+    const { server, core } = await setup();
+    server.previewable.set("https://large.example/", { status: 422, code: "sitemap_too_large" });
+    server.previewable.set("https://broken.example/", {
+      status: 422,
+      code: "sitemap_unreadable",
+    });
+    const failure = async (url: string) => {
+      const error = (await core.previewSubscription(url).catch((e) => e)) as ApiError;
+      return [error.kind, error.code];
+    };
+    expect(await failure("https://large.example/")).toEqual(["invalid", "sitemap_too_large"]);
+    expect(await failure("https://broken.example/")).toEqual(["invalid", "sitemap_unreadable"]);
+  });
+
+  test("プレビューのあとにサイトマップが大きくなっていたら、購読は理由のコードで失敗し、手元は変えない", async () => {
+    const { server, core } = await setup();
+    server.previewable.set(site, sitemapPage);
+    await core.previewSubscription(site);
+    server.previewable.set(site, { status: 422, code: "sitemap_too_large" });
+
+    const error = (await core
+      .subscribe(site, null, null, ["/inside/"])
+      .catch((e) => e)) as ApiError;
+    expect([error.kind, error.code]).toEqual(["invalid", "sitemap_too_large"]);
+    expect(await core.listFeeds()).toEqual([]);
+
+    // サイトマップが読めるようになれば、同じ区切りでやり直せる
+    server.previewable.set(site, sitemapPage);
+    const feed = must(await core.subscribe(site, null, null, ["/inside/"]));
+    expect(await core.listFeeds()).toMatchObject([{ id: feed.id }]);
+  });
+
+  test("区切りの候補がなくなっていたら、購読は sitemap_not_available で失敗する", async () => {
+    const { server, core } = await setup();
+    server.previewable.set(site, sitemapPage);
+    await core.previewSubscription(site);
+    server.previewable.set(site, { ...sitemapPage, sitemap: null });
+
+    const error = (await core
+      .subscribe(site, null, null, ["/inside/"])
+      .catch((e) => e)) as ApiError;
+    expect([error.kind, error.code]).toEqual(["invalid", "sitemap_not_available"]);
+    expect(await core.listFeeds()).toEqual([]);
+  });
+
+  test("区切りの候補の形が違えば、server の失敗にする", async () => {
+    const { server, core } = await setup();
+    const broken = (sitemap: unknown) =>
+      server.previewable.set(site, {
+        ...sitemapPage,
+        sitemap: sitemap as typeof sitemapPage.sitemap,
+      });
+    const kind = async () =>
+      ((await core.previewSubscription(site).catch((e) => e)) as ApiError).kind;
+    broken({ partial: "no", groups: [] });
+    expect(await kind()).toBe("server");
+    broken({ partial: false, groups: [{ prefix: "/a/", count: "3", examples: [] }] });
+    expect(await kind()).toBe("server");
+    broken({ partial: false, groups: [{ prefix: "/a/", count: 3, examples: [1] }] });
+    expect(await kind()).toBe("server");
+    broken({ partial: false, groups: [{ count: 3, examples: [] }] });
+    expect(await kind()).toBe("server");
   });
 });
 

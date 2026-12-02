@@ -3,6 +3,7 @@
     ApiError,
     type Feed,
     type FeedCandidate,
+    MAX_SITEMAP_PREFIXES,
     type SubscriptionPreview,
     toSafeHttpUrl,
   } from "@sendo-reader/core";
@@ -35,6 +36,15 @@
    * 一覧のページとして読み直して購読する。page-feed-discovery.md の 1）
    */
   let listPage = $state.raw<ListPagePreview | null>(null);
+  /**
+   * 同じホストのカードがないサイトで、サイトマップの区切りで購読するか、別のホストのカードで購読するか
+   * （sendo の page-feed-sitemaps.md の 13）。カードがなければ区切りだけ
+   */
+  let method = $state<"sitemap" | "cards">("sitemap");
+  /** 選んだ区切り（1〜5 個。sendo の page-feed-sitemaps.md の 3） */
+  let prefixes = $state<string[]>([]);
+  const sitemap = $derived(listPage?.sitemap ?? null);
+  const bySitemap = $derived(sitemap !== null && method === "sitemap");
   let chosen = $state<string | null>(null);
   let folderId = $state<string>("");
   let chosenWorkspaceId = $state<string | undefined>(undefined);
@@ -71,6 +81,8 @@
   function clearFound() {
     candidates = null;
     listPage = null;
+    method = "sitemap";
+    prefixes = [];
     chosen = null;
   }
 
@@ -101,6 +113,13 @@
         chosen = preview.feed.url;
       } else {
         listPage = preview.page;
+        // 区切りの候補があれば、区切りの方式を勧める（sendo の page-feed-sitemaps.md の 1）。途中で止めて
+        // 候補が空なら区切りでは購読できないので、別のホストのカードがあればカードの方式にする
+        const found = preview.page.sitemap;
+        method =
+          found !== null && (found.groups.length > 0 || preview.page.articles.length === 0)
+            ? "sitemap"
+            : "cards";
         chosen = target;
       }
     } catch (error) {
@@ -122,6 +141,9 @@
   async function subscribe() {
     const workspaceId = workspace?.id;
     if (chosen === null || (!useDefault && workspaceId === undefined)) return;
+    // カードの方式では区切りを付けない
+    const sitemapPrefixes = bySitemap ? [...prefixes] : null;
+    if (sitemapPrefixes !== null && sitemapPrefixes.length === 0) return;
     busy = true;
     progress = "処理しています…";
     message = null;
@@ -130,10 +152,10 @@
         chosen,
         folderId === "" ? null : folderId,
         useDefault ? { useDefault: true } : (workspaceId ?? null),
+        sitemapPrefixes,
       );
       url = "";
-      candidates = null;
-      listPage = null;
+      clearFound();
       chosenWorkspaceId = undefined;
       rejectedWorkspaceIds = [];
       if (active && feed !== null) {
@@ -193,8 +215,70 @@
           <span class="title">{listPage.title ?? "（タイトルなし）"}</span>
           <span class="url">{listPage.url}</span>
         </div>
+        {#if sitemap !== null && listPage.articles.length > 0}
+          <fieldset class="method">
+            <legend>Subscribe with</legend>
+            <label class="choice">
+              <input type="radio" name="method" value="sitemap" bind:group={method}>
+              <span>Sitemap sections</span>
+            </label>
+            <label class="choice">
+              <input type="radio" name="method" value="cards" bind:group={method}>
+              <span>Article cards</span>
+            </label>
+          </fieldset>
+        {/if}
+      {/if}
+      {#if listPage !== null && sitemap !== null && bySitemap}
         <p class="note">
-          {`フィードがないため、このページで見つかる記事（${listPage.articles.length} 件）から購読します。`}
+          {`このページに同じサイトの記事が見つからないため、サイトマップの区切りを 1〜${MAX_SITEMAP_PREFIXES} 個選んで購読します。`}
+        </p>
+        {#if sitemap.partial}
+          <p class="note">
+            サイトマップを途中まで読んで止めたため、件数は読んだところまでの数です。
+          </p>
+        {/if}
+        {#if sitemap.groups.length === 0}
+          <p class="note">
+            {listPage.articles.length > 0
+              ? "区切りの候補が見つかりませんでした。Article cards で購読するか、時間をおいて Find からやり直してください。"
+              : "区切りの候補が見つかりませんでした。時間をおいて Find からやり直してください。"}
+          </p>
+        {:else}
+          <!-- 区切りと例の URL は信頼できないデータなので、文字のまま出す（リンクにしない） -->
+          <ul class="sections" aria-label="Sitemap sections">
+            {#each sitemap.groups as group}
+              {@const checked = prefixes.includes(group.prefix)}
+              <li>
+                <label class="choice">
+                  <input
+                    type="checkbox"
+                    value={group.prefix}
+                    bind:group={prefixes}
+                    disabled={!checked && prefixes.length >= MAX_SITEMAP_PREFIXES}
+                  >
+                  <span class="prefix">{group.prefix}</span>
+                  <span class="count">{`${group.count.toLocaleString()} 件`}</span>
+                </label>
+                {#if group.examples.length > 0}
+                  <ul class="examples" aria-label={`Examples of ${group.prefix}`}>
+                    {#each group.examples as example}
+                      <li>{example}</li>
+                    {/each}
+                  </ul>
+                {/if}
+              </li>
+            {/each}
+          </ul>
+          <p class="note" aria-live="polite">
+            {`${prefixes.length} / ${MAX_SITEMAP_PREFIXES} 個を選んでいます。`}
+          </p>
+        {/if}
+      {:else if listPage !== null}
+        <p class="note">
+          {sitemap !== null
+            ? `同じサイトの記事がないため、このページで見つかるほかのサイトの記事（${listPage.articles.length} 件）から購読します。`
+            : `フィードがないため、このページで見つかる記事（${listPage.articles.length} 件）から購読します。`}
         </p>
         <ol class="articles" aria-label="Articles found">
           {#each listPage.articles as article}
@@ -281,7 +365,9 @@
         type="button"
         class="primary"
         onclick={subscribe}
-        disabled={chosen === null || (!useDefault && workspace === undefined)}
+        disabled={chosen === null ||
+          (!useDefault && workspace === undefined) ||
+          (bySitemap && prefixes.length === 0)}
       >
         Subscribe
       </button>
@@ -390,6 +476,58 @@
     border: 1px solid var(--border);
     border-radius: 0.25rem;
     padding: 0 0.25rem;
+  }
+
+  .method {
+    margin: 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 1rem;
+  }
+
+  .choice {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 0.5rem;
+    align-items: baseline;
+    min-width: 0;
+  }
+
+  .sections {
+    max-height: 20rem;
+    overflow-y: auto;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: grid;
+    gap: 0.5rem;
+  }
+
+  .sections > li {
+    min-width: 0;
+  }
+
+  .prefix {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .count {
+    color: var(--muted);
+    font-size: 0.85rem;
+  }
+
+  .examples {
+    margin: 0.125rem 0 0;
+    padding-left: 1.75rem;
+    list-style: none;
+    color: var(--muted);
+    font-size: 0.85rem;
+  }
+
+  .examples li {
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
 
   .error {
