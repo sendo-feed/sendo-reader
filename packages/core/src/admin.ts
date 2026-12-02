@@ -709,7 +709,7 @@ export const DESCRIPTION_MAX_CODE_POINTS = 500;
  * せずに null にする
  */
 function description(value: unknown): string | null {
-  if (typeof value !== "string" || value.trim() === "") return null;
+  if (typeof value !== "string") return null;
   let result = "";
   let points = 0;
   for (const char of value) {
@@ -717,7 +717,8 @@ function description(value: unknown): string | null {
     result += char;
     points += 1;
   }
-  return result;
+  // 切ったあとに空白だけになる文も、中身のない行を足さないよう null にする
+  return result.trim() === "" ? null : result;
 }
 
 /** ないか null なら null。前の版の sendo が返さない数に使う */

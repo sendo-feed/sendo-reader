@@ -347,6 +347,7 @@ describe("今の状態（GET /admin/status）", () => {
     ],
     ["空の文字列は null", "", null],
     ["空白だけは null", " \n\t　", null],
+    ["500 code point までが空白だけなら、切ったあとで null", `${" ".repeat(500)}x`, null],
     ["null は null", null, null],
     ["数は null", 3, null],
     ["オブジェクトは null", { text: "x" }, null],
