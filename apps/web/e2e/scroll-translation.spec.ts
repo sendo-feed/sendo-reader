@@ -127,6 +127,18 @@ for (const width of [1200, 390]) {
     // ほかの翻訳を待っている記事は、もう一度通り過ぎても未読のまま
     await expect(unreadRows).toHaveCount(awaiting.length - 1);
     await expect(status).toHaveText("すべて読み終えました。");
+
+    // 訳せずに Untranslated になった記事も、翻訳を待っていない未読なので、表示を消す（記事は未読のまま）
+    const failed = articles[awaiting[1] ?? 0];
+    if (failed === undefined) throw new Error("記事がありません");
+    server.setTranslation(failed.id, translation("untranslated"));
+    await syncNow(page);
+    await expect(rowOf(list, failed).locator(".translation .chip")).toHaveText([
+      "EN",
+      "Untranslated",
+    ]);
+    await expect(status).toHaveCount(0);
+    await expect(rowOf(list, failed)).toHaveClass(/\bunread\b/);
   });
 }
 
@@ -233,4 +245,13 @@ test("見出しの下に少しだけ隠れた Queued の行は、訳文が届い
   await page.waitForTimeout(600);
   await expect(queued).toHaveClass(/\bunread\b/);
   expect(target.readAt).toBeNull();
+
+  // 上の端がちょうど見えるところまで少しだけ戻し、もう一度通り過ぎたら、Translated なので既読にする
+  await scroll(page, -(await hidden()) - 2);
+  expect(await hidden()).toBeLessThanOrEqual(0);
+  await page.waitForTimeout(100);
+  await expect(queued).toHaveClass(/\bunread\b/);
+  await scroll(page, 12);
+  await expect(queued).not.toHaveClass(/\bunread\b/);
+  await expect.poll(() => target.readAt).not.toBeNull();
 });
