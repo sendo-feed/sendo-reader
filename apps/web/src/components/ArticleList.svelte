@@ -20,7 +20,7 @@
   import { notificationSuggestion } from "../lib/notification-suggestion.svelte";
   import { prefs, type ViewOptions } from "../lib/prefs.svelte";
   import { handleLink, isPlainClick, type ListAnchor, router } from "../lib/router.svelte";
-  import { listTitle, translationLabel } from "../lib/translation";
+  import { awaitingTranslation, listTitle, translationLabel } from "../lib/translation";
   import ArticleListItem from "./ArticleListItem.svelte";
   import Icon from "./Icon.svelte";
   import ReadCelebration from "./ReadCelebration.svelte";
@@ -122,46 +122,68 @@
    * 一覧を動かして、見出しの下へ入りはじめた未読の記事を、既読にする（設定で切れる）。
    * 行がすっかり消えるのを待たず、行の上の端が見出しの下に隠れたら既読にする（Feedly と同じ。
    * 動かすのをやめたときに、上に半分残っている行も、もう読み終えた行だから）。
-   * 見るのは記事の行（.row）で、その上に付く日付の見出しは数えない。
+   * 見るのは記事の行（.row）の上の端に置いた印（.pass-mark）で、その上に付く日付の見出しは数えない。
    * 行ごとに位置を測らず、IntersectionObserver の知らせで拾う。少しためてから、まとめて書く
    */
   let observer: IntersectionObserver | undefined;
-  /** 見ている行（狭い画面と広い画面を行き来したら、見る相手を替えて、見直す） */
+  /** 見ている行の印（狭い画面と広い画面を行き来したら、見る相手を替えて、見直す） */
   const watched = new Set<HTMLElement>();
   /**
-   * 上の端まで見えていたことのある行。そうでない行（別の一覧に替えた直後に上にある行、開いたときから
-   * 上が切れている行）は、通り過ぎたのではないので数えない
+   * 上の端まで見えていたことのある行（の印）。そうでない行（別の一覧に替えた直後に上にある行、開いたときから
+   * 上が切れている行）は、通り過ぎたのではないので数えない。通り過ぎたら外し、上の端まで見えるところに
+   * 戻ってから、もう一度通り過ぎたときだけ数える（上にはみ出したまま、行の高さや位置が変わっただけでは
+   * 数えない。docs/decisions/ui.md の 9）
    */
   let seen = new WeakSet<Element>();
-  const passed = new Set<string>();
+  /**
+   * 通り過ぎた行と、既読にするか。通り過ぎたときに翻訳を待っていた記事は、既読にしない（keep）。
+   * まとめて書くまでに状態が変わっても、通り過ぎたときの状態で決める（docs/decisions/ui.md の 9）
+   */
+  const passed = new Map<string, "read" | "keep">();
   let flushTimer: ReturnType<typeof setTimeout> | undefined;
   /** スクロールで残りの未読を読み切り、手元への書き込みも終えた一覧 */
   let finishedScroll = $state<number | null>(null);
   let completed = $state(false);
-  const endCompleted = $derived(
-    completed &&
-      !list.loading &&
-      !list.hasMore &&
-      (unread === 0 || list.fresh > 0) &&
-      list.articles.every((article) => article.readAt !== null),
-  );
+  /**
+   * 表示中の記事の未読が、翻訳を待っている記事だけか。読み切ったときの表示は、通り過ぎても既読に
+   * しない記事を数えずに決める（docs/decisions/ui.md の 9）。一覧の未読の数（unread）にも翻訳を
+   * 待っている記事が入るので、表示中のその記事の数を引いて、ほかに未読が残っていないかを見る
+   */
+  const readThrough = $derived.by(() => {
+    let awaiting = 0;
+    for (const article of list.articles) {
+      if (article.readAt !== null) continue;
+      if (!awaitingTranslation(article.translation)) return false;
+      awaiting += 1;
+    }
+    return (unread !== null && unread <= awaiting) || list.fresh > 0;
+  });
+  const endCompleted = $derived(completed && !list.loading && !list.hasMore && readThrough);
   const showNewAtEnd = $derived(endCompleted && list.fresh > 0);
   // 最後の行が見出しを通り過ぎても、そのままブラウザの慣性で進める距離（px）
   const endScrollSpace = $derived(filterable && prefs.value.markReadOnScroll ? 72 : 0);
   const END_SWIPE_THRESHOLD = 64;
 
   async function flushPassed() {
-    const targets = new Set(passed);
-    const ids = [...targets];
+    const ids = [...passed].filter(([, action]) => action === "read").map(([id]) => id);
+    const targets = new Set(ids);
+    const crossed = new Set(passed.keys());
     passed.clear();
     const generation = list.generation;
+    // 通り過ぎた行に未読があり（翻訳を待っていて既読にしない行も含む）、ほかの未読が翻訳を待っている
+    // 記事だけなら、読み切った
     const finishes =
       filterable &&
       !list.hasMore &&
-      list.articles.some((article) => article.readAt === null && targets.has(article.id)) &&
-      list.articles.every((article) => article.readAt !== null || targets.has(article.id));
+      list.articles.some((article) => article.readAt === null && crossed.has(article.id)) &&
+      list.articles.every(
+        (article) =>
+          article.readAt !== null ||
+          targets.has(article.id) ||
+          awaitingTranslation(article.translation),
+      );
     try {
-      await list.markRead(ids);
+      if (ids.length > 0) await list.markRead(ids);
       if (finishes && generation === list.generation) finishedScroll = generation;
     } catch {
       // 書けなかったら、一覧が手元の DB の状態に戻る。完了にはしない
@@ -177,9 +199,8 @@
       !list.loading &&
       !list.hasMore &&
       router.articleId === null &&
-      (unread === 0 || list.fresh > 0) &&
       list.articles.length > 0 &&
-      list.articles.every((article) => article.readAt !== null)
+      readThrough
     )
       completed = true;
   });
@@ -227,22 +248,28 @@
       const rect = entry.boundingClientRect;
       // 一覧を出していないとき（狭い画面で記事を開いている）は、位置が分からないので何もしない
       if (bounds === null || bounds.height === 0 || rect.height === 0) continue;
-      // 上の端が見出しより下にある。見えているなら覚えておく（下にあって見えていない行は、まだ）
-      if (rect.top >= bounds.top - 1) {
-        if (entry.isIntersecting) seen.add(entry.target);
+      // 行の上の端の印が半分より多く見えている。上の端まで見えた行として覚えておく
+      if (entry.intersectionRatio >= 0.5) {
+        seen.add(entry.target);
         continue;
       }
+      // 印が見出しの下にすっかり隠れたら、通り過ぎた（下にあって見えていない行は、まだ）
+      if (entry.intersectionRatio > 0 || rect.top >= bounds.top) continue;
       // 監視を始めたときの知らせなど、上の端まで見えたことのない行は、通り過ぎたのではない
       if (!seen.has(entry.target)) continue;
-      const id = (entry.target as HTMLElement).dataset.article;
+      seen.delete(entry.target);
+      const id = entry.target.parentElement?.dataset.article;
       // 検索と最近読んだ一覧では、見返しているだけなので、通り過ぎても既読にしない
       if (
         id !== undefined &&
         prefs.value.markReadOnScroll &&
         kind !== "search" &&
         kind !== "recentlyRead"
-      )
-        passed.add(id);
+      ) {
+        // 翻訳を待っている記事は、通り過ぎても既読にしない。通り過ぎたときの状態で決める
+        const article = list.articles.find((candidate) => candidate.id === id);
+        passed.set(id, article && awaitingTranslation(article.translation) ? "keep" : "read");
+      }
     }
     if (passed.size === 0) return;
     clearTimeout(flushTimer);
@@ -259,9 +286,10 @@
     observer = new IntersectionObserver(onPass, {
       root: layout.pageScroll ? null : (scroller ?? null),
       rootMargin: `-${header?.offsetHeight ?? 0}px 0px 0px 0px`,
-      // 上の端が隠れはじめたとき（すべて見えている → 一部）にも知らせてもらう。端数で 1 に
-      // ならない行のために、少し手前にも置く
-      threshold: [0, 0.9, 1],
+      // 行の上の端の印（.pass-mark）が、すっかり隠れたときと、半分見えたときに知らせてもらう。
+      // 行そのものの見えている割合では、端数で 1 にならない行が、上の端まで見えるところに少しだけ
+      // 戻したのを拾えない
+      threshold: [0, 0.5],
     });
     return observer;
   }
@@ -1033,9 +1061,9 @@
             class:unread={article.readAt === null}
             class:current={currentId === article.id}
             data-article={article.id}
-            use:watchPass
             use:swipe={article}
           >
+            <span class="pass-mark" aria-hidden="true" use:watchPass></span>
             <ArticleListItem
               title={listTitle(article) ?? "(Untitled)"}
               translationLabel={translationLabel(article.translation)}
@@ -1380,6 +1408,17 @@
     overflow: hidden;
     border-bottom: 1px solid var(--border);
     touch-action: pan-y;
+  }
+
+  /* 行の上の端が見出しを通り過ぎたかを見る印（IntersectionObserver で見る。見た目はない） */
+  .pass-mark {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 1px;
+    height: 1px;
+    pointer-events: none;
+    visibility: hidden;
   }
 
   /*

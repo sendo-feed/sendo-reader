@@ -33,6 +33,18 @@ export function translationLabel(
 }
 
 /**
+ * 翻訳を待っている記事か（docs/decisions/ui.md の 9）。行のラベルに `Queued` か `Translating` を
+ * 出している記事（訳し直しの最中と、頼んだ印のある間も、core が translating にして返す）。
+ * ラベルと同じものを使うので、状態の枠を出さない記事（und の queued）は含めない。一覧を動かして
+ * 通り過ぎても既読にせず、読み切ったときの表示を決めるときにも数えない
+ */
+export function awaitingTranslation(translation: ArticleTranslation | null | undefined): boolean {
+  if (translation == null) return false;
+  if (translation.status === "translating") return true;
+  return translation.status === "queued" && translation.language !== "und";
+}
+
+/**
  * 系列の名前と版にするモデルの ID の形（docs/decisions/translation.md の 1）。ID 全体が
  * `claude-<系列>-<主版>`、`claude-<系列>-<主版>-<副版>`、そのどちらかのあとに `-<日付>` が付いたもの。
  * 系列は小文字の sonnet ／ haiku ／ opus、版は 1〜2 桁の数字、日付は 8 桁の数字

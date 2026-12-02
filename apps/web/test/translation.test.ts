@@ -2,6 +2,7 @@ import type { ArticleTranslation, TranslationFailure } from "@sendo-reader/core"
 import { describe, expect, test } from "vitest";
 import {
   articleTranslationLabel,
+  awaitingTranslation,
   listTitle,
   modelName,
   TRANSLATION_FAILED,
@@ -65,6 +66,31 @@ describe("translationLabel", () => {
         effort: "low",
       }),
     ).toEqual([language("EN"), status("Translated")]);
+  });
+});
+
+describe("awaitingTranslation", () => {
+  test.each([
+    ["queued", true],
+    ["translating", true],
+    ["translated", false],
+    ["untranslated", false],
+  ] as const)("%s は翻訳を待っている記事か: %s", (state, expected) => {
+    expect(awaitingTranslation(t("en", state))).toBe(expected);
+  });
+
+  test("行のラベルと同じく、und の queued（状態の枠を出さない）は含めない", () => {
+    expect(awaitingTranslation(t("und", "queued"))).toBe(false);
+    expect(awaitingTranslation(t("und", "translating"))).toBe(true);
+  });
+
+  test("訳し直しの最中（もとの訳文があっても translating）は含める", () => {
+    expect(awaitingTranslation({ ...t("en", "translating", "訳"), retranslated: true })).toBe(true);
+  });
+
+  test("翻訳のない記事は含めない", () => {
+    expect(awaitingTranslation(null)).toBe(false);
+    expect(awaitingTranslation(undefined)).toBe(false);
   });
 });
 
