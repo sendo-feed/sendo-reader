@@ -13,6 +13,7 @@ Sendo の公式リーダー。`packages/core`（同期エンジン）と `apps/w
   - https://github.com/sendo-feed/sendo/tree/main/docs/decisions
   - https://github.com/sendo-feed/sendo/blob/main/docs/inception-deck.md
   - https://github.com/sendo-feed/sendo/blob/main/docs/tech-deck.md
+  - https://github.com/sendo-feed/sendo/blob/main/docs/development-flow.md（開発の流れの図。sendo と sendo-reader に共通）
 
 ## 開発コマンド
 

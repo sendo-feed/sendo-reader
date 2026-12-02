@@ -117,6 +117,7 @@ sendo-reader/
 
 - [決定の一覧](docs/decisions/README.md)：今の決定とその理由
 - Sendo の[インセプションデッキ](https://github.com/sendo-feed/sendo/blob/main/docs/inception-deck.md)、[技術構成](https://github.com/sendo-feed/sendo/blob/main/docs/tech-deck.md)、[決定の一覧](https://github.com/sendo-feed/sendo/blob/main/docs/decisions/README.md)
+- Sendo と sendo-reader に共通する[開発の流れ](https://github.com/sendo-feed/sendo/blob/main/docs/development-flow.md)：相談から Issue、実装、レビュー、マージまでの段階と、人間が判断する場所を図にしたもの
 
 ## 貢献
 
