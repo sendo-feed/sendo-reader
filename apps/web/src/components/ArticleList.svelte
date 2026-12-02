@@ -1416,7 +1416,7 @@
     top: 0;
     left: 0;
     width: 1px;
-    height: 4px;
+    height: 1px;
     pointer-events: none;
     visibility: hidden;
   }

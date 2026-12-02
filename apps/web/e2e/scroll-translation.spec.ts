@@ -225,7 +225,7 @@ test("見出しの下に少しだけ隠れた Queued の行は、訳文が届い
       return (header?.getBoundingClientRect().bottom ?? 0) - row.getBoundingClientRect().top;
     });
 
-  // 行の上の端だけを、印（4px）より深く見出しの下に入れる（行の見えている割合は 0.9 より大きいまま）
+  // 行の上の端だけを、印（1px）より十分深く見出しの下に入れる（行の見えている割合は 0.9 より大きいまま）
   await scroll(page, 8 - (await hidden()));
   // 上の 2 行は既読にし、Queued の行は未読に残す
   await expect(rowOf(list, articles[1])).not.toHaveClass(/\bunread\b/);
