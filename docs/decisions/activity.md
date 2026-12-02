@@ -1,7 +1,7 @@
 # 閲覧の記録
 
 - 状態：提案中
-- 関連：[ローカルファースト](local-first.md)（記事の本文、保存と閲覧の記録）、[速さの予算](performance.md)、[UI とツール](ui.md)（5 の新しい版への切り替え）、[記事の中の X の投稿](embeds.md)、sendo の[記事の閲覧の記録](https://github.com/sendo-feed/sendo/blob/main/docs/decisions/activity.md)
+- 関連：[ローカルファースト](local-first.md)（記事の本文、保存と閲覧の記録）、[速さの予算](performance.md)、[UI とツール](ui.md)（5 の新しい版への切り替え）、[記事の中の埋め込み](embeds.md)、sendo の[記事の閲覧の記録](https://github.com/sendo-feed/sendo/blob/main/docs/decisions/activity.md)
 
 sendo の[記事の閲覧の記録](https://github.com/sendo-feed/sendo/blob/main/docs/decisions/activity.md)に送る値を、reader でどう測り、いつ送るかを決める。記録の形、短い閲覧を捨てる条件、送り直しの扱いは sendo の決定が正で、ここには書き写さない。
 
