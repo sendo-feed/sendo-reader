@@ -256,9 +256,16 @@ describe("今の状態（GET /admin/status）", () => {
           value: 32,
           unit: "minutes",
           judgedAt,
+          description: "仕組みの処理が遅れています。",
           targets: [
-            { target: "feed-fetch", state: "critical", value: 32, unit: "minutes" },
-            { target: "tag-judge", state: "unknown", value: null, unit: null },
+            {
+              target: "feed-fetch",
+              state: "critical",
+              value: 32,
+              unit: "minutes",
+              description: "仕組みの処理が遅れています。",
+            },
+            { target: "tag-judge", state: "unknown", value: null, unit: null, description: null },
           ],
         },
         {
@@ -286,9 +293,16 @@ describe("今の状態（GET /admin/status）", () => {
         value: 32,
         unit: "minutes",
         judgedAt: server.now - 60_000,
+        description: "仕組みの処理が遅れています。",
         targets: [
-          { target: "feed-fetch", state: "critical", value: 32, unit: "minutes" },
-          { target: "tag-judge", state: "unknown", value: null, unit: null },
+          {
+            target: "feed-fetch",
+            state: "critical",
+            value: 32,
+            unit: "minutes",
+            description: "仕組みの処理が遅れています。",
+          },
+          { target: "tag-judge", state: "unknown", value: null, unit: null, description: null },
         ],
       },
       {
@@ -297,7 +311,8 @@ describe("今の状態（GET /admin/status）", () => {
         value: 3,
         unit: "widgets",
         judgedAt: null,
-        targets: [{ target: "", state: "paused", value: 0, unit: "widgets" }],
+        description: null,
+        targets: [{ target: "", state: "paused", value: 0, unit: "widgets", description: null }],
       },
       {
         metric: "storage-usage",
@@ -305,6 +320,7 @@ describe("今の状態（GET /admin/status）", () => {
         value: null,
         unit: null,
         judgedAt: server.now - 60_000,
+        description: null,
         targets: [],
       },
     ]);
@@ -317,6 +333,49 @@ describe("今の状態（GET /admin/status）", () => {
     const status = await admin.status();
     expect(status.health).toBeNull();
     expect(status.backlogs.length).toBeGreaterThan(0);
+  });
+
+  const longText = (points: number) => `${"あ".repeat(points - 1)}😀`;
+  test.each([
+    ["そのまま", "検索の索引が遅れています。", "検索の索引が遅れています。"],
+    ["前後の空白は残す", " 遅れています。\n", " 遅れています。\n"],
+    ["ちょうど 500 code point は切らない", longText(500), longText(500)],
+    [
+      "501 code point は 500 で切る（サロゲートペアの途中で切らない）",
+      `${"あ".repeat(499)}😀😀`,
+      `${"あ".repeat(499)}😀`,
+    ],
+    ["空の文字列は null", "", null],
+    ["空白だけは null", " \n\t　", null],
+    ["null は null", null, null],
+    ["数は null", 3, null],
+    ["オブジェクトは null", { text: "x" }, null],
+    ["項目がない（前の版の sendo）", undefined, null],
+  ])("今の判定の指標と対象の説明の文（%s）", async (_, input, expected) => {
+    const { server, admin } = setup();
+    const target = { target: "a", state: "critical", value: 1, unit: "minutes" };
+    const metric = {
+      metric: "backlog-delay",
+      state: "critical",
+      value: 1,
+      unit: "minutes",
+      judgedAt: null,
+      targets: [target],
+    };
+    server.adminStatus = {
+      ...server.defaultAdminStatus(),
+      health: [
+        {
+          ...metric,
+          ...(input !== undefined && { description: input }),
+          targets: [{ ...target, ...(input !== undefined && { description: input }) }],
+        },
+      ],
+    };
+    const health = (await admin.status()).health;
+    expect(health?.[0]?.description).toBe(expected);
+    expect(health?.[0]?.targets[0]?.description).toBe(expected);
+    if (typeof expected === "string") expect([...expected].length).toBeLessThanOrEqual(500);
   });
 
   test("今の判定が空なら空の一覧", async () => {
@@ -765,6 +824,22 @@ describe("健全性の記録（GET /admin/health-events）", () => {
       unit: "minutes",
     });
     expect(server.requests.filter((r) => r.startsWith("GET /admin/health-events"))).toHaveLength(1);
+  });
+
+  test.each([
+    ["そのまま", "検索の索引が遅れています。", "検索の索引が遅れています。"],
+    ["ちょうど 500 code point は切らない", "い".repeat(500), "い".repeat(500)],
+    ["501 code point は 500 で切る", `${"い".repeat(499)}😀😀`, `${"い".repeat(499)}😀`],
+    ["空の文字列は null", "", null],
+    ["空白だけは null", "   ", null],
+    ["null は null", null, null],
+    ["真偽値は null", true, null],
+    ["項目がない（前の版の sendo）", undefined, null],
+  ])("記録の説明の文（%s）", async (_, input, expected) => {
+    const { server, admin } = setup();
+    server.adminHealthEvents.push(event(input === undefined ? {} : { description: input }));
+    const [row] = await admin.recentHealthEvents();
+    expect(row?.description).toBe(expected);
   });
 
   test("知らない指標の名前・対象・単位・状態と、空の対象、値のない行も受ける", async () => {

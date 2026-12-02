@@ -4,6 +4,7 @@
   import { formatWorst, metricLabel } from "../../lib/health-events";
   import {
     healthConclusion,
+    healthDescriptions,
     healthDestination,
     healthStateBadge,
     healthTargets,
@@ -29,6 +30,7 @@
   } = $props();
 
   const conclusion = $derived(healthConclusion(health));
+  const descriptions = $derived(healthDescriptions(health));
 </script>
 
 <!--
@@ -89,11 +91,26 @@
       </li>
     {/each}
   </ul>
+  <!--
+    sendo の説明の文（決定の 8）。外から来た文字として、文字のまま出し、切らずに折り返す。15 秒ごとの読み直しで
+    読み上げないよう、ライブリージョンにしない
+  -->
+  {#if descriptions.length > 0}
+    <ul class="descriptions">
+      {#each descriptions as item, index (index)}
+        <li>
+          <span class="heading">{item.heading}</span>
+          <span class="text">{item.text}</span>
+        </li>
+      {/each}
+    </ul>
+  {/if}
   <p class="note">
     健全性の指標ごとの今の判定です。sendo
     が今の状態を集めたときに決めます（外のサービスは最後の標本、標本の止まりは見張りの最後の判定）。Unknown
     は、値が足りないか、sendo
-    を起動し直した直後で決めなかったことで、問題には数えません。押すと、詳しい区画へ移ります。
+    を起動し直した直後で決めなかったことで、問題には数えません。押すと、詳しい区画へ移ります。sendo
+    が説明を返した指標には、何が起きていて何に響くかを、sendo の言葉で下に添えます。
   </p>
 </section>
 
@@ -235,6 +252,35 @@
   .detail {
     height: calc(0.75rem * 1.5);
     line-height: 1.5;
+  }
+
+  /* 見出しも説明の文も切らずに折り返し、狭い幅でも一覧と画面を横に流さない */
+  .descriptions {
+    display: grid;
+    gap: 0.5rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .descriptions li {
+    display: grid;
+    gap: 0.125rem;
+    min-width: 0;
+  }
+
+  .descriptions .heading,
+  .descriptions .text {
+    overflow-wrap: anywhere;
+  }
+
+  .descriptions .heading {
+    font-size: 0.875rem;
+    font-weight: 600;
+  }
+
+  .descriptions .text {
+    font-size: 0.875rem;
   }
 
   .detail,

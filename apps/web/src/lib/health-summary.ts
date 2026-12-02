@@ -1,5 +1,6 @@
 import type { AdminCurrentHealth, AdminCurrentHealthTarget } from "@sendo-reader/core";
 import { truncate } from "./format";
+import { metricLabel } from "./health-events";
 
 /**
  * System の画面の Health（docs/decisions/system.md の 8）の書き方。sendo が決めた指標ごとの今の判定を、数えて
@@ -102,4 +103,36 @@ export function healthDestination(metric: string): string | null {
 /** 判定した時刻を出すか。集めた時刻と違うとき（最後の標本や見張りの判定）だけ出す */
 export function showJudgedAt(judgedAt: number | null, collectedAt: number): judgedAt is number {
   return judgedAt !== null && judgedAt !== collectedAt;
+}
+
+/** sendo の説明の文の一覧の 1 行（決定の 8） */
+export interface HealthDescription {
+  /** 呼び名と対象を「 · 」でつないだもの。対象を分けない指標は呼び名だけ */
+  heading: string;
+  text: string;
+}
+
+/**
+ * sendo の説明の文の一覧。説明の文のある指標を sendo が返した順に並べる。対象の一覧が空でない指標は、説明の文の
+ * ある対象ごとに、sendo が返した対象の順に 1 行にし、指標の説明の文は使わない（先頭の対象と同じ文のため）。
+ * 対象の一覧が空の指標は、指標の説明の文で 1 行にする。状態では絞らず、sendo が説明の文を返したものだけを出す。
+ * 対象の名前は 64 文字で切り、空なら呼び名だけにする
+ */
+export function healthDescriptions(health: readonly AdminCurrentHealth[]): HealthDescription[] {
+  const rows: HealthDescription[] = [];
+  for (const item of health) {
+    const label = metricLabel(item.metric);
+    if (item.targets.length === 0) {
+      if (item.description !== null) rows.push({ heading: label, text: item.description });
+      continue;
+    }
+    for (const target of item.targets) {
+      if (target.description === null) continue;
+      rows.push({
+        heading: target.target === "" ? label : `${label} · ${truncate(target.target, 64)}`,
+        text: target.description,
+      });
+    }
+  }
+  return rows;
 }
