@@ -70,6 +70,12 @@ export function describeError(error: unknown): string {
         return "このサイトの robots.txt で、記事の一覧のページを読むことが許されていません。";
       case "preview_busy":
         return "Sendo がほかのページを読んでいるところです。少し待ってからやり直してください。";
+      case "sitemap_too_large":
+        return "このサイトのサイトマップは大きすぎるため、サイトマップから購読できません。";
+      case "sitemap_unreadable":
+        return "このサイトのサイトマップを読めませんでした（一部のファイルを取れない、別のサイトを指している、robots.txt で許されていないなど）。";
+      case "sitemap_not_available":
+        return "このサイトは、今はサイトマップの区切りで購読できません。もう一度 Find からやり直してください。";
       case "invalid_opml":
         return "OPML として読めませんでした。";
       case "too_large":

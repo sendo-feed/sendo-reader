@@ -118,6 +118,14 @@ export interface FakePreviewPage {
   url: string;
   title: string | null;
   articles: { url: string; title: string | null; publishedAt: string | null; otherHost: boolean }[];
+  /**
+   * サイトマップの区切りの候補（sendo の page-feed-sitemaps.md の 13）。同じホストのカードが 0 件のサイトで
+   * だけ渡す。省くと null を返す
+   */
+  sitemap?: {
+    partial: boolean;
+    groups: { prefix: string; count: number; examples: string[] }[];
+  } | null;
 }
 
 interface FeedRow {
@@ -396,6 +404,13 @@ export class FakeSendo {
    * 候補（discoverable）か購読できるフィード（fetchable）にある URL は、ふつうのフィードとして扱う
    */
   readonly previewable = new Map<string, FakePreviewPage | { status: number; code: string }>();
+  /**
+   * プレビューの page に、サイトマップの区切りの候補（sitemap）の項目を返すか。返す前の版の sendo の
+   * ふりをするなら false（項目そのものを省く）
+   */
+  sitemapPreviewSupported = true;
+  /** サイトマップの方式のフィードの、並べ替えた区切りの組（フィードの ID ごと。ほかのフィードにはない） */
+  readonly #sitemapKeys = new Map<string, string>();
   /** プレビューの応答をこれが済むまで待たせる（待っている間の表示を確かめる） */
   previewGate: Promise<void> | null = null;
   /** 受けた OPML */
@@ -1788,8 +1803,15 @@ export class FakeSendo {
       const preview = this.previewable.get(target);
       if (preview === undefined) return error(422, "fetch_failed", "could not fetch");
       if ("code" in preview) return error(preview.status, preview.code, "preview failed");
-      if (preview.articles.length === 0) return error(422, "no_articles", "no articles");
-      return json(200, { kind: "page", feed: null, page: preview });
+      const sitemap = preview.sitemap ?? null;
+      if (preview.articles.length === 0 && sitemap === null) {
+        return error(422, "no_articles", "no articles");
+      }
+      if (!this.sitemapPreviewSupported) {
+        const { sitemap: _, ...older } = preview;
+        return json(200, { kind: "page", feed: null, page: older });
+      }
+      return json(200, { kind: "page", feed: null, page: { ...preview, sitemap } });
     }
     if (request.method === "POST" && path === "/opml") {
       const xml = await request.text();
@@ -1825,19 +1847,54 @@ export class FakeSendo {
       if (listPage !== undefined && "code" in listPage) {
         return error(listPage.status, listPage.code, "could not read the list page");
       }
-      if (listPage?.articles.length === 0) return error(422, "no_articles", "no articles");
+      // 区切りを付けた購読は、プレビューが区切りの候補を返すときだけ受ける（sendo の
+      // page-feed-sitemaps.md の 1）。フィードの鍵は、一覧のページと、並べ替えた区切りの組
+      const prefixes = body.sitemapPrefixes as unknown;
+      let sitemapKey: string | null = null;
+      if (prefixes !== undefined) {
+        if (
+          !Array.isArray(prefixes) ||
+          prefixes.length < 1 ||
+          prefixes.length > 5 ||
+          !prefixes.every(
+            (prefix) =>
+              typeof prefix === "string" &&
+              prefix.length <= 200 &&
+              prefix.startsWith("/") &&
+              prefix.endsWith("/"),
+          )
+        ) {
+          return error(400, "invalid_request", "sitemapPrefixes: 1 to 5 paths");
+        }
+        if (listPage === undefined || (listPage.sitemap ?? null) === null) {
+          return error(422, "sitemap_not_available", "the page offers no sitemap prefixes");
+        }
+        sitemapKey = [...new Set(prefixes as string[])].sort().join(" ");
+      } else if (listPage?.articles.length === 0) {
+        return error(422, "no_articles", "no articles");
+      }
       const feedUrl = listPage?.url ?? requestedUrl;
       const existing = [...this.feeds.values()].find(
-        (row) => row.url === feedUrl && row.deletedAt === null,
+        (row) =>
+          row.url === feedUrl &&
+          row.deletedAt === null &&
+          (this.#sitemapKeys.get(row.id) ?? null) === sitemapKey,
       );
       if (existing !== undefined) return json(200, { feed: this.#feedJson(existing) });
       if (listPage === undefined && !this.fetchable.has(feedUrl)) {
         return error(422, "feed_not_found", "no feed");
       }
-      const title =
+      const pageTitle =
         (listPage === undefined ? this.fetchable.get(feedUrl) : listPage.title) ?? undefined;
+      // サイトマップの方式のフィードの名前は、一覧のページの名前に区切りを添える
+      const title =
+        sitemapKey === null
+          ? pageTitle
+          : `${pageTitle ?? ""} (${sitemapKey.split(" ").join(", ")})`.trim();
       // sendo のフィードは共有なので、やめたフィードを購読し直すと、同じフィードに新しい購読ができる
-      const previous = [...this.feeds.values()].find((row) => row.url === feedUrl);
+      const previous = [...this.feeds.values()].find(
+        (row) => row.url === feedUrl && (this.#sitemapKeys.get(row.id) ?? null) === sitemapKey,
+      );
       const created = this.subscribe({
         url: feedUrl,
         folderId,
@@ -1846,6 +1903,7 @@ export class FakeSendo {
         ...(title ? { title } : {}),
         ...(previous !== undefined && { id: previous.id }),
       });
+      if (sitemapKey !== null) this.#sitemapKeys.set(created.id, sitemapKey);
       return json(201, { feed: this.#feedJson(created) });
     }
 

@@ -132,12 +132,14 @@ export type {
   FeedCandidate,
   OpmlImportResult,
   PreviewArticle,
+  SitemapGroup,
+  SitemapPreview,
   SubscriptionPreview,
   TagCandidate,
   TagCandidateAction,
   TagCandidateResult,
 } from "./online";
-export { ACCOUNT_CHANGED } from "./online";
+export { ACCOUNT_CHANGED, MAX_SITEMAP_PREFIXES } from "./online";
 export {
   type ArticleViewStart,
   type ArticleViewValues,
