@@ -113,6 +113,13 @@ interface FolderRow {
   seq: number;
 }
 
+/** 一覧のページとして読んだ結果（GET /feeds/preview の page。日付は sendo と同じ ISO 8601 の文字） */
+export interface FakePreviewPage {
+  url: string;
+  title: string | null;
+  articles: { url: string; title: string | null; publishedAt: string | null; otherHost: boolean }[];
+}
+
 interface FeedRow {
   id: string;
   url: string;
@@ -378,6 +385,19 @@ export class FakeSendo {
   readonly discoverable = new Map<string, { url: string; title: string | null }[]>();
   /** 購読できるフィードの URL と、そのタイトル（POST /feeds で取得できたことにする） */
   readonly fetchable = new Map<string, string | null>();
+  /**
+   * 購読する前のプレビュー（GET /feeds/preview。sendo の page-feed-discovery.md の 12）に対応しているか。
+   * 対応する前の sendo のふりをするなら false（404）
+   */
+  previewSupported = true;
+  /**
+   * フィードのないサイトの URL ごとの、一覧のページとして読んだ結果か、断る理由。プレビューと POST /feeds の
+   * 両方が使う（記事が 1 件以上なら、POST /feeds は一覧のページから作るフィードとして購読する）。
+   * 候補（discoverable）か購読できるフィード（fetchable）にある URL は、ふつうのフィードとして扱う
+   */
+  readonly previewable = new Map<string, FakePreviewPage | { status: number; code: string }>();
+  /** プレビューの応答をこれが済むまで待たせる（待っている間の表示を確かめる） */
+  previewGate: Promise<void> | null = null;
   /** 受けた OPML */
   readonly opmlImports: string[] = [];
   /** リクエストを受けて、答える前に呼ぶ（送っている途中に画面で操作したことにする、など） */
@@ -1753,6 +1773,23 @@ export class FakeSendo {
       if (candidates === undefined) return error(422, "fetch_failed", "could not fetch");
       return json(200, { candidates });
     }
+    if (request.method === "GET" && path === "/feeds/preview") {
+      if (!this.previewSupported) return error(404, "not_found", "not found");
+      const target = url.searchParams.get("url") ?? "";
+      if (!target.startsWith("https://")) return error(400, "url_not_allowed", "not allowed");
+      await this.previewGate;
+      const candidate = this.discoverable.get(target)?.[0];
+      if (candidate !== undefined) return json(200, { kind: "feed", feed: candidate, page: null });
+      if (this.fetchable.has(target)) {
+        const title = this.fetchable.get(target) ?? null;
+        return json(200, { kind: "feed", feed: { url: target, title }, page: null });
+      }
+      const preview = this.previewable.get(target);
+      if (preview === undefined) return error(422, "fetch_failed", "could not fetch");
+      if ("code" in preview) return error(preview.status, preview.code, "preview failed");
+      if (preview.articles.length === 0) return error(422, "no_articles", "no articles");
+      return json(200, { kind: "page", feed: null, page: preview });
+    }
     if (request.method === "POST" && path === "/opml") {
       const xml = await request.text();
       this.opmlImports.push(xml);
@@ -1775,17 +1812,29 @@ export class FakeSendo {
       if (typeof workspaceId === "string" && this.workspaces.get(workspaceId)?.deletedAt !== null) {
         return error(400, "workspace_not_found", "workspace does not exist");
       }
-      const feedUrl = String(body.url ?? "");
+      const requestedUrl = String(body.url ?? "");
       const folderId = (body.folderId as string | null | undefined) ?? null;
       if (folderId !== null && this.folders.get(folderId)?.deletedAt !== null) {
         return error(400, "folder_not_found", "folder does not exist");
       }
+      // フィードが見つからなければ、プレビューと同じく一覧のページとして読み、そのフィードを購読する
+      const listPage = this.fetchable.has(requestedUrl)
+        ? undefined
+        : this.previewable.get(requestedUrl);
+      if (listPage !== undefined && "code" in listPage) {
+        return error(listPage.status, listPage.code, "could not read the list page");
+      }
+      if (listPage?.articles.length === 0) return error(422, "no_articles", "no articles");
+      const feedUrl = listPage?.url ?? requestedUrl;
       const existing = [...this.feeds.values()].find(
         (row) => row.url === feedUrl && row.deletedAt === null,
       );
       if (existing !== undefined) return json(200, { feed: this.#feedJson(existing) });
-      if (!this.fetchable.has(feedUrl)) return error(422, "feed_not_found", "no feed");
-      const title = this.fetchable.get(feedUrl) ?? undefined;
+      if (listPage === undefined && !this.fetchable.has(feedUrl)) {
+        return error(422, "feed_not_found", "no feed");
+      }
+      const title =
+        (listPage === undefined ? this.fetchable.get(feedUrl) : listPage.title) ?? undefined;
       // sendo のフィードは共有なので、やめたフィードを購読し直すと、同じフィードに新しい購読ができる
       const previous = [...this.feeds.values()].find((row) => row.url === feedUrl);
       const created = this.subscribe({

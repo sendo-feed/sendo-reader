@@ -38,3 +38,21 @@ describe("版が合わない失敗", () => {
     expect(describeError(error)).toContain(reloadThisTab);
   });
 });
+
+/** 購読する前のプレビューと購読の、一覧のページの失敗の理由（sendo の page-feed-discovery.md の 11、12） */
+describe("一覧のページの失敗の理由", () => {
+  test("理由のコードごとに、日本語の文にする", async () => {
+    const { ApiError } = await import("@sendo-reader/core");
+    const text = (status: number, code: string) =>
+      describeError(new ApiError(status >= 500 ? "server" : "invalid", code, status, code));
+    expect(text(422, "no_articles")).toBe(
+      "フィードが見つからず、記事の一覧のページとして読んでも記事を見つけられませんでした。",
+    );
+    expect(text(422, "robots_disallowed")).toBe(
+      "このサイトの robots.txt で、記事の一覧のページを読むことが許されていません。",
+    );
+    expect(text(503, "preview_busy")).toBe(
+      "Sendo がほかのページを読んでいるところです。少し待ってからやり直してください。",
+    );
+  });
+});

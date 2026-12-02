@@ -9,7 +9,8 @@ import { reapplyPending } from "./sync/queue";
 import { toSameOriginUrl } from "./url";
 
 /**
- * sendo に問い合わせないとできない操作（フィードの取得時刻、候補探し、購読、OPML の取り込み）。
+ * sendo に問い合わせないとできない操作（フィードの取得時刻、候補探し、購読する前のプレビュー、購読、
+ * OPML の取り込み）。
  *
  * 購読は、sendo がフィードを取得して確かめるので、手元だけでは決められない。画面では
  * 「通信が要る操作」として、待っている間の表示を出す。結果は、次の同期で手元にも揃う。
@@ -73,6 +74,101 @@ export async function discoverFeeds(
   });
   if (data === undefined) throw errorFromBody(response.status, error);
   return data.candidates.map((candidate) => ({ url: candidate.url, title: candidate.title }));
+}
+
+/** 一覧のページで見つかる記事（sendo の page-feed-discovery.md の 12）。どれも信頼できないデータ */
+export interface PreviewArticle {
+  /** 記事の URL（見つけたまま。リンクにするときは toSafeHttpUrl を通す） */
+  url: string;
+  /** カードの見出し。見つからなければ null */
+  title: string | null;
+  /** カードの日付（ミリ秒）。なければ null */
+  publishedAt: number | null;
+  /** 一覧のページと別のホストの記事か */
+  otherHost: boolean;
+}
+
+/**
+ * URL を購読したときに入るもの。feed はふつうのフィード、page はフィードのないサイトを記事の一覧の
+ * ページとして読んだもの（購読すると、一覧のページから作るフィードになる）
+ */
+export type SubscriptionPreview =
+  | { kind: "feed"; feed: FeedCandidate }
+  | {
+      kind: "page";
+      page: { url: string; title: string | null; articles: PreviewArticle[] };
+    };
+
+/**
+ * 購読する前に、URL を購読したときに入るものを調べる（GET /feeds/preview。sendo の
+ * page-feed-discovery.md の 12）。プレビューの API のない sendo（404）なら null。
+ * 断られたら ApiError（code に理由：no_articles、robots_disallowed、fetch_failed、preview_busy、
+ * url_not_allowed）。応答は外から来たデータなので形を確かめ、違えば ApiError（server）
+ */
+export async function previewSubscription(
+  api: SendoApi,
+  url: string,
+  signal: AbortSignal,
+): Promise<SubscriptionPreview | null> {
+  const { data, error, response } = await api.client(signal).GET("/feeds/preview", {
+    params: { query: { url } },
+    cache: "no-store",
+  });
+  if (data === undefined) {
+    if (response.status === 404) return null;
+    throw errorFromBody(response.status, error);
+  }
+  return toSubscriptionPreview(data);
+}
+
+function previewShapeError(): ApiError {
+  return new ApiError("server", "sendo のプレビューの応答の形が違う");
+}
+
+function isNullableString(value: unknown): value is string | null {
+  return value === null || typeof value === "string";
+}
+
+function toSubscriptionPreview(data: unknown): SubscriptionPreview {
+  const body = data as { kind?: unknown; feed?: unknown; page?: unknown } | null;
+  if (body?.kind === "feed") {
+    const feed = body.feed as { url?: unknown; title?: unknown } | null | undefined;
+    if (typeof feed?.url !== "string" || !isNullableString(feed.title)) throw previewShapeError();
+    return { kind: "feed", feed: { url: feed.url, title: feed.title } };
+  }
+  if (body?.kind !== "page") throw previewShapeError();
+  const page = body.page as { url?: unknown; title?: unknown; articles?: unknown } | null;
+  if (
+    typeof page?.url !== "string" ||
+    !isNullableString(page.title) ||
+    !Array.isArray(page.articles)
+  ) {
+    throw previewShapeError();
+  }
+  const articles = page.articles.map((item: unknown): PreviewArticle => {
+    const row = item as {
+      url?: unknown;
+      title?: unknown;
+      publishedAt?: unknown;
+      otherHost?: unknown;
+    } | null;
+    if (
+      typeof row?.url !== "string" ||
+      !isNullableString(row.title) ||
+      !isNullableString(row.publishedAt) ||
+      typeof row.otherHost !== "boolean"
+    ) {
+      throw previewShapeError();
+    }
+    const time = row.publishedAt === null ? Number.NaN : Date.parse(row.publishedAt);
+    return {
+      url: row.url,
+      title: row.title,
+      publishedAt: Number.isFinite(time) ? time : null,
+      otherHost: row.otherHost,
+    };
+  });
+  return { kind: "page", page: { url: page.url, title: page.title, articles } };
 }
 
 /**
