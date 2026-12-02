@@ -1,7 +1,7 @@
 # コンテナ版
 
 - 状態：提案中
-- 関連：[UI とツール](ui.md)（4。配信と中継、手元の開発）、[記事の中の X の投稿](embeds.md)（3。隔離フレームの配り方と設定）、[ローカルファースト](local-first.md)（6 のログイン、「記事の本文」、「ページの守り」）、[アカウントの画面](account.md)（5 の OAuth の許可の画面）、[通知](notifications.md)（1 の Web Push の有無）、[プッシュの受信と、押したとき](push-receive.md)（1 の `sw.js`）、sendo の[テックスタック](https://github.com/sendo-feed/sendo/blob/main/docs/decisions/tech-stack.md)（2）・[コンテナ版](https://github.com/sendo-feed/sendo/blob/main/docs/decisions/container.md)・[MCP サーバー](https://github.com/sendo-feed/sendo/blob/main/docs/decisions/mcp.md)（3・4）
+- 関連：[UI とツール](ui.md)（4。配信と中継、手元の開発）、[記事の中の X の投稿](embeds.md)（3。隔離フレームの配り方と設定）、[ローカルファースト](local-first.md)（6 のログイン、「記事の本文」、「ページの守り」）、[アカウントの画面](account.md)（5 の OAuth の許可の画面）、[通知](notifications.md)（1 の Web Push の有無）、[プッシュの受信と、押したとき](push-receive.md)（1 の `sw.js`）、[System の画面](system.md)（3 の状態の通知）、sendo の[テックスタック](https://github.com/sendo-feed/sendo/blob/main/docs/decisions/tech-stack.md)（2）・[コンテナ版](https://github.com/sendo-feed/sendo/blob/main/docs/decisions/container.md)・[MCP サーバー](https://github.com/sendo-feed/sendo/blob/main/docs/decisions/mcp.md)（3・4）
 
 sendo-reader は、[sendo のコンテナ版](https://github.com/sendo-feed/sendo/blob/main/docs/decisions/container.md)と並べて、コンテナだけで動かす。reader が公式の画面と中継を提供し、ログインや MCP の OAuth の許可も同じオリジンで扱う。
 
@@ -30,7 +30,7 @@ sendo-reader は、[sendo のコンテナ版](https://github.com/sendo-feed/send
    - メソッド、パスとクエリ、ヘッダー、本文をそのまま sendo に渡す。除くのは、1 回の接続にだけ関わるヘッダー（`Connection`、`Transfer-Encoding` など）だけにする。`Cookie`、`Origin`、`Sec-Fetch-*`、`Authorization` はそのまま渡す
    - `X-Forwarded-*` は付けない。sendo はそれを信じず、URL のオリジンを `PUBLIC_URL` に置き換える
    - リダイレクトは追わずに、そのまま返す（ログインの 302 など）
-   - WebSocket の Upgrade（sendo の通知の `/api/v1/sync/updates`。sendo の[差分同期](https://github.com/sendo-feed/sendo/blob/main/docs/decisions/sync.md)の 9）も、一覧のパスなら書き換えずに中継する。`Origin`、`Cookie`、`Sec-WebSocket-*` はそのまま渡す。sendo が `101` を返したら、そのあとは両方向のバイト列を、中身（フレーム）を読まずにそのまま流す。`101` 以外の応答（401、403、429 など）は、そのままブラウザに返す。一覧にないパスの Upgrade は断る
+   - WebSocket の Upgrade（sendo の通知の `/api/v1/sync/updates`。sendo の[差分同期](https://github.com/sendo-feed/sendo/blob/main/docs/decisions/sync.md)の 9。System の画面の状態の通知の `/api/v1/admin/status/updates`。sendo の[裏の仕事の実行状況](https://github.com/sendo-feed/sendo/blob/main/docs/decisions/system-status.md)の 15、[System の画面](system.md)の 3）も、一覧のパスなら書き換えずに中継する。`Origin`、`Cookie`、`Sec-WebSocket-*` はそのまま渡す。sendo が `101` を返したら、そのあとは両方向のバイト列を、中身（フレーム）を読まずにそのまま流す。`101` 以外の応答（401、403、429 など）は、そのままブラウザに返す。一覧にないパスの Upgrade は断る
    - reader のコンテナが止まるときは、中継している WebSocket も切る。ブラウザはつなぎ直す（[ローカルファースト](local-first.md)の 3）
    - 応答の状態、ヘッダー（複数の `Set-Cookie` を含む）、本文をそのまま返す。本文は溜めずに流す（MCP、OPML の書き出しなど）
    - sendo の応答には、画面のセキュリティのヘッダーを足さない
