@@ -121,6 +121,8 @@ export { feedName } from "./models";
 export type {
   FeedCandidate,
   OpmlImportResult,
+  PreviewArticle,
+  SubscriptionPreview,
   TagCandidate,
   TagCandidateAction,
   TagCandidateResult,

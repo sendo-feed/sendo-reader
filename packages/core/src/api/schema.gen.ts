@@ -655,6 +655,9 @@ export interface paths {
          * @description フィードの URL か、サイトの URL を受け取る。サイトの URL なら、ページの
          *     <link rel="alternate"> からフィードを見つける。見つけたフィードを実際に取得して、
          *     読めることを確かめてから登録し、記事の取得をキューに積む。
+         *     フィードが見つからなければ、プレビューと同じくそのページを記事の一覧のページとして読み、記事が見つかれば
+         *     一覧のページから作るフィードとして購読する。記事が見つからなければ 422（no_articles）、robots.txt で
+         *     許されていなければ 422（robots_disallowed）、同時に進めるプレビューが多いときは 503（preview_busy）を返す。
          *     同じフィードをすでに購読していれば、それを返す（200）。
          */
         post: {
@@ -701,8 +704,17 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
-                /** @description 取得できなかった（fetch_failed）、またはフィードが見つからなかった（feed_not_found） */
+                /** @description 取得できなかった（fetch_failed）、記事の一覧のページとして読んでも記事が見つからなかった（no_articles）、robots.txt で許されていない（robots_disallowed） */
                 422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description 同時に進めるプレビューが多い（preview_busy）。あとで試す */
+                503: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -765,6 +777,78 @@ export interface paths {
                 };
                 /** @description 取得できなかった */
                 422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/feeds/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 購読する前に、URL を購読したときに入るものを調べる
+         * @description 購読はしない。URL からふつうのフィードが見つかればそれを返す（kind: feed）。
+         *     見つからなければ、そのページを記事の一覧のページとして読み、見つけた記事を返す（kind: page）。
+         *     一覧のページの取得は、robots.txt と同じホストへの順番を守る。
+         *     記事が見つからなければ 422（no_articles）、robots.txt で許されていなければ 422（robots_disallowed）、
+         *     取れなければ 422（fetch_failed）を返す。同時に進めるプレビューが多いときは、取りにいかずに 503（preview_busy）を返す。
+         */
+        get: {
+            parameters: {
+                query: {
+                    url: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 購読したときに入るもの */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SubscriptionPreview"];
+                    };
+                };
+                /** @description URL が正しくない、または取得が許されていない */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description 記事が見つからない（no_articles）、robots.txt で許されていない（robots_disallowed）、取れない（fetch_failed） */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description 同時に進めるプレビューが多い（preview_busy）。あとで試せる */
+                503: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -3936,10 +4020,10 @@ export interface components {
             /** @description 連続した失敗の回数（429 を除く） */
             errorCount: number;
             /**
-             * @description 直近の取得失敗の理由。成功後や、理由を記録していない場合は null
+             * @description 直近の取得失敗の理由。成功後や、理由を記録していない場合は null。記事の一覧のページから作るフィードでは、robots.txt で許されていない（robots_disallowed）、記事のカードが見つからない（no_articles）、ページの作りが変わったとみて取り込みを保留した（page_layout_changed）も返す
              * @enum {string|null}
              */
-            lastErrorCode: "blocked_url" | "http_status" | "too_large" | "too_many_redirects" | "timeout" | "network" | "dns" | "gone" | "rate_limited" | "invalid_feed" | null;
+            lastErrorCode: "blocked_url" | "http_status" | "too_large" | "too_many_redirects" | "timeout" | "network" | "dns" | "gone" | "rate_limited" | "invalid_feed" | "robots_disallowed" | "no_articles" | "page_layout_changed" | null;
             /** @description 取得に失敗した応答から確認した移転先候補 */
             relocationCandidate: {
                 /** @description 確認できた候補のフィード URL */
@@ -3964,6 +4048,38 @@ export interface components {
             folderId?: string | null;
             /** @description 購読の所属先。省略または null ならデフォルトに追加する */
             workspaceId?: string | null;
+        };
+        SubscriptionPreview: {
+            /**
+             * @description feed：ふつうのフィードが見つかった。page：フィードのないサイトを、記事の一覧のページとして読んだ
+             * @enum {string}
+             */
+            kind: "feed" | "page";
+            /** @description kind が feed のとき、購読するフィード */
+            feed: {
+                url: string;
+                title: string | null;
+            } | null;
+            /** @description kind が page のとき、一覧のページで見つかる記事 */
+            page: {
+                /** @description 一覧のページの URL（リダイレクトのあと） */
+                url: string;
+                /** @description 一覧のページの名前 */
+                title: string | null;
+                /** @description ページの上から順の記事 */
+                articles: {
+                    url: string;
+                    /** @description カードの見出し */
+                    title: string | null;
+                    /**
+                     * Format: date-time
+                     * @description カードの日付。日付だけなら、その日の 0 時（UTC）
+                     */
+                    publishedAt: string | null;
+                    /** @description 一覧のページと別のホストの記事か（www. の有無は同じとみなす） */
+                    otherHost: boolean;
+                }[];
+            } | null;
         };
         UpdateFeedRequest: {
             /** @description null ならフォルダなしにする */
@@ -4340,10 +4456,10 @@ export interface components {
              */
             status: "active" | "failing" | "stalled";
             /**
-             * @description 直近の取得失敗の理由。成功後や、理由を記録していない場合は null
+             * @description 直近の取得失敗の理由。成功後や、理由を記録していない場合は null。記事の一覧のページから作るフィードでは、robots.txt で許されていない（robots_disallowed）、記事のカードが見つからない（no_articles）、ページの作りが変わったとみて取り込みを保留した（page_layout_changed）も返す
              * @enum {string|null}
              */
-            lastErrorCode: "blocked_url" | "http_status" | "too_large" | "too_many_redirects" | "timeout" | "network" | "dns" | "gone" | "rate_limited" | "invalid_feed" | null;
+            lastErrorCode: "blocked_url" | "http_status" | "too_large" | "too_many_redirects" | "timeout" | "network" | "dns" | "gone" | "rate_limited" | "invalid_feed" | "robots_disallowed" | "no_articles" | "page_layout_changed" | null;
             /** @description 取得に失敗した応答から確認した移転先候補 */
             relocationCandidate: {
                 /** @description 確認できた候補のフィード URL */
@@ -4593,7 +4709,7 @@ export interface components {
              * @description 裏の仕組みの名前
              * @enum {string}
              */
-            name: "feed-fetch" | "discord-fetch" | "article-language" | "article-search" | "article-analysis" | "article-analysis-backfill" | "translation" | "tag-judge" | "tag-rejudge" | "storage-measure";
+            name: "feed-fetch" | "discord-fetch" | "article-language" | "article-search" | "article-analysis" | "article-analysis-backfill" | "translation" | "tag-judge" | "tag-rejudge" | "storage-measure" | "page-article";
             /** @description 待っている数 */
             pending: number;
             /**
@@ -4741,7 +4857,7 @@ export interface components {
              * @description 裏の仕組みの名前
              * @enum {string}
              */
-            name: "feed-fetch" | "discord-fetch" | "article-language" | "article-search" | "article-analysis" | "article-analysis-backfill" | "translation" | "tag-judge" | "tag-rejudge" | "storage-measure";
+            name: "feed-fetch" | "discord-fetch" | "article-language" | "article-search" | "article-analysis" | "article-analysis-backfill" | "translation" | "tag-judge" | "tag-rejudge" | "storage-measure" | "page-article";
             /** @description 待っている数 */
             pending: number;
             /**

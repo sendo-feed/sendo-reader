@@ -125,8 +125,10 @@ import {
   fetchTagCandidates,
   importOpml,
   type OpmlImportResult,
+  previewSubscription,
   rejectTagCandidate,
   requestTranslation,
+  type SubscriptionPreview,
   subscribe,
   type TagCandidate,
   type TagCandidateAction,
@@ -1425,6 +1427,15 @@ export class ReaderCore {
   discoverFeeds(url: string): Promise<FeedCandidate[]> {
     this.#requireSignedIn();
     return discoverFeeds(this.#api, url, this.#session.signal);
+  }
+
+  /**
+   * 購読する前に、URL を購読したときに入るもの（ふつうのフィードか、一覧のページで見つかる記事）を
+   * 調べる。sendo の状態は変えない。プレビューの API のない sendo なら null
+   */
+  previewSubscription(url: string): Promise<SubscriptionPreview | null> {
+    this.#requireSignedIn();
+    return previewSubscription(this.#api, url, this.#session.signal);
   }
 
   /**

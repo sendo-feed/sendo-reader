@@ -38,6 +38,21 @@ export function formatDate(ms: number): string {
   return longDate.format(ms);
 }
 
+const utcDate = new Intl.DateTimeFormat("ja", { dateStyle: "medium", timeZone: "UTC" });
+const DAY = 86_400_000;
+
+/**
+ * 記事の一覧のページのカードで読んだ日付（購読する前のプレビュー）。sendo は、日付だけのものと時差のない
+ * ものをその日の 0 時（UTC）で、時差のある時刻はその時刻で返す（sendo の page-feed-discovery.md の 3）。
+ * UTC のちょうど 0 時は、端末のタイムゾーンで書くと UTC より西では前の日になるので、UTC の暦の日で書く。
+ * それ以外は、端末のタイムゾーン（timeZone を渡せばそれ）の暦の日で書く
+ */
+export function formatCardDate(ms: number, timeZone?: string): string {
+  if (((ms % DAY) + DAY) % DAY === 0) return utcDate.format(ms);
+  if (timeZone === undefined) return longDate.format(ms);
+  return new Intl.DateTimeFormat("ja", { dateStyle: "medium", timeZone }).format(ms);
+}
+
 /** 公開日から過ぎた日数、月数、年数。未来の公開日には経過期間を出さない */
 export function formatArticleAge(ms: number, now = Date.now()): string | null {
   const days = Math.round((startOfDay(now) - startOfDay(ms)) / 86_400_000);

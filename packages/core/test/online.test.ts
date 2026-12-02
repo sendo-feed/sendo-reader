@@ -61,6 +61,170 @@ describe("フィードの候補を探す", () => {
   });
 });
 
+describe("購読する前のプレビュー", () => {
+  const listPage = {
+    url: "https://news.example/list",
+    title: "News <b>一覧</b>",
+    articles: [
+      {
+        url: "https://news.example/posts/1",
+        title: "<b>太字</b>の記事",
+        publishedAt: "2026-11-30T00:00:00.000Z",
+        otherHost: false,
+      },
+      {
+        url: "https://media.example/interview",
+        title: null,
+        publishedAt: null,
+        otherHost: true,
+      },
+    ],
+  };
+
+  test("フィードのないサイトの URL では、一覧のページの記事を返し、手元も sendo も変えない", async () => {
+    const { server, core } = await setup();
+    server.previewable.set("https://news.example/", listPage);
+
+    expect(await core.previewSubscription("https://news.example/")).toEqual({
+      kind: "page",
+      page: {
+        url: "https://news.example/list",
+        title: "News <b>一覧</b>",
+        articles: [
+          {
+            url: "https://news.example/posts/1",
+            title: "<b>太字</b>の記事",
+            publishedAt: Date.parse("2026-11-30T00:00:00.000Z"),
+            otherHost: false,
+          },
+          {
+            url: "https://media.example/interview",
+            title: null,
+            publishedAt: null,
+            otherHost: true,
+          },
+        ],
+      },
+    });
+    expect(await core.listFeeds()).toEqual([]);
+    expect(server.subscribeRequests).toEqual([]);
+  });
+
+  test("プレビューのあとに同じ URL で購読すると、一覧のページから作るフィードが手元に入る", async () => {
+    const { server, core } = await setup();
+    server.previewable.set("https://news.example/", listPage);
+    const preview = await core.previewSubscription("https://news.example/");
+    expect(preview?.kind).toBe("page");
+
+    const feed = must(await core.subscribe("https://news.example/"));
+    expect(server.subscribeRequests).toMatchObject([{ url: "https://news.example/" }]);
+    expect(feed).toMatchObject({ url: "https://news.example/list", title: "News <b>一覧</b>" });
+    expect(await core.listFeeds()).toMatchObject([{ id: feed.id }]);
+  });
+
+  test("プレビューのあとに一覧のページを読めなくなっていたら、購読は理由のコードで失敗し、手元は変えない", async () => {
+    const { server, core } = await setup();
+    server.previewable.set("https://news.example/", listPage);
+    await core.previewSubscription("https://news.example/");
+    server.previewable.set("https://news.example/", { status: 422, code: "robots_disallowed" });
+
+    const error = (await core.subscribe("https://news.example/").catch((e) => e)) as ApiError;
+    expect([error.kind, error.code]).toEqual(["invalid", "robots_disallowed"]);
+    expect(await core.listFeeds()).toEqual([]);
+  });
+
+  test("ふつうのフィードが見つかる URL では、そのフィードを返す", async () => {
+    const { server, core } = await setup();
+    server.fetchable.set("https://blog.example/feed.xml", "Blog");
+    expect(await core.previewSubscription("https://blog.example/feed.xml")).toEqual({
+      kind: "feed",
+      feed: { url: "https://blog.example/feed.xml", title: "Blog" },
+    });
+  });
+
+  test("記事がない、robots.txt で許されていない、混んでいる、使えない URL は、理由のコードを付けて失敗する", async () => {
+    const { server, core } = await setup();
+    server.previewable.set("https://empty.example/", {
+      url: "https://empty.example/",
+      title: null,
+      articles: [],
+    });
+    server.previewable.set("https://robots.example/", { status: 422, code: "robots_disallowed" });
+    server.previewable.set("https://busy.example/", { status: 503, code: "preview_busy" });
+    const failure = async (url: string) => {
+      const error = (await core.previewSubscription(url).catch((e) => e)) as ApiError;
+      return [error.kind, error.code];
+    };
+    expect(await failure("https://empty.example/")).toEqual(["invalid", "no_articles"]);
+    expect(await failure("https://robots.example/")).toEqual(["invalid", "robots_disallowed"]);
+    expect(await failure("https://busy.example/")).toEqual(["server", "preview_busy"]);
+    expect(await failure("https://down.example/")).toEqual(["invalid", "fetch_failed"]);
+    expect(await failure("http://127.0.0.1/")).toEqual(["invalid", "url_not_allowed"]);
+  });
+
+  test("プレビューの API のない sendo（404）では null を返す", async () => {
+    const { server, core } = await setup();
+    server.previewSupported = false;
+    server.previewable.set("https://news.example/", listPage);
+    expect(await core.previewSubscription("https://news.example/")).toBeNull();
+  });
+
+  test("知らない項目（あとの版の sendo が足すサイトマップの区切りなど）があっても、無視して記事を返す", async () => {
+    const { server, core } = await setup();
+    server.previewable.set("https://news.example/", {
+      ...listPage,
+      sitemap: { partial: false, groups: [{ key: "posts", count: 3 }] },
+      articles: listPage.articles.map((article) => ({ ...article, extra: 1 })),
+    } as typeof listPage);
+    const preview = await core.previewSubscription("https://news.example/");
+    expect(preview).toEqual({
+      kind: "page",
+      page: {
+        url: listPage.url,
+        title: listPage.title,
+        articles: [
+          {
+            url: "https://news.example/posts/1",
+            title: "<b>太字</b>の記事",
+            publishedAt: Date.parse("2026-11-30T00:00:00.000Z"),
+            otherHost: false,
+          },
+          {
+            url: "https://media.example/interview",
+            title: null,
+            publishedAt: null,
+            otherHost: true,
+          },
+        ],
+      },
+    });
+  });
+
+  test("応答の形が違えば、server の失敗にする", async () => {
+    const { server, core } = await setup();
+    const broken = (articles: unknown[]) =>
+      server.previewable.set("https://broken.example/", {
+        ...listPage,
+        articles: articles as typeof listPage.articles,
+      });
+    broken([{ url: "https://news.example/a", title: 1, publishedAt: null, otherHost: false }]);
+    let error = (await core
+      .previewSubscription("https://broken.example/")
+      .catch((e) => e)) as ApiError;
+    expect(error.kind).toBe("server");
+    broken([{ url: "https://news.example/a", title: null, publishedAt: null }]);
+    error = (await core.previewSubscription("https://broken.example/").catch((e) => e)) as ApiError;
+    expect(error.kind).toBe("server");
+    // 読めない日付は、日付なしにする
+    broken([
+      { url: "https://news.example/a", title: null, publishedAt: "someday", otherHost: false },
+    ]);
+    expect(await core.previewSubscription("https://broken.example/")).toMatchObject({
+      page: { articles: [{ publishedAt: null }] },
+    });
+  });
+});
+
 describe("購読", () => {
   test("購読したフィードはすぐ手元に入り、記事は次の同期で届く", async () => {
     const { server, core } = await setup();

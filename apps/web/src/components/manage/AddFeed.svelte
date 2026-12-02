@@ -1,8 +1,17 @@
 <script lang="ts">
-  import { ApiError, type Feed, type FeedCandidate } from "@sendo-reader/core";
+  import {
+    ApiError,
+    type Feed,
+    type FeedCandidate,
+    type SubscriptionPreview,
+    toSafeHttpUrl,
+  } from "@sendo-reader/core";
   import { onDestroy, untrack } from "svelte";
   import { useReader } from "../../lib/context";
   import { describeError } from "../../lib/errors";
+  import { formatCardDate } from "../../lib/format";
+
+  type ListPagePreview = Extract<SubscriptionPreview, { kind: "page" }>["page"];
 
   let {
     onsubscribed,
@@ -20,6 +29,12 @@
   });
   let url = $state(untrack(() => initialUrl));
   let candidates = $state<FeedCandidate[] | null>(null);
+  /**
+   * フィードのないサイトで、記事の一覧のページとして読んだもの（sendo の page-feed-discovery.md の 12）。
+   * 購読するときは、一覧のページの URL（リダイレクトのあと）ではなく、入れた URL をそのまま送る（sendo が
+   * 一覧のページとして読み直して購読する。page-feed-discovery.md の 1）
+   */
+  let listPage = $state.raw<ListPagePreview | null>(null);
   let chosen = $state<string | null>(null);
   let folderId = $state<string>("");
   let chosenWorkspaceId = $state<string | undefined>(undefined);
@@ -49,17 +64,45 @@
       reader.workspaceIds?.includes(defaultWorkspace.id) === false,
   );
   let busy = $state(false);
+  /** 待っている間に出す文 */
+  let progress = $state("処理しています…");
   let message = $state<string | null>(null);
+
+  function clearFound() {
+    candidates = null;
+    listPage = null;
+    chosen = null;
+  }
 
   async function discover(event: SubmitEvent) {
     event.preventDefault();
+    const target = url.trim();
     busy = true;
+    progress = "処理しています…";
     message = null;
-    candidates = null;
+    clearFound();
     try {
-      candidates = await reader.client.discoverFeeds(url.trim());
-      chosen = candidates[0]?.url ?? null;
-      if (candidates.length === 0) message = "この URL にはフィードが見つかりませんでした。";
+      const found = await reader.client.discoverFeeds(target);
+      if (found.length > 0) {
+        candidates = found;
+        chosen = found[0]?.url ?? null;
+        return;
+      }
+      // フィードがなければ、sendo に記事の一覧のページとして読んでもらう（robots.txt と同じホストへの
+      // 順番を守るので、時間がかかることがある）
+      progress = "フィードが見つからないため、記事の一覧のページとして読んでいます…";
+      const preview = await reader.client.previewSubscription(target);
+      if (preview === null) {
+        // プレビューの API のない sendo
+        candidates = [];
+        message = "この URL にはフィードが見つかりませんでした。";
+      } else if (preview.kind === "feed") {
+        candidates = [preview.feed];
+        chosen = preview.feed.url;
+      } else {
+        listPage = preview.page;
+        chosen = target;
+      }
     } catch (error) {
       message = describeError(error);
     } finally {
@@ -67,10 +110,20 @@
     }
   }
 
+  /** 別のホストの記事の印に添えるホスト名 */
+  function hostOf(articleUrl: string): string | null {
+    try {
+      return new URL(articleUrl).hostname;
+    } catch {
+      return null;
+    }
+  }
+
   async function subscribe() {
     const workspaceId = workspace?.id;
     if (chosen === null || (!useDefault && workspaceId === undefined)) return;
     busy = true;
+    progress = "処理しています…";
     message = null;
     try {
       const feed = await reader.client.subscribe(
@@ -80,6 +133,7 @@
       );
       url = "";
       candidates = null;
+      listPage = null;
       chosenWorkspaceId = undefined;
       rejectedWorkspaceIds = [];
       if (active && feed !== null) {
@@ -123,28 +177,68 @@
         placeholder="https://example.com/"
         required
         bind:value={url}
-        oninput={() => {
-          candidates = null;
-          chosen = null;
-        }}
+        oninput={clearFound}
         disabled={busy}
       >
       <button type="submit" disabled={busy || url.trim() === ""}>Find</button>
     </div>
   </form>
 
-  {#if candidates !== null && candidates.length > 0}
+  {#if listPage !== null || (candidates !== null && candidates.length > 0)}
     <fieldset disabled={busy}>
-      <legend>Feeds</legend>
-      {#each candidates as candidate (candidate.url)}
-        <label class="candidate">
-          <input type="radio" name="candidate" value={candidate.url} bind:group={chosen}>
-          <span>
-            <span class="title">{candidate.title ?? "（タイトルなし）"}</span>
-            <span class="url">{candidate.url}</span>
-          </span>
-        </label>
-      {/each}
+      <legend>{listPage !== null ? "List page" : "Feeds"}</legend>
+      {#if listPage !== null}
+        <!-- 一覧のページの名前・URL と記事は信頼できないデータなので、文字のまま出す -->
+        <div class="page">
+          <span class="title">{listPage.title ?? "（タイトルなし）"}</span>
+          <span class="url">{listPage.url}</span>
+        </div>
+        <p class="note">
+          {`フィードがないため、このページで見つかる記事（${listPage.articles.length} 件）から購読します。`}
+        </p>
+        <ol class="articles" aria-label="Articles found">
+          {#each listPage.articles as article}
+            {@const href = toSafeHttpUrl(article.url)}
+            {@const host = article.otherHost ? hostOf(article.url) : null}
+            <li>
+              <span class="title">
+                {#if href !== null}
+                  <a {href} target="_blank" rel="noopener noreferrer">
+                    {article.title ?? article.url}
+                  </a>
+                {:else}
+                  {article.title ?? article.url}
+                {/if}
+              </span>
+              {#if article.publishedAt !== null || article.otherHost}
+                <span class="meta">
+                  {#if article.publishedAt !== null}
+                    <time datetime={new Date(article.publishedAt).toISOString()}>
+                      {formatCardDate(article.publishedAt)}
+                    </time>
+                  {/if}
+                  {#if article.otherHost}
+                    <span class="other-host">Other site</span>
+                    {#if host !== null}
+                      <span class="host">{host}</span>
+                    {/if}
+                  {/if}
+                </span>
+              {/if}
+            </li>
+          {/each}
+        </ol>
+      {:else if candidates !== null}
+        {#each candidates as candidate (candidate.url)}
+          <label class="candidate">
+            <input type="radio" name="candidate" value={candidate.url} bind:group={chosen}>
+            <span>
+              <span class="title">{candidate.title ?? "（タイトルなし）"}</span>
+              <span class="url">{candidate.url}</span>
+            </span>
+          </label>
+        {/each}
+      {/if}
       <label for="feed-folder">Folder</label>
       <select id="feed-folder" bind:value={folderId}>
         <option value="">No folder</option>
@@ -195,7 +289,7 @@
   {/if}
 
   {#if busy}
-    <p role="status">処理しています…</p>
+    <p role="status">{progress}</p>
   {/if}
   {#if message !== null}
     <p class="error" role="alert">{message}</p>
@@ -238,6 +332,7 @@
 
   .candidate .title {
     display: block;
+    overflow-wrap: anywhere;
   }
 
   .candidate .url {
@@ -245,6 +340,56 @@
     color: var(--muted);
     font-size: 0.85rem;
     overflow-wrap: anywhere;
+  }
+
+  .page .title,
+  .page .url {
+    display: block;
+    overflow-wrap: anywhere;
+  }
+
+  .page .url,
+  .note,
+  .articles .meta {
+    color: var(--muted);
+    font-size: 0.85rem;
+    overflow-wrap: anywhere;
+  }
+
+  .note {
+    margin: 0;
+  }
+
+  .articles {
+    max-height: 20rem;
+    overflow-y: auto;
+    margin: 0;
+    /* 記事は 200 件まで来るので、3 桁の番号の頭が箱で切れない幅を取る */
+    padding-left: 3rem;
+    display: grid;
+    gap: 0.375rem;
+  }
+
+  .articles li {
+    min-width: 0;
+  }
+
+  .articles .title {
+    display: block;
+    overflow-wrap: anywhere;
+  }
+
+  .articles .meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.375rem;
+    align-items: baseline;
+  }
+
+  .other-host {
+    border: 1px solid var(--border);
+    border-radius: 0.25rem;
+    padding: 0 0.25rem;
   }
 
   .error {

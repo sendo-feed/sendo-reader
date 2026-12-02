@@ -64,6 +64,12 @@ export function describeError(error: unknown): string {
         return "その URL を取得できませんでした。";
       case "feed_not_found":
         return "フィードが見つかりませんでした。";
+      case "no_articles":
+        return "フィードが見つからず、記事の一覧のページとして読んでも記事を見つけられませんでした。";
+      case "robots_disallowed":
+        return "このサイトの robots.txt で、記事の一覧のページを読むことが許されていません。";
+      case "preview_busy":
+        return "Sendo がほかのページを読んでいるところです。少し待ってからやり直してください。";
       case "invalid_opml":
         return "OPML として読めませんでした。";
       case "too_large":
