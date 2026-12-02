@@ -2,6 +2,7 @@ import type { AdminCurrentHealth, AdminCurrentHealthTarget } from "@sendo-reader
 import { describe, expect, test } from "vitest";
 import {
   healthConclusion,
+  healthDescriptions,
   healthDestination,
   healthStateBadge,
   healthTargets,
@@ -16,6 +17,7 @@ const item = (metric: string, state: string): AdminCurrentHealth => ({
   value: null,
   unit: null,
   judgedAt: null,
+  description: null,
   targets: [],
 });
 
@@ -26,6 +28,7 @@ const target = (name: string, state: string): AdminCurrentHealthTarget => ({
   state,
   value: null,
   unit: null,
+  description: null,
 });
 
 describe("全体の結論", () => {
@@ -144,5 +147,76 @@ describe("判定した時刻", () => {
     expect(showJudgedAt(1000, 1000)).toBe(false);
     expect(showJudgedAt(500, 1000)).toBe(true);
     expect(showJudgedAt(null, 1000)).toBe(false);
+  });
+});
+
+describe("sendo の説明の文の一覧", () => {
+  test("対象を分ける指標は、説明の文のある対象ごとに、sendo の対象の順で行にし、指標の文は使わない", () => {
+    expect(
+      healthDescriptions([
+        {
+          ...item("backlog-delay", "critical"),
+          description: "指標の文",
+          targets: [
+            { ...target("article-search", "critical"), description: "検索の索引が遅れています。" },
+            { ...target("tag-judge", "unknown"), description: null },
+            { ...target("translation", "warning"), description: "翻訳が遅れています。" },
+          ],
+        },
+      ]),
+    ).toEqual([
+      { heading: "Backlog delay · article-search", text: "検索の索引が遅れています。" },
+      { heading: "Backlog delay · translation", text: "翻訳が遅れています。" },
+    ]);
+  });
+
+  test("対象を分けない指標は、呼び名だけの見出しで、指標の文を出す。sendo の指標の順のまま", () => {
+    expect(
+      healthDescriptions([
+        { ...item("storage-usage", "warning"), description: "保存容量が残り少なくなっています。" },
+        { ...item("memory", "ok") },
+        { ...item("new-metric", "degraded"), description: "知らない指標の文" },
+      ]),
+    ).toEqual([
+      { heading: "Storage usage", text: "保存容量が残り少なくなっています。" },
+      { heading: "new-metric", text: "知らない指標の文" },
+    ]);
+  });
+
+  test("説明の文のある指標と対象がなければ空", () => {
+    expect(healthDescriptions([])).toEqual([]);
+    expect(
+      healthDescriptions([
+        item("memory", "ok"),
+        { ...item("backlog-delay", "unknown"), targets: [target("a", "unknown")] },
+      ]),
+    ).toEqual([]);
+  });
+
+  test("対象を分ける指標で対象に文がなければ、指標に文があっても行にしない", () => {
+    expect(
+      healthDescriptions([
+        {
+          ...item("backlog-delay", "critical"),
+          description: "指標の文",
+          targets: [target("feed-fetch", "critical")],
+        },
+      ]),
+    ).toEqual([]);
+  });
+
+  test("対象の名前は 64 文字で切り、空の名前は呼び名だけにする", () => {
+    const long = "x".repeat(70);
+    expect(
+      healthDescriptions([
+        {
+          ...item("backlog-delay", "critical"),
+          targets: [
+            { ...target(long, "critical"), description: "a" },
+            { ...target("", "warning"), description: "b" },
+          ],
+        },
+      ]).map((row) => row.heading),
+    ).toEqual([`Backlog delay · ${long.slice(0, 64)}…`, "Backlog delay"]);
   });
 });

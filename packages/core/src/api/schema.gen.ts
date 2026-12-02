@@ -806,8 +806,11 @@ export interface paths {
          * @description 購読はしない。URL からふつうのフィードが見つかればそれを返す（kind: feed）。
          *     見つからなければ、そのページを記事の一覧のページとして読み、見つけた記事を返す（kind: page）。
          *     一覧のページの取得は、robots.txt と同じホストへの順番を守る。
-         *     記事が見つからなければ 422（no_articles）、robots.txt で許されていなければ 422（robots_disallowed）、
+         *     同じホストの記事のカードが 0 件なら、同じホストのサイトマップを 3 ファイル・30 秒まで読み、URL をパスの先頭の区切りでまとめた候補を返す（page.sitemap）。
+         *     サイトマップの目次の子が 20 個を超えるか、ファイルが大きすぎれば 422（sitemap_too_large）、一部のファイルしか読めなければ 422（sitemap_unreadable）、一時的に取れなければ（5xx、429、時間切れなど）422（fetch_failed）を返す。
+         *     記事のカードもサイトマップの候補もなければ 422（no_articles）、robots.txt で許されていなければ 422（robots_disallowed）、
          *     取れなければ 422（fetch_failed）を返す。同時に進めるプレビューが多いときは、取りにいかずに 503（preview_busy）を返す。
+         *     サイトマップを読むのはプロセスの中で同時に 1 本だけで、ほかのプレビューがサイトマップを読んでいるときに、サイトマップを読む必要が出たら 503（preview_busy）を返す。
          */
         get: {
             parameters: {
@@ -838,7 +841,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
-                /** @description 記事が見つからない（no_articles）、robots.txt で許されていない（robots_disallowed）、取れない（fetch_failed） */
+                /** @description 記事が見つからない（no_articles）、robots.txt で許されていない（robots_disallowed）、取れない（fetch_failed）、サイトマップが大きすぎる（sitemap_too_large）、サイトマップの一部が読めない（sitemap_unreadable） */
                 422: {
                     headers: {
                         [name: string]: unknown;
@@ -847,7 +850,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
-                /** @description 同時に進めるプレビューが多い（preview_busy）。あとで試せる */
+                /** @description 同時に進めるプレビューが多いか、ほかのプレビューがサイトマップを読んでいる（preview_busy）。あとで試せる */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -4020,10 +4023,10 @@ export interface components {
             /** @description 連続した失敗の回数（429 を除く） */
             errorCount: number;
             /**
-             * @description 直近の取得失敗の理由。成功後や、理由を記録していない場合は null。記事の一覧のページから作るフィードでは、robots.txt で許されていない（robots_disallowed）、記事のカードが見つからない（no_articles）、ページの作りが変わったとみて取り込みを保留した（page_layout_changed）も返す
+             * @description 直近の取得失敗の理由。成功後や、理由を記録していない場合は null。記事の一覧のページから作るフィードでは、robots.txt で許されていない（robots_disallowed）、記事のカードが見つからない（no_articles）、ページの作りが変わったとみて取り込みを保留した（page_layout_changed）も返す。サイトマップの方式のフィードでは、サイトマップのファイルの数・大きさ・URL の数が上限を超えた（sitemap_too_large）、サイトマップがない・取れない・別のホストを指す・robots.txt で許されていない（sitemap_unreadable）も返す
              * @enum {string|null}
              */
-            lastErrorCode: "blocked_url" | "http_status" | "too_large" | "too_many_redirects" | "timeout" | "network" | "dns" | "gone" | "rate_limited" | "invalid_feed" | "robots_disallowed" | "no_articles" | "page_layout_changed" | null;
+            lastErrorCode: "blocked_url" | "http_status" | "too_large" | "too_many_redirects" | "timeout" | "network" | "dns" | "gone" | "rate_limited" | "invalid_feed" | "robots_disallowed" | "no_articles" | "page_layout_changed" | "sitemap_too_large" | "sitemap_unreadable" | null;
             /** @description 取得に失敗した応答から確認した移転先候補 */
             relocationCandidate: {
                 /** @description 確認できた候補のフィード URL */
@@ -4060,7 +4063,7 @@ export interface components {
                 url: string;
                 title: string | null;
             } | null;
-            /** @description kind が page のとき、一覧のページで見つかる記事 */
+            /** @description kind が page のとき、一覧のページで見つかる記事と、サイトマップの区切りの候補。同じホストのカードが 0 件なら、articles には別のホストのカードだけが並ぶ（空のこともある） */
             page: {
                 /** @description 一覧のページの URL（リダイレクトのあと） */
                 url: string;
@@ -4079,6 +4082,20 @@ export interface components {
                     /** @description 一覧のページと別のホストの記事か（www. の有無は同じとみなす） */
                     otherHost: boolean;
                 }[];
+                /** @description 同じホストのカードが 0 件で、サイトマップ（robots.txt の Sitemap: の行のうち同じホストのもの、なければ /sitemap.xml）から区切りの候補が見つかったか、途中で止めた（partial が true。groups が空のこともある）ときの候補。それ以外は null */
+                sitemap: {
+                    /** @description ファイルの数か時間の上限で、サイトマップを途中まで読んで止めたか。止めたら、count はそこまでの数で、groups が空のこともある（目次だけを読んで止めたときなど） */
+                    partial: boolean;
+                    /** @description 区切りの候補。数の多い順に 20 個まで */
+                    groups: {
+                        /** @description パスの先頭の区切り（例：/inside/）。購読するときに選ぶ */
+                        prefix: string;
+                        /** @description 区切りに合う URL の数（正規化した URL の重なりを除く） */
+                        count: number;
+                        /** @description 区切りに合う URL の例（サイトマップの順に 3 件まで） */
+                        examples: string[];
+                    }[];
+                } | null;
             } | null;
         };
         UpdateFeedRequest: {
@@ -4456,10 +4473,10 @@ export interface components {
              */
             status: "active" | "failing" | "stalled";
             /**
-             * @description 直近の取得失敗の理由。成功後や、理由を記録していない場合は null。記事の一覧のページから作るフィードでは、robots.txt で許されていない（robots_disallowed）、記事のカードが見つからない（no_articles）、ページの作りが変わったとみて取り込みを保留した（page_layout_changed）も返す
+             * @description 直近の取得失敗の理由。成功後や、理由を記録していない場合は null。記事の一覧のページから作るフィードでは、robots.txt で許されていない（robots_disallowed）、記事のカードが見つからない（no_articles）、ページの作りが変わったとみて取り込みを保留した（page_layout_changed）も返す。サイトマップの方式のフィードでは、サイトマップのファイルの数・大きさ・URL の数が上限を超えた（sitemap_too_large）、サイトマップがない・取れない・別のホストを指す・robots.txt で許されていない（sitemap_unreadable）も返す
              * @enum {string|null}
              */
-            lastErrorCode: "blocked_url" | "http_status" | "too_large" | "too_many_redirects" | "timeout" | "network" | "dns" | "gone" | "rate_limited" | "invalid_feed" | "robots_disallowed" | "no_articles" | "page_layout_changed" | null;
+            lastErrorCode: "blocked_url" | "http_status" | "too_large" | "too_many_redirects" | "timeout" | "network" | "dns" | "gone" | "rate_limited" | "invalid_feed" | "robots_disallowed" | "no_articles" | "page_layout_changed" | "sitemap_too_large" | "sitemap_unreadable" | null;
             /** @description 取得に失敗した応答から確認した移転先候補 */
             relocationCandidate: {
                 /** @description 確認できた候補のフィード URL */
@@ -4814,6 +4831,8 @@ export interface components {
              * @description 判定した時刻。求めのたびに判定する指標は collectedAt と同じ。external-service は最後に取った標本の時刻、sampling-stall は見張りが最後に判定した区切りの時刻。起動してからまだ判定していなければ null
              */
             judgedAt: string | null;
+            /** @description 説明の文（日本語。docs/decisions/system-status.md の 6、14）。「何が起きているか。影響。」の形で、影響がなければ「何が起きているか。」。値は入れない。状態が warning か critical のときだけ入れ、ok と unknown は null。言葉のない指標も null。対象を分ける指標は、targets の先頭（いちばん悪い対象）の description と同じ（targets が空なら null） */
+            description: string | null;
             /** @description ok でない対象（critical、warning、unknown）を、悪い順（critical、warning、unknown）、値の大きい順、名前の順に並べたもの。対象を分けない指標は空 */
             targets: components["schemas"]["AdminCurrentHealthTarget"][];
         };
@@ -4826,6 +4845,8 @@ export interface components {
             value: number | null;
             /** @description 値の単位（英語の固定の名前。minutes、percent、mebibytes、runs、requests など）。値がなければ null。単位は今後増えうる */
             unit: string | null;
+            /** @description 説明の文（日本語。docs/decisions/system-status.md の 6、14）。「何が起きているか。影響。」の形で、影響がなければ「何が起きているか。」。値は入れない。状態が warning か critical のときだけ入れ、ok と unknown は null。言葉のない対象（言葉を足し忘れた仕組みやサービス）も null */
+            description: string | null;
         };
         AdminSample: {
             /**
@@ -4935,6 +4956,8 @@ export interface components {
             worstValue: number | null;
             /** @description 値の単位（英語の固定の名前。minutes、percent、mebibytes など）。値がなければ null。単位は今後増えうる */
             unit: string | null;
+            /** @description 説明の文（日本語。docs/decisions/system-status.md の 10、14）。state（この 1 回でいちばん悪かった状態）の影響で作る「何が起きているか。影響。」の形で、影響がなければ「何が起きているか。」。値は入れない。続いている行と終えた行で同じ。言葉のない指標と対象（足し忘れたもの、外した指標の古い記録）は null */
+            description: string | null;
         };
         AdminJobRunBucket: {
             /**

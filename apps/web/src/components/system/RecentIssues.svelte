@@ -80,7 +80,7 @@
           <tbody>
             {#each events as event, index (index)}
               {@const badge = stateBadge(event.state)}
-              <tr>
+              <tr class:described={event.description !== null}>
                 <th scope="row">{metricLabel(event.metric)}</th>
                 <td>{event.target === "" ? "—" : truncate(event.target, 64)}</td>
                 <td><span class="badge {badge.tone}">{badge.label}</span></td>
@@ -100,6 +100,15 @@
                 </td>
                 <td class="number">{worst(event)}</td>
               </tr>
+              <!--
+                sendo の説明の文（決定の 7）。6 列をまたぐ 1 つのセルに、文字のまま出す。表は横に流れるが、文は表の
+                囲みの見えている幅で折り返す
+              -->
+              {#if event.description !== null}
+                <tr class="description">
+                  <td colspan="6"><p>{event.description}</p></td>
+                </tr>
+              {/if}
             {/each}
           </tbody>
         </table>
@@ -139,8 +148,10 @@
     margin: 0;
   }
 
+  /* 説明の文の幅を、囲みの見えている幅に合わせるため、囲みの幅を cqw で測れるようにする */
   .scroll {
     overflow-x: auto;
+    container-type: inline-size;
   }
 
   table {
@@ -165,6 +176,30 @@
 
   tbody th {
     font-weight: 400;
+  }
+
+  /* 記録の行と説明の文の行を 1 つに見せる */
+  tr.described > * {
+    border-bottom: none;
+  }
+
+  /*
+   * 6 列をまたぐセルの幅は表の幅になるので、中身を囲みの見えている幅（セルの左右の余白を除く）にそろえ、横に
+   * 送っても左に留める。文は切らずに折り返す
+   */
+  tr.description td {
+    padding-top: 0;
+    white-space: normal;
+  }
+
+  tr.description p {
+    position: sticky;
+    left: 0.5rem;
+    box-sizing: border-box;
+    width: calc(100cqw - 1rem);
+    margin: 0;
+    color: var(--muted);
+    overflow-wrap: anywhere;
   }
 
   .number {

@@ -550,6 +550,7 @@ export class FakeSendo {
         value: null,
         unit: null,
         judgedAt: at(this.now - 5_000),
+        description: null,
         targets: [],
       })),
     };

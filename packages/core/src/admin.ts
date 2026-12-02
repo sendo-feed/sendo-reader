@@ -81,6 +81,8 @@ export interface AdminCurrentHealthTarget {
   state: string;
   value: number | null;
   unit: string | null;
+  /** sendo の説明の文（system-status.md の 6、14）。ない・空・形が違う・返さない前の版の sendo では null */
+  description: string | null;
 }
 
 /**
@@ -96,6 +98,11 @@ export interface AdminCurrentHealth {
   unit: string | null;
   /** 判定した時刻。sendo がまだ判定していなければ null */
   judgedAt: number | null;
+  /**
+   * sendo の説明の文（system-status.md の 6、14）。対象を分ける指標では使わない（system.md の 8）。ない・空・
+   * 形が違う・返さない前の版の sendo では null
+   */
+  description: string | null;
   /** ok でない対象（sendo が返した順。悪い順、値の大きい順、名前の順） */
   targets: AdminCurrentHealthTarget[];
 }
@@ -209,6 +216,8 @@ export interface AdminHealthEvent {
   worstValue: number | null;
   /** 値の単位（minutes など）。値がなければ null */
   unit: string | null;
+  /** sendo の説明の文（system-status.md の 10、14）。ない・空・形が違う・返さない前の版の sendo では null */
+  description: string | null;
 }
 
 /** 直近の記録として 1 回で頼む数（docs/decisions/system.md の 7） */
@@ -476,6 +485,7 @@ function toCurrentHealth(item: unknown): AdminCurrentHealth {
     value: value.value === null ? null : count(value.value, "health.value"),
     unit: value.unit === null ? null : text(value.unit, "health.unit"),
     judgedAt: nullableTime(value.judgedAt, "health.judgedAt"),
+    description: description(value.description),
     targets: list(value.targets, "health.targets").map(toCurrentHealthTarget),
   };
 }
@@ -487,6 +497,7 @@ function toCurrentHealthTarget(item: unknown): AdminCurrentHealthTarget {
     state: text(value.state, "health.target.state"),
     value: value.value === null ? null : count(value.value, "health.target.value"),
     unit: value.unit === null ? null : text(value.unit, "health.target.unit"),
+    description: description(value.description),
   };
 }
 
@@ -620,6 +631,7 @@ function toHealthEvent(item: unknown): AdminHealthEvent {
     worstValue:
       value.worstValue === null ? null : count(value.worstValue, "healthEvent.worstValue"),
     unit: value.unit === null ? null : text(value.unit, "healthEvent.unit"),
+    description: description(value.description),
   };
 }
 
@@ -686,6 +698,27 @@ function count(value: unknown, what: string): number {
     throw new ShapeError(what);
   }
   return value;
+}
+
+/** 説明の文の上限（code point の数。docs/decisions/system.md の 8） */
+export const DESCRIPTION_MAX_CODE_POINTS = 500;
+
+/**
+ * sendo の説明の文（docs/decisions/system.md の 7、8）。文字列は 500 code point で切る（文字の途中で切らない。
+ * 切った印は付けない）。空・空白だけの文字列、ほかの型、項目のない応答（前の版の sendo）は、応答を失敗に
+ * せずに null にする
+ */
+function description(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  let result = "";
+  let points = 0;
+  for (const char of value) {
+    if (points === DESCRIPTION_MAX_CODE_POINTS) break;
+    result += char;
+    points += 1;
+  }
+  // 切ったあとに空白だけになる文も、中身のない行を足さないよう null にする
+  return result.trim() === "" ? null : result;
 }
 
 /** ないか null なら null。前の版の sendo が返さない数に使う */

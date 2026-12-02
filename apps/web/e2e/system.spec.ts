@@ -1042,3 +1042,292 @@ test("スマートフォンの幅と既定の文字の大きさで、知って�
   );
   expect(cut).toEqual([]);
 });
+
+test("Health は、sendo の説明の文を、カードの並びのすぐ下に一覧で出す（対象ごと、sendo の順、文字のまま）", async ({
+  page,
+  context,
+}) => {
+  const server = new FakeSendo();
+  server.adminEmails.add(USER.email);
+  const body = server.defaultAdminStatus();
+  const search = "検索の索引が遅れています。新しい記事が検索で見つかるまでに時間がかかっています。";
+  body.health = [
+    healthItem(server, {
+      metric: "backlog-delay",
+      state: "critical",
+      value: 32,
+      unit: "minutes",
+      description: search,
+      targets: [
+        {
+          target: "article-search",
+          state: "critical",
+          value: 32,
+          unit: "minutes",
+          description: search,
+        },
+        { target: "tag-judge", state: "unknown", value: null, unit: null, description: null },
+        {
+          target: "translation",
+          state: "warning",
+          value: 9,
+          unit: "minutes",
+          description: "<b>翻訳</b>が遅れています。https://example.com",
+        },
+      ],
+    }),
+    healthItem(server, { metric: "memory", state: "ok", description: null }),
+    healthItem(server, {
+      metric: "storage-usage",
+      state: "warning",
+      value: 91,
+      unit: "percent",
+      description: "保存容量が残り少なくなっています。",
+    }),
+  ];
+  server.adminStatus = body;
+  await routeFakeSendo(context, server);
+  await page.goto("/system");
+  await signIn(page);
+
+  const health = page.locator("main.system").getByRole("region", { name: "Health" });
+  const rows = health.locator(".descriptions > li");
+  await expect(rows).toHaveCount(3);
+  await expect(rows.locator(".heading")).toHaveText([
+    "Backlog delay · article-search",
+    "Backlog delay · translation",
+    "Storage usage",
+  ]);
+  await expect(rows.locator(".text")).toHaveText([
+    search,
+    "<b>翻訳</b>が遅れています。https://example.com",
+    "保存容量が残り少なくなっています。",
+  ]);
+  // 文字のまま出し、要素やリンクにしない
+  await expect(health.locator(".descriptions b, .descriptions a")).toHaveCount(0);
+  // カードは今の 3 行のまま（説明の文を入れない）
+  await expect(health.locator(".metrics")).not.toContainText("遅れています");
+  // 区画の中の並び：見出し、結論、カード、説明の文の一覧、区画の説明の文
+  const order = await health.evaluate((element) =>
+    [...element.children].map((child) =>
+      child.tagName === "H2"
+        ? "h2"
+        : (["conclusion", "metrics", "descriptions", "note"].find((name) =>
+            child.classList.contains(name),
+          ) ?? child.tagName),
+    ),
+  );
+  expect(order).toEqual(["h2", "conclusion", "metrics", "descriptions", "note"]);
+  await expect(health.locator(".note")).toContainText(
+    "sendo が説明を返した指標には、何が起きていて何に響くかを、sendo の言葉で下に添えます。",
+  );
+  // ライブリージョンにしない
+  await expect(health.locator(".descriptions")).not.toHaveAttribute("aria-live", /.*/);
+  await expect(health.locator(".descriptions")).not.toHaveAttribute("role", /.*/);
+});
+
+test("Health は、説明の文のある指標と対象がないときと、説明の文を返さない古い sendo では、一覧を出さない", async ({
+  page,
+  context,
+}) => {
+  const server = new FakeSendo();
+  server.adminEmails.add(USER.email);
+  const body = server.defaultAdminStatus();
+  // 既定（すべて ok で description は null）に、項目のない古い sendo の悪い指標を足す
+  body.health = [
+    ...(body.health as unknown[]),
+    healthItem(server, {
+      metric: "backlog-delay",
+      state: "critical",
+      value: 32,
+      unit: "minutes",
+      targets: [{ target: "feed-fetch", state: "critical", value: 32, unit: "minutes" }],
+    }),
+  ];
+  server.adminStatus = body;
+  server.adminHealthEvents.push({
+    id: crypto.randomUUID(),
+    metric: "backlog-delay",
+    target: "feed-fetch",
+    state: "critical",
+    lastState: "critical",
+    startedAt: new Date(server.now - 60_000).toISOString(),
+    lastBadAt: new Date(server.now - 60_000).toISOString(),
+    endedAt: null,
+    worstValue: 45,
+    unit: "minutes",
+  });
+  await routeFakeSendo(context, server);
+  await page.goto("/system");
+  await signIn(page);
+
+  const main = page.locator("main.system");
+  const health = main.getByRole("region", { name: "Health" });
+  await expect(health.locator(".metrics > li")).toHaveCount(11);
+  await expect(health.locator(".descriptions")).toHaveCount(0);
+  const issues = main.getByRole("region", { name: "Recent issues" });
+  await expect(issues.locator("tbody tr")).toHaveCount(1);
+  await expect(issues.locator("tbody tr.description")).toHaveCount(0);
+});
+
+test("Recent issues は、説明の文のある記録のすぐ下に、6 列をまたぐ 1 つのセルの行を足す。null の記録には足さない", async ({
+  page,
+  context,
+}) => {
+  const server = new FakeSendo();
+  server.adminEmails.add(USER.email);
+  const at = (ms: number) => new Date(server.now - ms).toISOString();
+  const event = (fields: Record<string, unknown>) => ({
+    id: crypto.randomUUID(),
+    metric: "backlog-delay",
+    target: "article-search",
+    state: "critical",
+    lastState: "critical",
+    startedAt: at(60_000),
+    lastBadAt: at(60_000),
+    endedAt: null,
+    worstValue: 45,
+    unit: "minutes",
+    description: null,
+    ...fields,
+  });
+  server.adminHealthEvents.push(
+    event({ description: "検索の索引が遅れています。" }),
+    event({ target: "translation", startedAt: at(2 * 60_000) }),
+    event({
+      metric: "storage-usage",
+      target: "",
+      startedAt: at(3 * 60_000),
+      description: "<a href='https://example.com'>保存容量</a>",
+    }),
+  );
+  await routeFakeSendo(context, server);
+  await page.goto("/system");
+  await signIn(page);
+
+  const issues = page.locator("main.system").getByRole("region", { name: "Recent issues" });
+  const rows = issues.locator("tbody tr");
+  await expect(rows).toHaveCount(5);
+  const shape = await rows.evaluateAll((elements) =>
+    elements.map((row) => ({
+      description: row.classList.contains("description"),
+      cells: row.children.length,
+      colspan: row.children[0]?.getAttribute("colspan") ?? null,
+      text: row.textContent?.trim() ?? "",
+    })),
+  );
+  expect(shape.map((row) => [row.description, row.cells, row.colspan])).toEqual([
+    [false, 6, null],
+    [true, 1, "6"],
+    [false, 6, null],
+    [false, 6, null],
+    [true, 1, "6"],
+  ]);
+  expect(shape[0]?.text).toContain("article-search");
+  expect(shape[1]?.text).toBe("検索の索引が遅れています。");
+  expect(shape[2]?.text).toContain("translation");
+  expect(shape[4]?.text).toBe("<a href='https://example.com'>保存容量</a>");
+  await expect(issues.locator("tbody a")).toHaveCount(0);
+});
+
+test("スマートフォンの幅で、Health の説明の文の一覧と、Recent issues の説明の文が、折り返して全部読め、画面が横に流れない", async ({
+  page,
+  context,
+}) => {
+  const server = new FakeSendo();
+  server.adminEmails.add(USER.email);
+  const long = `${"検索の索引が遅れています。".repeat(8)}${"x".repeat(120)}`;
+  const longTarget = "a-very-long-target-name-without-any-spaces-that-sendo-might-return-xx";
+  const body = server.defaultAdminStatus();
+  body.health = [
+    healthItem(server, {
+      metric: "backlog-delay",
+      state: "critical",
+      value: 32,
+      unit: "minutes",
+      targets: [
+        { target: longTarget, state: "critical", value: 32, unit: "minutes", description: long },
+      ],
+    }),
+  ];
+  server.adminStatus = body;
+  server.adminHealthEvents.push({
+    id: crypto.randomUUID(),
+    metric: "backlog-delay",
+    target: longTarget,
+    state: "critical",
+    lastState: "critical",
+    startedAt: new Date(server.now - 60_000).toISOString(),
+    lastBadAt: new Date(server.now - 60_000).toISOString(),
+    endedAt: null,
+    worstValue: 1600,
+    unit: "minutes",
+    description: long,
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await routeFakeSendo(context, server);
+  await page.goto("/system");
+  await signIn(page);
+
+  const main = page.locator("main.system");
+  const health = main.getByRole("region", { name: "Health" });
+  await expect(health.locator(".descriptions .text")).toHaveText(long);
+  const issues = main.getByRole("region", { name: "Recent issues" });
+  const text = issues.locator("tr.description p");
+  await expect(text).toHaveText(long);
+
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  );
+  expect(overflow).toBe(0);
+  // 一覧の見出しと文は、区画の幅に収まって折り返す（切らない）
+  const list = await health.locator(".descriptions").evaluate((element) => {
+    const box = element.getBoundingClientRect();
+    return {
+      fits: element.scrollWidth <= element.clientWidth,
+      items: [...element.querySelectorAll(".heading, .text")].map((node) => {
+        const rect = node.getBoundingClientRect();
+        return {
+          inside: rect.left >= box.left && rect.right <= box.right + 0.5,
+          cut: node.scrollWidth > node.clientWidth,
+          lines: rect.height,
+        };
+      }),
+    };
+  });
+  expect(list.fits).toBe(true);
+  for (const item of list.items) {
+    expect(item.inside).toBe(true);
+    expect(item.cut).toBe(false);
+  }
+  // Recent issues の表は横に流れるが、説明の文は囲みの見えている幅で折り返す
+  const recent = await issues.locator(".scroll").evaluate((element) => {
+    const box = element.getBoundingClientRect();
+    const paragraph = element.querySelector("tr.description p") as HTMLElement;
+    const rect = paragraph.getBoundingClientRect();
+    return {
+      tableScrolls: element.scrollWidth > element.clientWidth,
+      left: rect.left >= box.left,
+      right: rect.right <= box.left + element.clientWidth + 0.5,
+      cut: paragraph.scrollWidth > paragraph.clientWidth,
+      wrapped: rect.height > 40,
+    };
+  });
+  expect(recent).toEqual({
+    tableScrolls: true,
+    left: true,
+    right: true,
+    cut: false,
+    wrapped: true,
+  });
+  // 表を横に送っても、説明の文は見えている幅に留まる
+  await issues.locator(".scroll").evaluate((element) => {
+    element.scrollLeft = element.scrollWidth;
+  });
+  const scrolled = await issues.locator(".scroll").evaluate((element) => {
+    const box = element.getBoundingClientRect();
+    const rect = (element.querySelector("tr.description p") as HTMLElement).getBoundingClientRect();
+    return rect.left >= box.left - 0.5 && rect.right <= box.left + element.clientWidth + 0.5;
+  });
+  expect(scrolled).toBe(true);
+});
