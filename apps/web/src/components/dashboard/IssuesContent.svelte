@@ -32,6 +32,7 @@
     withoutHiddenBells,
   } from "../../lib/issues";
   import type { IssuesLoader } from "../../lib/issues-loader.svelte";
+  import { reloadGuard } from "../../lib/reload-guard.svelte";
   import { unsubscribeConfirmText } from "../../lib/unsubscribe";
   import Dialog from "../Dialog.svelte";
   import Icon from "../Icon.svelte";
@@ -114,6 +115,8 @@
   let confirming = $state.raw<Feed | null>(null);
   let confirmOpen = $state(false);
   let confirmError = $state<string | null>(null);
+  // 確かめの窓を出している間は、読み込み直すと消えるので、新しい版への自動の読み込み直しを待たせる（ui.md の 5）
+  $effect(() => (confirmOpen ? reloadGuard.hold() : undefined));
 
   function setRow(
     map: ReadonlyMap<string, string>,

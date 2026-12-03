@@ -407,6 +407,49 @@ test("記事の画面のタグの窓を開いている間は知らせず、閉�
   expect(loads()).toBe(before);
 });
 
+test("Dashboard の Issues の、購読をやめる確かめの窓を開いている間は知らせず、閉じたら知らせる", async ({
+  page,
+  context,
+}) => {
+  const server = new FakeSendo();
+  const feed = server.subscribe({ url: "https://blog.example/feed.xml", title: "Blog" });
+  server.userHealth = [
+    {
+      metric: "subscription-quiet",
+      state: "warning",
+      value: 120 * 1440,
+      unit: "minutes",
+      judgedAt: new Date().toISOString(),
+      description: null,
+      targets: [
+        {
+          target: feed.id,
+          state: "warning",
+          value: 120 * 1440,
+          unit: "minutes",
+          description: null,
+        },
+      ],
+    },
+  ];
+  await routeFakeSendo(context, server);
+  const loads = await openVersionA(page, `${READER}dashboard?tab=issues`, true);
+  const before = loads();
+  await page.getByRole("button", { name: "Unsubscribe: Blog" }).click();
+  const dialog = page.getByRole("dialog", { name: "Blog" });
+  await expect(dialog).toBeVisible();
+  await switchToVersionB(page);
+  await page.waitForTimeout(500);
+  await expect(updateNotice(page)).toHaveCount(0);
+  await expect(dialog).toBeVisible();
+  expect(loads()).toBe(before);
+  // 閉じたら、同じ画面のまま出る（読み込み直してはいない）
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(updateNotice(page)).toBeVisible();
+  expect(loads()).toBe(before);
+});
+
 test("新しい版に替わったあとの古い版のタブで、まだ開いていない画面は読めず、その文と Reload を出す", async ({
   page,
 }) => {
