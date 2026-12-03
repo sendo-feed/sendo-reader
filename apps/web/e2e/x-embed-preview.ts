@@ -41,7 +41,9 @@ export async function startPreview(
 ): Promise<RunningPreview> {
   const child: ChildProcess = spawn(
     process.execPath,
-    [VITE, "preview", "--port", String(port), "--strictPort"],
+    // 起動待ちとテストは 127.0.0.1 につなぐので、設定によらず 127.0.0.1 で待ち受けさせる
+    // （EMBED_ORIGIN のない preview は、既定では localhost で待ち受け、::1 だけのことがある）
+    [VITE, "preview", "--port", String(port), "--strictPort", "--host", "127.0.0.1"],
     { cwd: APP, env: { ...inheritedEnv(), ...env }, stdio: ["ignore", "pipe", "pipe"] },
   );
   let output = "";
