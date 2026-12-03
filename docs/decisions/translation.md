@@ -1,7 +1,7 @@
 # 記事の翻訳
 
 - 状態：提案中
-- 関連：[ローカルファースト](local-first.md)、[UI とツール](ui.md)、[コンテナ版](container.md)、sendo の[記事の翻訳](https://github.com/sendo-feed/sendo/blob/main/docs/decisions/translation.md)・[差分同期](https://github.com/sendo-feed/sendo/blob/main/docs/decisions/sync.md)
+- 関連：[ローカルファースト](local-first.md)、[UI とツール](ui.md)、[コンテナ版](container.md)、[記事の PDF](pdf.md)、sendo の[記事の翻訳](https://github.com/sendo-feed/sendo/blob/main/docs/decisions/translation.md)・[差分同期](https://github.com/sendo-feed/sendo/blob/main/docs/decisions/sync.md)
 
 sendo が日本語に訳した記事を、reader でどう見せ、どう訳してもらうか。何をいつ訳すか、訳文の状態、配り方は、sendo の[記事の翻訳](https://github.com/sendo-feed/sendo/blob/main/docs/decisions/translation.md)と[差分同期](https://github.com/sendo-feed/sendo/blob/main/docs/decisions/sync.md)の 10 が正で、ここには書き写さない。
 
@@ -38,6 +38,7 @@ sendo が日本語に訳した記事を、reader でどう見せ、どう訳し�
    - 切り替えは、More actions の Show original text ／ Show translation に置く。どちらを出しているかは、履歴の項目（`history.state`）に、記事の位置と一緒に持つ。読み込み直しても、戻る・進むでも、同じ本文の同じ位置に戻る（[UI とツール](ui.md)の 1）。URL と設定には入れず、記事を新しく開くと訳文から出す
    - 訳文を出している間は、全文とフィード本文の切り替え（Show full text ／ Show feed content）を出さない。原文に切り替えてから出す。ただし、sendo が本文を訳さなかった記事では、原文の本文を出すので、これまでどおり出す。原文の本文の出し方は、[ローカルファースト](local-first.md)の「記事の本文」のまま
    - Download は、出している方を書き出す（開いている間に訳文が届いたり替わったりしても、出しているタイトルと本文）。訳文を出していれば、訳したタイトルと訳した本文を書き出す（訳した本文が手元になければ出さない）。sendo が本文を訳さなかった記事では、訳したタイトルと全文を書き出す。原文を出していれば、これまでどおり全文を書き出す
+   - PDF の記事は、訳文の側に、PDF から抜いた文字を訳した本文を出し、原文の側に PDF を出す（[記事の PDF](pdf.md)の 7）。sendo が本文を訳さなかった記事は、上のとおり訳文の側も原文の本文（PDF）を出す。切り替えの操作は同じ。原文の側で PDF を出せないときは、抜いた文字の全文を出す
    - 開いている間に訳文が届いたり替わったりしても（バッチが終わった、ほかの端末で訳し直した、同じ元記事のほかの記事の訳が写った・訳し直された。sendo の[記事の翻訳](https://github.com/sendo-feed/sendo/blob/main/docs/decisions/translation.md)の 16）、出している方（訳文か原文）のタイトルと本文をまとめて替えない。替えるのは、この端末でその記事の Translate か Retranslate (High quality) を頼んだとき（6）と、訳した要約を出して訳した本文を待っているときだけ
 
 ### 訳してもらう
