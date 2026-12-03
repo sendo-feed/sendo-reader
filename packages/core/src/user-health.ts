@@ -57,9 +57,6 @@ export interface UserHealth {
   workspaces: ActivityWorkspace[] | null;
 }
 
-/** 1 回で渡せるワークスペースの数（sendo の user-health.md の 7） */
-export const MAX_HEALTH_WORKSPACES = 100;
-
 export async function readUserHealth(
   api: SendoApi,
   query: UserHealthQuery,

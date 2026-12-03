@@ -11,6 +11,8 @@ import type { ReaderClient } from "@sendo-reader/core/web";
  */
 export class BellList {
   bells = $state.raw<readonly Bell[]>([]);
+  /** 出し始めてから、手元の DB を一度読み終えたか（読めなかったときも true） */
+  loaded = $state(false);
   readonly #client: ReaderClient;
   #writing = 0;
   #reads = 0;
@@ -23,6 +25,7 @@ export class BellList {
   /** 出している間、知らせを受けて読み直す。$effect の中で呼び、返した関数で止める */
   watch(): () => void {
     this.bells = [];
+    this.loaded = false;
     const off = this.#client.onChange((tables) => {
       if (tables.has("bells")) void this.#read();
     });
@@ -53,6 +56,8 @@ export class BellList {
   async #read(): Promise<void> {
     const read = ++this.#reads;
     const bells = await this.#client.listBells().catch(() => null);
-    if (bells !== null && read === this.#reads && this.#writing === 0) this.bells = bells;
+    if (read !== this.#reads || this.#writing !== 0) return;
+    if (bells !== null) this.bells = bells;
+    this.loaded = true;
   }
 }

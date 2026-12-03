@@ -41,15 +41,21 @@
 
   /** 記事が手元に 1 件でもあるフィード（記事のない購読の見分けに使う。4） */
   let withArticles = $state.raw<ReadonlySet<string> | null>(null);
+  /** 記事のあるフィードを一度読み終えたか（読めなかったときも true） */
+  let articlesRead = $state(false);
   $effect(() => {
     void reader.articlesVersion;
     let active = true;
     reader.client.listLatestArticleDates().then(
       (dates) => {
-        if (active) withArticles = new Set(dates.keys());
+        if (!active) return;
+        withArticles = new Set(dates.keys());
+        articlesRead = true;
       },
       () => {
-        if (active) withArticles = null;
+        if (!active) return;
+        withArticles = null;
+        articlesRead = true;
       },
     );
     return () => {
@@ -57,6 +63,11 @@
     };
   });
 
+  /**
+   * 手元の購読の記事とベルを読み終えるまでは、行とカードを出さない（読む前に「まだ手元にありません」や、記事のない
+   * 購読を最後の記事からの長さで出さないため）
+   */
+  const ready = $derived(bellList.loaded && articlesRead);
   const metrics = $derived(health.health);
   const conclusion = $derived(metrics.length === 0 ? null : healthConclusion(metrics));
   const judgedAt = $derived(issuesJudgedAt(metrics));
@@ -114,6 +125,9 @@
       return `Failing ${formatIssueValue(target.value, target.unit)}`;
     }
     if (metric.metric === "bell-limited") return `${target.value.toLocaleString()} not sent`;
+    if (metric.metric === "subscription-quiet") {
+      return `Last article ${formatIssueValue(target.value, target.unit)}`;
+    }
     return formatIssueValue(target.value, target.unit);
   }
 </script>
@@ -194,7 +208,9 @@
 {/snippet}
 
 <div class="issues">
-  {#if conclusion === null}
+  {#if !ready}
+    <p class="note" role="status">読み込んでいます…</p>
+  {:else if conclusion === null}
     <p class="message">対処の要る問題はありません。</p>
   {:else}
     <div class="conclusion-block">

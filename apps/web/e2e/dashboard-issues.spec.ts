@@ -89,6 +89,13 @@ function seed() {
     metric("subscription-quiet", "warning", [
       { target: old.id, state: "warning", value: 120 * 1440, unit: "minutes", description: QUIET },
       { target: empty.id, state: "warning", value: 45 * 1440, unit: "minutes", description: QUIET },
+      {
+        target: "feed-gone",
+        state: "warning",
+        value: 30 * 1440,
+        unit: "minutes",
+        description: QUIET,
+      },
     ]),
     metric("bell-limited", "warning", [
       { target: bell.id, state: "warning", value: 5, unit: "notifications", description: LIMITED },
@@ -239,7 +246,7 @@ test("結論の行、指標ごとのカード、Subscriptions と Bells の区�
   await expect(cards.nth(0).locator(".detail")).toHaveText(
     "<script>alert(1)</script> Broken, Not synced · 1 unknown",
   );
-  await expect(cards.nth(1).locator(".detail")).toHaveText("Old blog, Empty feed");
+  await expect(cards.nth(1).locator(".detail")).toHaveText("Old blog, Empty feed, Not synced");
   await expect(cards.nth(2).locator(".detail")).toHaveText("Old blog · Rust");
   await expect(cards.nth(0).getByRole("button")).toHaveCount(1);
   await expect(cards.nth(3).getByRole("button")).toHaveCount(0);
@@ -281,6 +288,11 @@ test("結論の行、指標ごとのカード、Subscriptions と Bells の区�
   await expect(quietRows.nth(1).locator(".row-meta")).toHaveText(
     /Warning\s+No articles · subscribed 45d/,
   );
+  // 手元にない購読は、名前の代わりの文と、状態と値だけ
+  await expect(quietRows.nth(2).locator(".row-name")).toHaveText(
+    "この購読は、まだ手元にありません。",
+  );
+  await expect(quietRows.nth(2).locator(".row-meta")).toHaveText(/Warning\s+Last article 30d/);
 
   // ベル：Settings の Bells と同じ書き方と、送らなかった数
   const bellRows = bells.locator(".rows li");
@@ -438,4 +450,25 @@ test("指標の API のない sendo（404）では Issues のタブごと出さ�
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   await expect.poll(() => summaryCount(server)).toBe(6);
   expect(healthRequests(server)).toHaveLength(count);
+});
+
+test("Issues のタブに焦点があるときに 404 を受けたら、焦点を Reading のタブに移す", async ({
+  page,
+}) => {
+  const server = new FakeSendo();
+  let release: () => void = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  server.onRequest = async (path) => {
+    if (path === "GET /health") await held;
+  };
+  await open(page, server, "/dashboard");
+  await tab(page, /^Issues/).click();
+  await expect(tab(page, /^Issues/)).toBeFocused();
+  server.userHealthSupported = false;
+  release();
+  await expect(tab(page, /^Issues/)).toHaveCount(0);
+  await expect(tab(page, "Reading")).toBeFocused();
+  await expect(page).toHaveURL(/\/dashboard$/);
 });

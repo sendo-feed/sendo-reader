@@ -398,8 +398,6 @@ export class FakeSendo {
   userHealth: unknown[] | null = null;
   /** 応答の本文をこれに替える（形の違う応答を確かめる）。null なら替えない */
   userHealthBody: unknown = null;
-  /** 指標の応答をこれが済むまで待たせる（読み込みの途中を確かめる） */
-  userHealthGate: Promise<void> | null = null;
   /**
    * 記録を作ったときの記事とフィード（sendo の activity.md の 1。集計は、行を作ったときのフィードとその名前で
    * 数える）。鍵は views ／ links と同じ
@@ -1353,11 +1351,7 @@ export class FakeSendo {
     });
   }
 
-  /**
-   * 読書の記録の集計（sendo の activity.md の 8）。期間に始めた閲覧と、期間に開いたリンクを、そのユーザーの分だけ
-   * 数える。workspaceIds を渡すと、記録のフィードの今の有効な購読が、そのどれかに属する記録だけを数える。
-   * 90 日より前を数えない決まりは、偽では見ない
-   */
+  /** 利用者の健全性の指標（sendo の user-health.md の 6・7）。workspaceIds は sendo と同じ形で受ける */
   #userHealth(params: URLSearchParams): Response {
     if (this.userHealthBody !== null) return json(200, this.userHealthBody);
     let workspaceIds: Set<string> | null = null;
@@ -1396,6 +1390,11 @@ export class FakeSendo {
     });
   }
 
+  /**
+   * 読書の記録の集計（sendo の activity.md の 8）。期間に始めた閲覧と、期間に開いたリンクを、そのユーザーの分だけ
+   * 数える。workspaceIds を渡すと、記録のフィードの今の有効な購読が、そのどれかに属する記録だけを数える。
+   * 90 日より前を数えない決まりは、偽では見ない
+   */
   #activitySummary(params: URLSearchParams, user: FakeUser): Response {
     const invalid = (message: string) => error(400, "invalid_request", message);
     const since = Date.parse(params.get("since") ?? "");
@@ -1793,7 +1792,6 @@ export class FakeSendo {
     }
     if (request.method === "GET" && path === "/health") {
       if (!this.userHealthSupported) return error(404, "not_found", "not found");
-      await this.userHealthGate;
       if (this.userHealthStatus !== null) {
         return error(this.userHealthStatus, "invalid_request", "injected");
       }

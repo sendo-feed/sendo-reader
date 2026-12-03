@@ -335,6 +335,23 @@ describe("手元の DB を消したとき", () => {
     await vi.waitFor(() => expect(tab.statuses.at(-1)?.user?.id).toBe("user-2"));
     expect(cleared.count).toBe(1);
   });
+
+  test("利用者の指標を読む前に別のユーザーと分かったら、手元を消し、同期してそのユーザーを画面に知らせる", async () => {
+    const { server, open, signIn } = world();
+    const tab = open();
+    await signIn(tab);
+    await tab.client.syncNow();
+    expect(tab.statuses.at(-1)?.user?.id).toBe("user-1");
+    const cleared = countCleared(tab);
+
+    // 別のタブなどで、別のユーザーでログインし直した。画面は前のユーザーのまま Issues のタブを読む
+    server.signInAs({ id: "user-2", email: "other@example.com" });
+    const error = await tab.client.checkUserHealth("user-1", {}).catch((e: unknown) => e);
+    expect(error).toMatchObject({ kind: "unauthorized", code: "account_changed" });
+    expect(server.requests.filter((r) => r.startsWith("GET /health"))).toEqual([]);
+    await vi.waitFor(() => expect(tab.statuses.at(-1)?.user?.id).toBe("user-2"));
+    expect(cleared.count).toBe(1);
+  });
 });
 
 describe("セッションが切れたとき", () => {

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { type ActivityArticle, ApiError, toSafeHttpUrl } from "@sendo-reader/core";
-  import { untrack } from "svelte";
+  import { tick, untrack } from "svelte";
   import IssuesContent from "../components/dashboard/IssuesContent.svelte";
   import Icon from "../components/Icon.svelte";
   import Problem from "../components/settings/Problem.svelte";
@@ -57,14 +57,16 @@
     issuesLoader.unavailable ? "reading" : parseTab(router.url.searchParams.get("tab")),
   );
 
-  // 404 を受けたら、URL の tab=issues を外す（履歴の項目は置き換える。dashboard-issues.md の 8）
+  // 404 を受けたら、URL の tab=issues を外す（履歴の項目は置き換える。dashboard-issues.md の 8）。消える Issues の
+  // タブに焦点があったら、Reading のタブに移す（読み上げの位置を失わないように）
   $effect(() => {
     if (!issuesLoader.unavailable) return;
-    if (router.view.kind !== "dashboard" || router.articleId !== null) return;
-    if (router.url.searchParams.get("tab") !== "issues") return;
-    untrack(() => router.setDashboardTab(null));
+    const strip =
+      router.view.kind === "dashboard" &&
+      router.articleId === null &&
+      router.url.searchParams.get("tab") === "issues";
+    if (strip) untrack(() => router.setDashboardTab(null));
   });
-
   // 知らない期間（?period=24h など）は Today として出し、URL も Today の形に置き換える（履歴は足さない）
   $effect(() => {
     const raw = router.url.searchParams.get("period");
@@ -72,6 +74,13 @@
       return;
     }
     untrack(() => router.setDashboardPeriod(null));
+  });
+
+  // 焦点は、タブが DOM から消える前に確かめる
+  $effect.pre(() => {
+    if (!issuesLoader.unavailable) return;
+    if (document.activeElement?.id !== "dashboard-tab-issues") return;
+    void tick().then(() => document.getElementById("dashboard-tab-reading")?.focus());
   });
 
   /**
