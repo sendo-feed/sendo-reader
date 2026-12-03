@@ -34,6 +34,7 @@
     bell: "M6 16v-5a6 6 0 0 1 12 0v5l2 2H4zM10 20.5a2 2 0 0 0 4 0",
     tag: "M3 4v7.5l9.5 9.5 8.5-8.5L11.5 3H4zM7.5 7.5h.01",
     chart: "M4 20h16M7 16v-5M12 16V6M17 16v-8",
+    play: "M7 4.5v15l12.5-7.5z",
   } as const;
 
   export type IconName = keyof typeof PATHS;

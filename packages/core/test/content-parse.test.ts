@@ -26,7 +26,7 @@ const tags = (html: string) => elements(parseContent(html)).map((element) => ele
 /** 画面に渡す木の、要素の項目として出てよい名前 */
 const ELEMENT_KEYS = new Set([
   ...["tag", "children", "href", "src", "alt", "width", "height", "colspan", "rowspan", "start"],
-  "xPost",
+  ...["xPost", "youtube"],
 ]);
 
 describe("sendo が配る形の本文", () => {
@@ -229,6 +229,100 @@ describe("X の投稿の印（data-x-post）", () => {
     ).toBe(true);
     // 印のない空の引用は、今までどおり
     expect(hasVisibleContent(parseContent("<blockquote><p> </p></blockquote>"))).toBe(false);
+  });
+});
+
+describe("YouTube の動画の印（a の data-embed）", () => {
+  const ID = "dQw4w9WgXcQ";
+  const WATCH = `https://www.youtube.com/watch?v=${ID}`;
+
+  test("印の付いたリンクは、動画の ID と、リンクの中の画像を持つ", () => {
+    // sendo が全文に足す形（印のリンクの中の先頭に、サムネイルの画像）
+    expect(
+      parseContent(
+        `<p>前 <a href="${WATCH}" data-embed="youtube:${ID}"><img src="${IMAGE}" alt="">${WATCH}</a> 後</p>`,
+      ),
+    ).toEqual([
+      {
+        tag: "p",
+        children: [
+          "前 ",
+          {
+            tag: "a",
+            href: WATCH,
+            youtube: ID,
+            children: [{ tag: "img", children: [], src: IMAGE, alt: "" }, WATCH],
+          },
+          " 後",
+        ],
+      },
+    ]);
+  });
+
+  test("ID は、ちょうど 11 文字の英数字と _ と -", () => {
+    for (const id of ["abcdefghijk", "ABCDEFGHIJK", "01234567890", "a_b-c_d-e_f", "-----------"]) {
+      expect(parseContent(`<a href="${WATCH}" data-embed="youtube:${id}">a</a>`)).toEqual([
+        { tag: "a", href: WATCH, youtube: id, children: ["a"] },
+      ]);
+    }
+  });
+
+  test.each([
+    ["10 文字", "youtube:abcdefghij"],
+    ["12 文字", "youtube:abcdefghijkl"],
+    ["使えない文字", "youtube:abcdefghij!"],
+    ["空白", "youtube: abcdefghijk"],
+    ["後ろの空白", "youtube:abcdefghijk "],
+    ["知らないサービス", "speakerdeck:abcdefghijk"],
+    ["サービスの大文字", "YouTube:abcdefghijk"],
+    ["サービスだけ", "youtube:"],
+    ["ID だけ", "abcdefghijk"],
+    ["空", ""],
+  ])("値の形が違う（%s）ときは、印がないものとして、ふつうのリンクにする", (_, value) => {
+    expect(parseContent(`<a href="${WATCH}" data-embed="${value}">a</a>`)).toEqual([
+      { tag: "a", href: WATCH, children: ["a"] },
+    ]);
+  });
+
+  test("値のない属性は、印がないものとして扱う", () => {
+    expect(parseContent(`<a href="${WATCH}" data-embed>a</a>`)).toEqual([
+      { tag: "a", href: WATCH, children: ["a"] },
+    ]);
+  });
+
+  test("a でない要素の印は、通さない", () => {
+    expect(
+      parseContent(
+        `<p data-embed="youtube:${ID}">a</p><div data-embed="youtube:${ID}">b</div>` +
+          `<img src="${IMAGE}" alt="" data-embed="youtube:${ID}">`,
+      ),
+    ).toEqual([
+      { tag: "p", children: ["a"] },
+      { tag: "div", children: ["b"] },
+      { tag: "img", children: [], src: IMAGE, alt: "" },
+    ]);
+  });
+
+  test("行き先のないリンクの印は、タグごと落とす（中身は残る）", () => {
+    expect(parseContent(`<a href="javascript:alert(1)" data-embed="youtube:${ID}">a</a>`)).toEqual([
+      "a",
+    ]);
+  });
+
+  test("同じ名前の属性が 2 度あれば、最初のものを採る", () => {
+    expect(
+      parseContent(`<a href="${WATCH}" data-embed="x" data-embed="youtube:${ID}">a</a>`),
+    ).toEqual([{ tag: "a", href: WATCH, children: ["a"] }]);
+    expect(
+      parseContent(`<a href="${WATCH}" data-embed="youtube:${ID}" data-embed="x">a</a>`),
+    ).toEqual([{ tag: "a", href: WATCH, youtube: ID, children: ["a"] }]);
+  });
+
+  test("リンクの文字が空でも、出すものがあると数える（Open on YouTube を出すため）", () => {
+    expect(
+      hasVisibleContent(parseContent(`<p><a href="${WATCH}" data-embed="youtube:${ID}"></a></p>`)),
+    ).toBe(true);
+    expect(hasVisibleContent(parseContent(`<p><a href="${WATCH}"></a></p>`))).toBe(false);
   });
 });
 

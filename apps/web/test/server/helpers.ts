@@ -110,13 +110,13 @@ export type RunningReader = { origin: string; close: () => Promise<void> };
 export async function startReader(
   assets: Assets,
   sendoOrigin: string,
-  relayOptions: UpgradeRelayOptions & { xEmbedPage?: Assets | undefined } = {},
+  relayOptions: UpgradeRelayOptions & { embedPages?: Assets | undefined } = {},
 ): Promise<RunningReader> {
   const app = createReaderServer({
     assets,
     sendoOrigin,
     embedOrigin: relayOptions.embedOrigin ?? null,
-    xEmbedPage: relayOptions.xEmbedPage,
+    embedPages: relayOptions.embedPages,
   });
   const { server, port } = await new Promise<{ server: ReturnType<typeof serve>; port: number }>(
     (resolve) => {

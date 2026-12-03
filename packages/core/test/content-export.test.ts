@@ -169,6 +169,28 @@ describe("exportArticle（X の投稿）", () => {
   });
 });
 
+describe("exportArticle（YouTube の動画）", () => {
+  const WATCH = "https://www.youtube.com/watch?v=dQw4w9WgXcQ";
+  const THUMB = "/api/v1/images?url=https%3A%2F%2Fi.ytimg.com%2Fvi%2Fx%2Fhq.jpg&sig=1";
+  // sendo が全文に足す形（印のリンクの中の先頭に、サムネイルの画像）
+  const marked = `<p>前の文 <a href="${WATCH}" data-embed="youtube:dQw4w9WgXcQ"><img src="${THUMB}" alt="動画">${WATCH}</a> 後の文</p>`;
+  const loadImage: ImageLoader = async (src) => (src === THUMB ? PNG : null);
+
+  it("HTML では、印のリンクを、中の画像ごとふつうのリンクとして書く", async () => {
+    const text = await html(marked, loadImage);
+    expect(text).toContain(
+      `<p>前の文 <a href="${WATCH}" rel="noopener noreferrer nofollow"><img src="${PNG}" alt="動画">${WATCH}</a> 後の文</p>`,
+    );
+    expect(text).not.toContain("data-embed");
+  });
+
+  it("Markdown でも、印のリンクを、中の画像ごとふつうのリンクとして書く", async () => {
+    expect(await markdown(marked, loadImage)).toBe(
+      `前の文 [![動画](${PNG})${WATCH}](${WATCH}) 後の文`,
+    );
+  });
+});
+
 describe("exportArticle（Markdown）", () => {
   it("front matter と、タイトル・情報の行を付ける", async () => {
     const file = await exportArticle(article, parseContent("<p>本文</p>"), "markdown", noImages);

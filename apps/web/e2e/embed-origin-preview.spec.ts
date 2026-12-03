@@ -3,7 +3,7 @@ import { createServer, request as httpRequest, type IncomingHttpHeaders } from "
 import type { AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "@playwright/test";
-import { xEmbedPageHeaders } from "../security-headers";
+import { xEmbedPageHeaders, youtubeEmbedPageHeaders } from "../security-headers";
 import { type RunningPreview, startPreview } from "./x-embed-preview";
 
 /**
@@ -117,6 +117,17 @@ test("preview も、EMBED_ORIGIN を、コンテナと同じ処理に通す", as
       xEmbedPageHeaders()["Content-Security-Policy"],
     );
     expect((await send(`127.0.0.1:${PORT}`, "/embed.js")).status).toBe(200);
+    // YouTube のページは、YouTube のページのヘッダーで返す
+    const youtubePage = await send(`127.0.0.1:${PORT}`, "/youtube");
+    expect(youtubePage.status).toBe(200);
+    expect(youtubePage.body).toContain('<script src="/youtube.js" defer></script>');
+    for (const answer of [youtubePage, await send(`127.0.0.1:${PORT}`, "/youtube.js")]) {
+      expect(answer.status).toBe(200);
+      expect(answer.headers["content-security-policy"]).toBe(
+        youtubeEmbedPageHeaders()["Content-Security-Policy"],
+      );
+      expect(answer.headers["referrer-policy"]).toBe("strict-origin");
+    }
     for (const path of ["/index.html", "/api/v1/me", "/settings", "/sw.js"]) {
       const answer = await send(`127.0.0.1:${PORT}`, path);
       expect(answer.status, path).toBe(404);
