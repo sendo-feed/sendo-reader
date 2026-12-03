@@ -15,6 +15,7 @@
   import { describeError } from "../../lib/errors";
   import { formatArticleAge, formatDate, formatDateTime } from "../../lib/format";
   import { notificationSuggestion } from "../../lib/notification-suggestion.svelte";
+  import { unsubscribeConfirmText } from "../../lib/unsubscribe";
   import Dialog from "../Dialog.svelte";
   import Icon from "../Icon.svelte";
   import RemoteImage from "../RemoteImage.svelte";
@@ -451,12 +452,7 @@
 >
   {#if selected !== undefined}
     {#if confirming}
-      {#if selected.url === selected.siteUrl &&
-        /^https:\/\/discord\.com\/channels\/\d+\/\d+$/.test(selected.url)}
-        <p>このチャンネルの購読を解除すると、取り込んだ投稿がスター付きも含めて削除されます。</p>
-      {:else}
-        <p>このフィードの購読をやめますか？ スターを付けた記事だけが残ります。</p>
-      {/if}
+      <p>{unsubscribeConfirmText(selected)}</p>
       <div class="actions">
         <button type="button" onclick={() => (confirming = false)}>Cancel</button>
         <button type="button" class="danger" onclick={unsubscribe}>Unsubscribe</button>

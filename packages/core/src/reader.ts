@@ -1855,6 +1855,18 @@ export class ReaderCore {
   }
 
   /**
+   * ベルを外す操作（setBell の on: false）を、まだ送り終えずに操作キューに残しているベルの ID。Dashboard の Issues は、
+   * 外したベルを、外す操作を送り終えたあとに始めた読み直しの答えが届くまで出さない（dashboard-issues.md の 6）
+   */
+  async listPendingBellRemovals(): Promise<string[]> {
+    const rows = await this.#db.all<{ id: string }>(
+      `select distinct json_extract(payload, '$.bellId') as id from pending_ops
+       where kind = 'setBell' and json_extract(payload, '$.on') = 0`,
+    );
+    return rows.map((row) => row.id);
+  }
+
+  /**
    * 記事のタグを手で付ける（on）／外す（off）／手直しを取り消して自動に戻す（auto）。手元にすぐ
    * 見せ、操作キューに積んで送る（docs/decisions/tags.md の 3）。今の見え方と同じになるだけなら
    * 積まない（付いているのに付ける、手直しがないのに戻す）

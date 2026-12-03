@@ -849,3 +849,27 @@ describe("前の版の手元の DB", () => {
     expect(await core.countPending()).toBe(0);
   });
 });
+
+describe("listPendingBellRemovals", () => {
+  test("外す操作を送り終えるまで、そのベルの ID を返す。付ける操作は数えない。届かなければ残る", async () => {
+    const { server, core, feed } = await subscribed();
+    const other = server.subscribe({ url: "https://other.example/feed.xml", title: "Other" });
+    await core.sync();
+    await core.setFeedBell(feed.id, true);
+    await core.sync();
+    const [bell] = await core.listBells();
+    expect(await core.listPendingBellRemovals()).toEqual([]);
+
+    // 付ける操作は数えない
+    await core.setFeedBell(other.id, true);
+    expect(await core.listPendingBellRemovals()).toEqual([]);
+
+    await core.removeBell(bell?.id ?? "");
+    expect(await core.listPendingBellRemovals()).toEqual([bell?.id]);
+    server.failNext("network");
+    await core.sync().catch(() => {});
+    expect(await core.listPendingBellRemovals()).toEqual([bell?.id]);
+    await core.sync();
+    expect(await core.listPendingBellRemovals()).toEqual([]);
+  });
+});

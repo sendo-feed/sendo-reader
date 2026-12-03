@@ -39,10 +39,29 @@ export class IssuesLoader {
   /** 購読の所属を変える操作が、まだ送られていない */
   waitingForOps = $state(false);
 
+  /**
+   * 外したベル（dashboard-issues.md の 6）。行とカードの補足に出さない。外す操作を送り終えたあとに始めた読み直しの
+   * 答えが届いたら、覚えを消す
+   */
+  hiddenBells = $state.raw<ReadonlySet<string>>(new Set());
+  /** 外したベルのうち、書き込みを終え、外す操作を送り終えたとまだ確かめていないものの数（確かめるきっかけに使う） */
+  unsentBells = $state(0);
+  /**
+   * この画面で足せた移転先の候補の URL（6）。新しい購読が同期で手元に届くまでの間も、Subscribed と出す
+   */
+  subscribedUrls = $state.raw<ReadonlySet<string>>(new Set());
+
   readonly #read: (userId: string, query: UserHealthQuery) => Promise<UserHealth>;
   #request: IssuesRequest | null = null;
   #pending: boolean | null = null;
   #generation = 0;
+  /** 始めた読み込みの数（外したベルの覚えを、どの読み込みの答えで消すかに使う） */
+  #started = 0;
+  /**
+   * 外したベルごとの、覚えを消せる読み込みの境。writing は書き込みの途中、unsent は外す操作を送り終えたと
+   * 確かめていない、数は送り終えたと確かめたときに始めていた読み込みの数（これより後に始めた読み込みの答えで消す）
+   */
+  #hidden = new Map<string, "writing" | "unsent" | number>();
 
   constructor(read: (userId: string, query: UserHealthQuery) => Promise<UserHealth>) {
     this.#read = read;
@@ -76,6 +95,51 @@ export class IssuesLoader {
     if (pending === false && was !== false) void this.#load();
   }
 
+  /** ベルを外す（書き込みを始める前に呼ぶ）。すぐ隠す */
+  hideBell(id: string): void {
+    this.#hidden.set(id, "writing");
+    this.#publishHidden();
+  }
+
+  /**
+   * ベルを外す書き込みが終わった。ok が false（書けなかった）なら、隠すのをやめる。書けたら、外す操作を送り終えた
+   * かを確かめるのを待つ
+   */
+  bellWritten(id: string, ok: boolean): void {
+    if (this.#hidden.get(id) !== "writing") return;
+    if (ok) this.#hidden.set(id, "unsent");
+    else this.#hidden.delete(id);
+    this.#publishHidden();
+  }
+
+  /**
+   * まだ送り終えていないベルを外す操作（core の listPendingBellRemovals）。ここにない外したベルは送り終えたので、
+   * 今より後に始める読み込みの答えで覚えを消すことにして、読み直す
+   */
+  bellRemovalsPending(pending: ReadonlySet<string>): void {
+    let sent = false;
+    for (const [id, state] of this.#hidden) {
+      if (state === "unsent" && !pending.has(id)) {
+        this.#hidden.set(id, this.#started);
+        sent = true;
+      }
+    }
+    if (!sent) return;
+    this.#publishHidden();
+    void this.#load();
+  }
+
+  /** 移転先の候補を、この画面で購読した。読み直す */
+  candidateSubscribed(url: string): void {
+    this.subscribedUrls = new Set([...this.subscribedUrls, url]);
+    void this.#load();
+  }
+
+  #publishHidden(): void {
+    this.hiddenBells = new Set(this.#hidden.keys());
+    this.unsentBells = [...this.#hidden.values()].filter((state) => state === "unsent").length;
+  }
+
   /** 同じ範囲を読み直す（前の表示は残す） */
   refresh(): void {
     void this.#load();
@@ -88,6 +152,9 @@ export class IssuesLoader {
 
   /** 手元のデータを消した知らせ（onCleared）。出している指標を捨て、読みかけの答えも使わない */
   discard(): void {
+    this.#hidden.clear();
+    this.#publishHidden();
+    this.subscribedUrls = new Set();
     if (this.unavailable) return;
     this.#clear();
   }
@@ -104,6 +171,7 @@ export class IssuesLoader {
     const request = this.#request;
     if (request === null || this.#pending !== false || this.unavailable) return;
     const generation = ++this.#generation;
+    const started = ++this.#started;
     this.loading = true;
     try {
       const health = await this.#read(
@@ -111,6 +179,7 @@ export class IssuesLoader {
         request.scope.kind === "ids" ? { workspaceIds: [...request.scope.ids] } : {},
       );
       if (generation !== this.#generation) return;
+      this.#revealBells(started);
       this.health = health;
       this.failure = null;
       this.error = null;
@@ -129,5 +198,17 @@ export class IssuesLoader {
       this.error = error;
     }
     this.loading = false;
+  }
+
+  /** started 番目の読み込みの答えが届いた。外す操作を送り終えたあとに始めた読み込みなら、そのベルの覚えを消す */
+  #revealBells(started: number): void {
+    let changed = false;
+    for (const [id, state] of this.#hidden) {
+      if (typeof state === "number" && started > state) {
+        this.#hidden.delete(id);
+        changed = true;
+      }
+    }
+    if (changed) this.#publishHidden();
   }
 }
