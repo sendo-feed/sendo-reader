@@ -128,6 +128,13 @@ export interface FakePreviewPage {
   } | null;
 }
 
+/** 購読の取得の状態（JSON の形のまま。知らない値や、形の違う値も試せるように unknown を許す） */
+export interface FakeFetchState {
+  status: unknown;
+  lastErrorCode: unknown;
+  relocationCandidate: unknown;
+}
+
 interface FeedRow {
   id: string;
   url: string;
@@ -139,6 +146,8 @@ interface FeedRow {
   subscriptionId: string;
   /** 自動のタグを付けるか（sendo の docs/decisions/auto-tagging.md の 9）。購読したときは true */
   autoTagging: boolean;
+  /** 取得の状態（sendo の status、lastErrorCode、relocationCandidate。docs/decisions/dashboard-issues.md の 5） */
+  fetchState: FakeFetchState;
   iconUrl: string | null;
   lastFetchedAt: number | null;
   lastSuccessfulFetchAt: number | null;
@@ -348,6 +357,11 @@ export class FakeSendo {
    * 同期の購読の項目に autoTagging がなく、PATCH /feeds/{id} は autoTagging を読まない）
    */
   autoTaggingSupported = true;
+  /**
+   * 購読の取得の状態（status、lastErrorCode、relocationCandidate）を配るか。false なら、配る前の版の sendo
+   * （同期の購読の項目と、購読の応答に入れない）
+   */
+  fetchStateSupported = true;
   defaultWorkspaceOnSubscribe = false;
   workspaceDefaultId: string | null = null;
   readonly workspaces = new Map<string, FolderRow>();
@@ -899,6 +913,7 @@ export class FakeSendo {
       workspaceId: input.workspaceId ?? null,
       subscriptionId: crypto.randomUUID(),
       autoTagging: true,
+      fetchState: { status: "active", lastErrorCode: null, relocationCandidate: null },
       iconUrl: input.iconUrl ?? null,
       lastFetchedAt: null,
       lastSuccessfulFetchAt: null,
@@ -926,6 +941,13 @@ export class FakeSendo {
   setFeedAutoTagging(feedId: string, autoTagging: boolean): void {
     const feed = this.#mustGet(this.feeds, feedId);
     feed.autoTagging = autoTagging;
+    feed.seq = this.#bump("feeds");
+  }
+
+  /** 購読の取得の状態が変わったことにする（sendo がフィードを取得して失敗した、など） */
+  setFeedFetchState(feedId: string, state: Partial<FakeFetchState>): void {
+    const feed = this.#mustGet(this.feeds, feedId);
+    feed.fetchState = { ...feed.fetchState, ...state };
     feed.seq = this.#bump("feeds");
   }
 
@@ -2533,6 +2555,7 @@ export class FakeSendo {
         subscriptionId: feed.subscriptionId,
       }),
       ...(this.autoTaggingSupported && { autoTagging: feed.autoTagging }),
+      ...(this.fetchStateSupported && feed.fetchState),
     };
   }
 
@@ -2826,6 +2849,7 @@ export class FakeSendo {
             subscriptionId: row.subscriptionId,
           }),
         ...(this.autoTaggingSupported && { autoTagging: row.autoTagging }),
+        ...(this.fetchStateSupported && row.fetchState),
         iconUrl: row.iconUrl,
         createdAt: iso(row.createdAt),
         deleted: row.deletedAt !== null,

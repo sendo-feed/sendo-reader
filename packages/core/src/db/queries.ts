@@ -8,6 +8,7 @@ import {
   type UnreadCounts,
 } from "../models";
 import type { Executor, SqlValue } from "./database";
+import { fetchStateFromRow } from "./feeds";
 import { visibleArticleTagsSql } from "./tags";
 
 /** 画面のための読み出し。手元の DB だけを読み、ネットワークは待たない */
@@ -264,28 +265,38 @@ export async function listFeeds(db: Executor): Promise<Feed[]> {
     workspace_id: string | null;
     subscription_id: string | null;
     auto_tagging: number | null;
+    fetch_status: string | null;
+    last_error_code: string | null;
+    relocation_url: string | null;
+    relocation_title: string | null;
+    relocation_site_url: string | null;
     icon_url: string | null;
     created_at: number;
   }>(
     `select id, url, title, display_name, site_url, folder_id, workspace_id, subscription_id,
-      auto_tagging, icon_url, created_at from feeds
+      auto_tagging, fetch_status, last_error_code, relocation_url, relocation_title,
+      relocation_site_url, icon_url, created_at from feeds
      order by coalesce(display_name, title, url) collate nocase, id`,
   );
-  return rows.map((row) => ({
-    id: row.id,
-    url: row.url,
-    title: row.title,
-    displayName: row.display_name,
-    siteUrl: row.site_url,
-    folderId: row.folder_id,
-    ...(row.subscription_id !== null && {
-      workspaceId: row.workspace_id,
-      subscriptionId: row.subscription_id,
-    }),
-    ...(row.auto_tagging !== null && { autoTagging: row.auto_tagging === 1 }),
-    iconUrl: row.icon_url,
-    createdAt: row.created_at,
-  }));
+  return rows.map((row) => {
+    const fetchState = fetchStateFromRow(row);
+    return {
+      id: row.id,
+      url: row.url,
+      title: row.title,
+      displayName: row.display_name,
+      siteUrl: row.site_url,
+      folderId: row.folder_id,
+      ...(row.subscription_id !== null && {
+        workspaceId: row.workspace_id,
+        subscriptionId: row.subscription_id,
+      }),
+      ...(row.auto_tagging !== null && { autoTagging: row.auto_tagging === 1 }),
+      ...(fetchState !== undefined && { fetchState }),
+      iconUrl: row.icon_url,
+      createdAt: row.created_at,
+    };
+  });
 }
 
 /** 購読ごとに、手元の記事の最新の公開日時を読む。フィード別の公開日時の索引を使う */

@@ -42,11 +42,38 @@ export interface Feed {
    */
   autoTagging?: boolean;
   /**
+   * sendo からの取得の状態（docs/decisions/dashboard-issues.md の 5）。sendo から受け取っていなければ省く
+   * （受け取る前の版で手元に置いた購読。同期のあとに GET /feeds で 1 回だけ取り直して埋める）
+   */
+  fetchState?: FeedFetchState;
+  /**
    * アイコンの画像の URL。sendo が中継する、同じオリジンの URL（docs/decisions/images.md）。
    * 受け取ったものをそのまま <img src> に入れる（組み立てない、書き換えない、中身を読まない）
    */
   iconUrl: string | null;
   createdAt: number;
+}
+
+/**
+ * 購読の取得の状態（sendo の購読の status、lastErrorCode、relocationCandidate）。どれも sendo から来た文字で、
+ * 知らない値も文字のまま持つ
+ */
+export interface FeedFetchState {
+  /** active、failing、stalled（知らない値も文字のまま） */
+  status: string;
+  /** 直近の取得の失敗の理由。成功したあとや、理由を記録していなければ null */
+  lastErrorCode: string | null;
+  /** 取得に失敗した応答から sendo が確かめた移転先の候補。URL が http ／ https でなければ null */
+  relocationCandidate: RelocationCandidate | null;
+}
+
+/** 移転先の候補（sendo の feed-relocation.md の 3）。タイトルと URL は信頼できない文字で、プレーンテキストで出す */
+export interface RelocationCandidate {
+  /** 候補のフィードの URL（toSafeHttpUrl を通したもの） */
+  url: string;
+  title: string | null;
+  /** 候補のサイトの URL（toSafeHttpUrl を通したもの。通らなければ null） */
+  siteUrl: string | null;
 }
 
 /** 購読の表示名。未設定なら配信元の名前か URL */

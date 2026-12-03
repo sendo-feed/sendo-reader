@@ -304,6 +304,71 @@ test("結論の行、指標ごとのカード、Subscriptions と Bells の区�
   );
 });
 
+test("取得に失敗した購読の行に、失敗の理由の文と移転先の候補を出す。候補の URL はリンクにしない", async ({
+  page,
+}) => {
+  const server = new FakeSendo();
+  server.now = Date.parse("2026-11-01T00:00:00.000Z");
+  const moved = server.subscribe({ url: "https://moved.example/feed", title: "Moved blog" });
+  const odd = server.subscribe({ url: "https://odd.example/feed", title: "Odd feed" });
+  const plain = server.subscribe({ url: "https://plain.example/feed", title: "Plain feed" });
+  const code = `${"x".repeat(64)}yz`;
+  server.setFeedFetchState(moved.id, {
+    status: "stalled",
+    lastErrorCode: "dns",
+    relocationCandidate: {
+      url: "https://new.example/feed.xml",
+      title: "<script>alert(1)</script> New home",
+      siteUrl: "https://new.example/",
+    },
+  });
+  server.setFeedFetchState(odd.id, {
+    status: "stalled",
+    lastErrorCode: code,
+    relocationCandidate: { url: "https://odd2.example/feed", title: null, siteUrl: null },
+  });
+  server.setFeedFetchState(plain.id, { status: "failing", lastErrorCode: null });
+  const target = (id: string) => ({
+    target: id,
+    state: "critical",
+    value: 4560,
+    unit: "minutes",
+    description: FAILING,
+  });
+  server.userHealth = [
+    metric("subscription-fetch-failure", "critical", [
+      target(moved.id),
+      target(odd.id),
+      target(plain.id),
+    ]),
+  ];
+  await open(page, server, "/dashboard?tab=issues");
+  const rows = panel(page).locator("section.metric-section .rows li");
+  await expect(rows).toHaveCount(3);
+
+  // 決定の表の文と、候補のタイトル（プレーンテキスト）と URL
+  await expect(rows.nth(0).locator(".row-reason")).toHaveText(
+    "サイトの名前が見つかりません。ドメインが切れたおそれがあります。",
+  );
+  await expect(rows.nth(0).locator(".candidate-title")).toHaveText(
+    "<script>alert(1)</script> New home",
+  );
+  await expect(rows.nth(0).locator(".candidate-url")).toHaveText("https://new.example/feed.xml");
+  await expect(rows.nth(0).getByRole("link")).toHaveCount(0);
+
+  // 知らないコードは文字のまま 64 文字で切り、タイトルのない候補は URL だけ
+  await expect(rows.nth(1).locator(".row-reason")).toHaveText(
+    `取得に失敗しました（${"x".repeat(64)}…）。`,
+  );
+  await expect(rows.nth(1).locator(".candidate-title")).toHaveCount(0);
+  await expect(rows.nth(1).locator(".candidate-url")).toHaveText("https://odd2.example/feed");
+
+  // 理由のコードも候補もなければ、どちらも出さない
+  await expect(rows.nth(2).locator(".row-name")).toHaveText("Plain feed");
+  await expect(rows.nth(2).locator(".row-reason")).toHaveCount(0);
+  await expect(rows.nth(2).locator(".row-candidate")).toHaveCount(0);
+});
+
 test("カードを押すと、その見出しまで送って焦点を移す。URL と履歴は変えない", async ({ page }) => {
   const { server } = seed();
   await page.setViewportSize({ width: 390, height: 600 });

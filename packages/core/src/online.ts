@@ -1,5 +1,6 @@
 import { ApiError, errorFromBody, type SendoApi } from "./api/client";
 import type { ApiErrorKind } from "./api/errors";
+import { parseFeedFetchState } from "./api/feed-fetch-state";
 import { toTag } from "./api/sync-contract";
 import type { Database, Executor } from "./db/database";
 import { putFeed, setAutoTaggingAvailable } from "./db/feeds";
@@ -270,6 +271,8 @@ export async function subscribe(
   const { feed } = data;
   // 対応する前の sendo は配らない（生成した型では必ずある。sendo の auto-tagging.md の 9）
   const autoTagging: unknown = (feed as { autoTagging?: unknown }).autoTagging;
+  // 取得の状態は外から来たデータとして確かめる（docs/decisions/dashboard-issues.md の 5）
+  const fetchState = parseFeedFetchState(feed as Record<string, unknown>, "feed");
   const received: Feed = {
     id: feed.id,
     url: feed.url,
@@ -282,6 +285,7 @@ export async function subscribe(
       workspaceId: feed.workspaceId ?? null,
     }),
     ...(typeof autoTagging === "boolean" && { autoTagging }),
+    ...(fetchState !== undefined && { fetchState }),
     // 購読したばかりのフィードには、まだアイコンがないことが多い（あとから、同期で届く）
     iconUrl: toSameOriginUrl(feed.iconUrl),
     createdAt: Date.parse(feed.createdAt),

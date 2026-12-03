@@ -1,4 +1,4 @@
-import type { Feed } from "../models";
+import type { Feed, FeedFetchState } from "../models";
 import type { Executor } from "./database";
 import { deleteSetting, getSetting, setSetting } from "./settings";
 
@@ -9,14 +9,18 @@ export async function putFeed(tx: Executor, feed: Feed): Promise<void> {
   await tx.run(
     `insert into feeds (
       id, url, title, display_name, site_url, folder_id, icon_url, created_at,
-      workspace_id, synced_workspace_id, subscription_id, auto_tagging
-    ) values (?, ?, ?, ?, ?, ?, ?, ?, ?9, ?9, ?10, ?11)
+      workspace_id, synced_workspace_id, subscription_id, auto_tagging, fetch_status,
+      last_error_code, relocation_url, relocation_title, relocation_site_url
+    ) values (?, ?, ?, ?, ?, ?, ?, ?, ?9, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
     on conflict (id) do update set
       url = excluded.url, title = excluded.title, display_name = excluded.display_name,
       site_url = excluded.site_url, folder_id = excluded.folder_id, icon_url = excluded.icon_url,
       created_at = excluded.created_at, workspace_id = excluded.workspace_id,
       synced_workspace_id = excluded.synced_workspace_id, subscription_id = excluded.subscription_id,
-      auto_tagging = excluded.auto_tagging`,
+      auto_tagging = excluded.auto_tagging, fetch_status = excluded.fetch_status,
+      last_error_code = excluded.last_error_code, relocation_url = excluded.relocation_url,
+      relocation_title = excluded.relocation_title,
+      relocation_site_url = excluded.relocation_site_url`,
     [
       feed.id,
       feed.url,
@@ -29,8 +33,73 @@ export async function putFeed(tx: Executor, feed: Feed): Promise<void> {
       feed.workspaceId ?? null,
       feed.subscriptionId ?? null,
       feed.autoTagging === undefined ? null : feed.autoTagging ? 1 : 0,
+      ...fetchStateColumns(feed.fetchState),
     ],
   );
+}
+
+/** 取得の状態を、列（fetch_status、last_error_code、relocation_url、relocation_title、relocation_site_url）にする */
+function fetchStateColumns(state: FeedFetchState | undefined): (string | null)[] {
+  const candidate = state?.relocationCandidate ?? null;
+  return [
+    state?.status ?? null,
+    state?.lastErrorCode ?? null,
+    candidate?.url ?? null,
+    candidate?.title ?? null,
+    candidate?.siteUrl ?? null,
+  ];
+}
+
+/** 列から取得の状態を組み立てる。fetch_status が null なら、受け取っていない（undefined） */
+export function fetchStateFromRow(row: {
+  fetch_status: string | null;
+  last_error_code: string | null;
+  relocation_url: string | null;
+  relocation_title: string | null;
+  relocation_site_url: string | null;
+}): FeedFetchState | undefined {
+  if (row.fetch_status === null) return undefined;
+  return {
+    status: row.fetch_status,
+    lastErrorCode: row.last_error_code,
+    relocationCandidate:
+      row.relocation_url === null
+        ? null
+        : {
+            url: row.relocation_url,
+            title: row.relocation_title,
+            siteUrl: row.relocation_site_url,
+          },
+  };
+}
+
+/** sendo から取得の状態を受け取っていない購読（この列を足す前に置いた購読）があるか */
+export async function hasUnknownFetchState(db: Executor): Promise<boolean> {
+  const [row] = await db.all<{ id: string }>(
+    "select id from feeds where fetch_status is null limit 1",
+  );
+  return row !== undefined;
+}
+
+/**
+ * GET /feeds の応答の取得の状態を、まだ受け取っていない購読（fetch_status が null の行）にだけ置く。値のある行は、
+ * 同期で届いた値なので、応答より新しいことがある（上書きしない）。置いたら true
+ */
+export async function fillFetchState(
+  tx: Executor,
+  items: readonly { id: string; fetchState: FeedFetchState }[],
+): Promise<boolean> {
+  let filled = false;
+  for (const { id, fetchState } of items) {
+    const rows = await tx.all<{ id: string }>(
+      `update feeds set fetch_status = ?, last_error_code = ?, relocation_url = ?,
+         relocation_title = ?, relocation_site_url = ?
+       where id = ? and fetch_status is null returning id`,
+      [...fetchStateColumns(fetchState), id],
+    );
+    if (rows.length > 0) filled = true;
+  }
+  return filled;
 }
 
 /**

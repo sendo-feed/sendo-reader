@@ -10,6 +10,7 @@ import {
 import { describe, expect, test } from "vitest";
 import {
   bellContent,
+  fetchErrorText,
   formatIssueValue,
   isNoArticles,
   issueCount,
@@ -167,6 +168,35 @@ describe("区画", () => {
     expect(isNoArticles({ ...input, value: minutes, hasArticles: true })).toBe(false);
     expect(isNoArticles({ ...input, value: minutes, judgedAt: null })).toBe(false);
     expect(isNoArticles({ ...input, value: null })).toBe(false);
+  });
+  test("失敗の理由：決定の表のすべてのコードで表の文、知らないコードはコードを添え、null なら出さない", () => {
+    const table: [string, string][] = [
+      ["blocked_url", "取得できない URL です。"],
+      ["http_status", "サイトがエラーを返しました。"],
+      ["too_large", "フィードが大きすぎます。"],
+      ["too_many_redirects", "転送が多すぎます。"],
+      ["timeout", "サイトが時間内に応答しませんでした。"],
+      ["network", "サイトにつながりませんでした。"],
+      ["dns", "サイトの名前が見つかりません。ドメインが切れたおそれがあります。"],
+      ["gone", "フィードは削除されました。"],
+      ["rate_limited", "サイトに取得の回数を制限されています。"],
+      ["invalid_feed", "フィードとして読めませんでした。"],
+      ["robots_disallowed", "サイトの robots.txt が取得を許していません。"],
+      ["no_articles", "ページに記事が見つかりません。"],
+      ["page_layout_changed", "ページの作りが変わったため、取り込みを保留しています。"],
+      ["sitemap_too_large", "サイトマップが大きすぎます。"],
+      ["sitemap_unreadable", "サイトマップを読めません。"],
+    ];
+    for (const [code, text] of table) expect(fetchErrorText(code)).toBe(text);
+    expect(fetchErrorText("new_reason")).toBe("取得に失敗しました（new_reason）。");
+    // Object.prototype の名前も知らないコードとして扱う
+    expect(fetchErrorText("constructor")).toBe("取得に失敗しました（constructor）。");
+    expect(fetchErrorText("<b>")).toBe("取得に失敗しました（<b>）。");
+    // 64 文字ちょうどは切らず、65 文字は 64 文字で切る
+    const exact = "x".repeat(64);
+    expect(fetchErrorText(exact)).toBe(`取得に失敗しました（${exact}）。`);
+    expect(fetchErrorText(`${exact}y`)).toBe(`取得に失敗しました（${exact}…）。`);
+    expect(fetchErrorText(null)).toBeNull();
   });
 });
 

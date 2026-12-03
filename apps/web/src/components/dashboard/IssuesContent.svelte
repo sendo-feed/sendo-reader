@@ -12,6 +12,7 @@
   import { healthConclusion, healthStateBadge } from "../../lib/health-summary";
   import {
     bellContent,
+    fetchErrorText,
     formatIssueValue,
     formatMinutes,
     isNoArticles,
@@ -206,6 +207,23 @@
                   </span>
                 {/if}
               </span>
+              <!-- 失敗の理由と移転先の候補（5）。手元の購読が取得の状態を受け取るまでは出さない -->
+              {#if item.metric === "subscription-fetch-failure" && feed?.fetchState !== undefined}
+                {@const reason = fetchErrorText(feed.fetchState.lastErrorCode)}
+                {@const candidate = feed.fetchState.relocationCandidate}
+                {#if reason !== null}
+                  <span class="row-reason">{reason}</span>
+                {/if}
+                {#if candidate !== null}
+                  <!-- 候補の URL はリンクにしない（フィードのファイルを開いても読めないため。4） -->
+                  <span class="row-candidate">
+                    {#if candidate.title !== null}
+                      <span class="candidate-title">{candidate.title}</span>
+                    {/if}
+                    <span class="candidate-url">{candidate.url}</span>
+                  </span>
+                {/if}
+              {/if}
             {/if}
           </li>
         {/each}
@@ -465,6 +483,24 @@
   .row-name {
     min-width: 0;
     overflow-wrap: anywhere;
+  }
+
+  .row-reason {
+    font-size: 0.875rem;
+    overflow-wrap: anywhere;
+  }
+
+  .row-candidate {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 0.5rem;
+    min-width: 0;
+    font-size: 0.875rem;
+    overflow-wrap: anywhere;
+  }
+
+  .candidate-url {
+    color: var(--muted);
   }
 
   .row-meta {
