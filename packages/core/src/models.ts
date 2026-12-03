@@ -86,6 +86,21 @@ export interface FeedFetchTimes {
   lastFetchedAt: number | null;
   /** 304 も含む、最後に取得に成功した時刻 */
   lastSuccessfulFetchAt: number | null;
+  /**
+   * サイトマップの方式のフィードの基準（sendo の page-feed-sitemaps.md の 15）。ほかのフィードと、基準を返す前の
+   * 版の sendo では null
+   */
+  sitemap: SitemapBaseline | null;
+}
+
+/** サイトマップの方式のフィードの基準。区切りは sendo から来た文字で、プレーンテキストで出す */
+export interface SitemapBaseline {
+  /** 基準ができた時刻（本人が購読した時刻より前にはならない）。基準がまだなければ null */
+  baselineAt: number | null;
+  /** 今のサイトマップの、区切りに合う URL の件数。基準がまだないか、まだ数えていなければ null */
+  urlCount: number | null;
+  /** 区切り（例：/inside/） */
+  prefixes: string[];
 }
 
 export interface Article {

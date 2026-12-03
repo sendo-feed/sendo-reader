@@ -113,6 +113,84 @@ test("購読詳細の時刻は、再取得を待つ間も通信できないと�
   await expect(dialog.getByRole("button", { name: "Unsubscribe…", exact: true })).toBeEnabled();
 });
 
+test("サイトマップの方式のフィードは、購読詳細に基準を出し、通信できないときは前回の記録を出す", async ({
+  page,
+  context,
+}) => {
+  const { server, blog, news } = seed();
+  const ready = server.subscribe({ url: "https://block.example/news", title: "Block" });
+  const baselineAt = "2026-11-20T09:00:00.000Z";
+  ready.sitemap = { baselineAt: Date.parse(baselineAt), urlCount: 266, prefixes: ["/inside/"] };
+  ready.lastFetchedAt = Date.parse("2026-11-21T09:00:00.000Z");
+  const waiting = server.subscribe({ url: "https://runway.example/news", title: "Runway" });
+  waiting.sitemap = { baselineAt: null, urlCount: null, prefixes: ["/news/", "/research/"] };
+  blog.lastFetchedAt = Date.parse("2026-11-19T12:00:00.000Z");
+  news.lastFetchedAt = Date.parse("2026-11-19T13:00:00.000Z");
+  await routeFakeSendo(context, server);
+  await page.goto("/manage");
+  await signIn(page);
+  const dialog = page.getByRole("dialog");
+  const close = dialog.getByRole("button", { name: "Close", exact: true });
+  const confirmed = "/inside/ の 266 件を確認しました。新しい記事が出たら届きます。";
+
+  await page.getByRole("button", { name: "Feed options: Block", exact: true }).click();
+  await expect(dialog.getByText(confirmed, { exact: true })).toBeVisible();
+  await expect(dialog.getByText("Sitemap baseline", { exact: true })).toBeVisible();
+  await expect(dialog.locator("time").nth(2)).toHaveAttribute("datetime", baselineAt);
+  await close.click();
+
+  await page.getByRole("button", { name: "Feed options: Runway", exact: true }).click();
+  await expect(dialog.getByText("最初の取得を待っています。", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("Sitemap baseline", { exact: true })).toHaveCount(0);
+  await close.click();
+
+  // ふつうのフィード（カードの方式のフィードも、sendo は sitemap を null で返す）
+  await page.getByRole("button", { name: "Feed options: Blog", exact: true }).click();
+  await expect(dialog.locator("time").nth(0)).toHaveAttribute(
+    "datetime",
+    "2026-11-19T12:00:00.000Z",
+  );
+  await expect(dialog.locator(".sitemap-baseline")).toHaveCount(0);
+  await expect(dialog.getByText("Sitemap baseline", { exact: true })).toHaveCount(0);
+  await close.click();
+
+  // 通信できなければ、取得時刻と同じく前回の記録を出す
+  ready.sitemap = { baselineAt: Date.parse(baselineAt), urlCount: 300, prefixes: ["/inside/"] };
+  await context.route("**/api/v1/feeds", (route) => route.abort("internetdisconnected"));
+  await page.reload();
+  await page.getByRole("button", { name: "Feed options: Block", exact: true }).click();
+  await expect(
+    dialog.getByText("取得時刻を更新できなかったため、前回の記録を表示しています。"),
+  ).toBeVisible();
+  await expect(dialog.getByText(confirmed, { exact: true })).toBeVisible();
+  await close.click();
+
+  // 一度も読めていないフィードでは、基準も出さない
+  await page.getByRole("button", { name: "Feed options: News", exact: true }).click();
+  await expect(dialog.getByText("取得時刻を確認できませんでした。")).toBeVisible();
+  await expect(dialog.locator(".sitemap-baseline")).toHaveCount(0);
+});
+
+test("基準を返さない前の版の sendo では、取得時刻だけを出す", async ({ page, context }) => {
+  const { server } = seed();
+  const feed = server.subscribe({ url: "https://block.example/news", title: "Block" });
+  feed.sitemap = { baselineAt: server.now, urlCount: 266, prefixes: ["/inside/"] };
+  feed.lastFetchedAt = Date.parse("2026-11-21T09:00:00.000Z");
+  server.sitemapBaselineSupported = false;
+  await routeFakeSendo(context, server);
+  await page.goto("/manage");
+  await signIn(page);
+  const dialog = page.getByRole("dialog");
+  await page.getByRole("button", { name: "Feed options: Block", exact: true }).click();
+  await expect(dialog.locator("time").nth(0)).toHaveAttribute(
+    "datetime",
+    "2026-11-21T09:00:00.000Z",
+  );
+  await expect(dialog.getByText("No record", { exact: true })).toBeVisible();
+  await expect(dialog.locator(".sitemap-baseline")).toHaveCount(0);
+  await expect(dialog.getByText("Sitemap baseline", { exact: true })).toHaveCount(0);
+});
+
 test("最新記事の公開日を表示し、フォルダをまたいで古い順に並べる", async ({ page, context }) => {
   const { server, blog, news } = seed();
   const old = "2023-04-03T12:00:00.000Z";

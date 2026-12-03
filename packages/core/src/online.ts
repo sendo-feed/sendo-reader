@@ -5,7 +5,7 @@ import { toTag } from "./api/sync-contract";
 import type { Database, Executor } from "./db/database";
 import { putFeed, setAutoTaggingAvailable } from "./db/feeds";
 import { listFeeds } from "./db/queries";
-import type { Feed, FeedFetchTimes, Tag } from "./models";
+import type { Feed, FeedFetchTimes, SitemapBaseline, Tag } from "./models";
 import { reapplyPending } from "./sync/queue";
 import { toSameOriginUrl } from "./url";
 
@@ -35,6 +35,25 @@ export async function fetchFeedTimes(
   return {
     lastFetchedAt: parseFetchTime(feed.lastFetchedAt),
     lastSuccessfulFetchAt: parseFetchTime(feed.lastSuccessfulFetchAt),
+    // 基準を返す前の版の sendo では、項目そのものがない
+    sitemap: parseSitemapBaseline(feed.sitemap),
+  };
+}
+
+/** sendo の page-feed-sitemaps.md の 15。形が合わなければ、基準がないとして扱う */
+export function parseSitemapBaseline(value: unknown): SitemapBaseline | null {
+  if (typeof value !== "object" || value === null) return null;
+  const { baselineAt, urlCount, prefixes } = value as Record<string, unknown>;
+  if (!Array.isArray(prefixes)) return null;
+  const strings = prefixes.filter((prefix): prefix is string => typeof prefix === "string");
+  if (strings.length === 0) return null;
+  return {
+    baselineAt: parseFetchTime(baselineAt),
+    urlCount:
+      typeof urlCount === "number" && Number.isSafeInteger(urlCount) && urlCount >= 0
+        ? urlCount
+        : null,
+    prefixes: strings,
   };
 }
 

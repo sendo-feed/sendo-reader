@@ -418,6 +418,14 @@ const migrations: readonly (readonly string[])[] = [
     "alter table feeds add column relocation_title text",
     "alter table feeds add column relocation_site_url text",
   ],
+  [
+    // サイトマップの方式のフィードの基準（sendo の page-feed-sitemaps.md の 15）。取得時刻と同じ GET /feeds で
+    // 読み、取得時刻と一緒に置き換える。sitemap_prefixes（区切りの JSON の配列）が null の行は、基準がない
+    // （ほかのフィード、基準を返す前の版の sendo、この列を足す前に置いた行）
+    "alter table feed_fetch_times add column sitemap_prefixes text",
+    "alter table feed_fetch_times add column sitemap_baseline_at integer",
+    "alter table feed_fetch_times add column sitemap_url_count integer",
+  ],
 ];
 
 export const SCHEMA_VERSION = migrations.length;

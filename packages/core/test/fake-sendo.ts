@@ -151,9 +151,20 @@ interface FeedRow {
   iconUrl: string | null;
   lastFetchedAt: number | null;
   lastSuccessfulFetchAt: number | null;
+  /**
+   * サイトマップの方式のフィードの基準（GET /feeds の sitemap。sendo の page-feed-sitemaps.md の 15）。
+   * ほかのフィードは null。区切りを付けて購読すると、基準のない形で置く
+   */
+  sitemap: FakeSitemapBaseline | null;
   createdAt: number;
   deletedAt: number | null;
   seq: number;
+}
+
+export interface FakeSitemapBaseline {
+  baselineAt: number | null;
+  urlCount: number | null;
+  prefixes: string[];
 }
 
 interface InboxRow {
@@ -437,6 +448,11 @@ export class FakeSendo {
    * ふりをするなら false（項目そのものを省く）
    */
   sitemapPreviewSupported = true;
+  /**
+   * GET /feeds の項目に、サイトマップの方式のフィードの基準（sitemap）を付けるか。付ける前の版の sendo の
+   * ふりをするなら false（項目そのものを省く）
+   */
+  sitemapBaselineSupported = true;
   /** サイトマップの方式のフィードの、並べ替えた区切りの組（フィードの ID ごと。ほかのフィードにはない） */
   readonly #sitemapKeys = new Map<string, string>();
   /** プレビューの応答をこれが済むまで待たせる（待っている間の表示を確かめる） */
@@ -917,6 +933,7 @@ export class FakeSendo {
       iconUrl: input.iconUrl ?? null,
       lastFetchedAt: null,
       lastSuccessfulFetchAt: null,
+      sitemap: null,
       createdAt: this.now,
       deletedAt: null,
       seq: this.#bump("feeds"),
@@ -1862,7 +1879,12 @@ export class FakeSendo {
     }
     if (request.method === "GET" && path === "/feeds") {
       const items = [...this.feeds.values()].filter((row) => row.deletedAt === null);
-      return json(200, { items: items.map((feed) => this.#feedJson(feed)) });
+      return json(200, {
+        items: items.map((feed) => ({
+          ...this.#feedJson(feed),
+          ...(this.sitemapBaselineSupported && { sitemap: sitemapJson(feed.sitemap) }),
+        })),
+      });
     }
     if (request.method === "GET" && path === "/feeds/discover") {
       const target = url.searchParams.get("url") ?? "";
@@ -1985,7 +2007,10 @@ export class FakeSendo {
         ...(title ? { title } : {}),
         ...(previous !== undefined && { id: previous.id }),
       });
-      if (sitemapKey !== null) this.#sitemapKeys.set(created.id, sitemapKey);
+      if (sitemapKey !== null) {
+        this.#sitemapKeys.set(created.id, sitemapKey);
+        created.sitemap = { baselineAt: null, urlCount: null, prefixes: sitemapKey.split(" ") };
+      }
       return json(201, { feed: this.#feedJson(created) });
     }
 
@@ -3027,6 +3052,15 @@ function feedJson(row: FeedRow) {
     errorCount: 0,
     lastError: null,
     createdAt: iso(row.createdAt),
+  };
+}
+
+function sitemapJson(baseline: FakeSitemapBaseline | null) {
+  if (baseline === null) return null;
+  return {
+    baselineAt: baseline.baselineAt === null ? null : iso(baseline.baselineAt),
+    urlCount: baseline.urlCount,
+    prefixes: baseline.prefixes,
   };
 }
 
