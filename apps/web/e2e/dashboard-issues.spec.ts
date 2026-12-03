@@ -110,6 +110,8 @@ test("サイドバーから Reading で開き、両方を読む。タブは URL 
 }) => {
   const server = new FakeSendo();
   await open(page, server);
+  // 起動したときに、サイドバーの入口の印のために 1 回読む（7）
+  await expect.poll(() => healthRequests(server).length).toBe(1);
   await page.getByRole("link", { name: "Dashboard", exact: true }).click();
   await expect(page).toHaveURL(/\/dashboard$/);
   await expect(tab(page, "Reading")).toHaveAttribute("aria-selected", "true");
@@ -122,7 +124,7 @@ test("サイドバーから Reading で開き、両方を読む。タブは URL 
   // 開くと、どちらのタブでも集計と指標の両方を読む。範囲の表示はタブの上に 1 つだけ
   await expect(main(page).locator(".scope")).toHaveText(/Workspaces:\s*All/);
   await expect(main(page).locator(".scope")).toHaveCount(1);
-  expect(healthRequests(server)).toHaveLength(1);
+  expect(healthRequests(server)).toHaveLength(2);
   expect(summaryCount(server)).toBe(3);
 
   await periods.getByRole("button", { name: "7d" }).click();
@@ -136,7 +138,7 @@ test("サイドバーから Reading で開き、両方を読む。タブは URL 
   await expect(main(page).locator(".scope")).toHaveCount(1);
   expect(await page.evaluate(() => history.length)).toBe(length);
   // タブを替えても指標は読み直さない
-  expect(healthRequests(server)).toHaveLength(1);
+  expect(healthRequests(server)).toHaveLength(2);
 
   // 戻るで前のタブに戻らない（置き換えたので、Dashboard の前の画面に戻る）
   await page.goBack();
@@ -461,6 +463,8 @@ test("購読を移す操作が残っている間は読まず、送り終えた�
     workspaceId: home.id,
   });
   await open(page, server, "/manage");
+  // 起動したときに、サイドバーの入口の印のために 1 回読む（7）
+  await expect.poll(() => healthRequests(server).length).toBe(1);
   server.onRequest = async (path) => {
     if (path.startsWith("PATCH /feeds/")) throw new TypeError("offline");
   };
@@ -477,13 +481,14 @@ test("購読を移す操作が残っている間は読まず、送り終えた�
   await expect(
     panel(page).getByText("Sendo に届かないため、対処の要る問題を表示できません。"),
   ).toBeVisible();
-  expect(healthRequests(server)).toHaveLength(0);
+  expect(healthRequests(server)).toHaveLength(1);
 
   server.onRequest = null;
   await panel(page).getByRole("button", { name: "Retry", exact: true }).click();
   await expect(panel(page)).toContainText("All clear");
   expect(server.feeds.get(feed.id)?.workspaceId).toBe(work.id);
-  expect(healthRequests(server)).toHaveLength(1);
+  // Dashboard の読み込みのほか、印は Dashboard を開いている間は読まない
+  expect(healthRequests(server)).toHaveLength(2);
 });
 
 test("400 はその文、401 はログインし直す表示、形の違う答えは届かないときと同じに出す", async ({

@@ -9,6 +9,8 @@ import { feedName } from "@sendo-reader/core";
 import { formatDuration, truncate } from "./format";
 import { formatWorst } from "./health-events";
 
+export { issueCount } from "./issues-mark.svelte";
+
 /**
  * Dashboard の Issues のタブ（docs/decisions/dashboard-issues.md）の書き方。sendo が決めた利用者の指標ごとの
  * 今の判定を、数えて書くだけにし、判定し直さない（全体の結論とカードの状態のバッジは、System の Health の
@@ -56,23 +58,6 @@ export function issueSection(metric: string): IssueSection | null {
 /** 区画の見出しの要素の id（カードを押したときの移り先。2） */
 export function issueHeadingId(metric: string): string | null {
   return issueSection(metric) === null ? null : `dashboard-issue-${metric}`;
-}
-
-/**
- * タブの名前に添える数（1）。危険と注意の指標の数の和。unknown と知らない状態は数えない。tone は、危険があれば
- * danger、注意だけなら warning。危険も注意もなければ null（数を出さない）
- */
-export function issueCount(
-  health: readonly UserHealthMetric[],
-): { count: number; tone: "danger" | "warning" } | null {
-  let critical = 0;
-  let warning = 0;
-  for (const item of health) {
-    if (item.state === "critical") critical++;
-    else if (item.state === "warning") warning++;
-  }
-  if (critical + warning === 0) return null;
-  return { count: critical + warning, tone: critical > 0 ? "danger" : "warning" };
 }
 
 /**

@@ -1,8 +1,11 @@
 <script lang="ts">
   import { type Feed, feedName } from "@sendo-reader/core";
+  import { untrack } from "svelte";
   import { account } from "../lib/account";
   import { AdminEntry, showsAdminEntry } from "../lib/admin-entry.svelte";
   import { useReader } from "../lib/context";
+  import { type DashboardScope, resolveScope, scopeKey } from "../lib/dashboard-scope";
+  import { issuesMarkLabel } from "../lib/issues-mark.svelte";
   import type { ListProgress } from "../lib/list.svelte";
   import { prefs } from "../lib/prefs.svelte";
   import { handleLink, router, type View, viewHref } from "../lib/router.svelte";
@@ -39,6 +42,66 @@
     if (userId === null) return;
     return adminEntry.start();
   });
+
+  /**
+   * Dashboard の入口の印（docs/decisions/dashboard-issues.md の 7）。読む時機をここで知らせ、印は答えを待たずに
+   * 足す。範囲は Dashboard と同じ（同期で手元の一覧を読み直している間は前の範囲のまま）
+   */
+  const issuesMark = reader.issuesMark;
+  let markScope = $state.raw<DashboardScope | null>(null);
+  $effect(() => {
+    const next = resolveScope({
+      selected: reader.workspaceIds,
+      inherited: reader.workspaceSelectionInherited,
+      ready: reader.workspaceDataReady,
+      workspaces: reader.workspaces,
+    });
+    if (next === "keep") return;
+    untrack(() => {
+      if (scopeKey(next) !== scopeKey(markScope)) markScope = next;
+    });
+  });
+  // 範囲かユーザーが替わったら、印を消して読み直す。読まない範囲（0 件選択など）では、印を出さない
+  $effect(() => {
+    const current = markScope;
+    const user = userId;
+    untrack(() =>
+      issuesMark.setRequest(
+        user !== null && current !== null && (current.kind === "all" || current.kind === "ids")
+          ? { key: JSON.stringify([user, scopeKey(current)]), userId: user, scope: current }
+          : null,
+      ),
+    );
+  });
+  // 購読を移す操作かやめる操作が残っている間は読まず、送り終えたら読む（Dashboard と同じ確かめ方）
+  let markPendingCheck = 0;
+  $effect(() => {
+    void reader.articlesVersion;
+    void reader.status?.pending;
+    void reader.status?.syncing;
+    if (userId === null) return;
+    const check = ++markPendingCheck;
+    reader.client.hasPendingScopeChanges().then(
+      (pending) => {
+        if (check === markPendingCheck) issuesMark.setPending(pending);
+      },
+      () => {
+        // 確かめられない（版の違うタブなど）ときは、読む（読めなければ印を出さない）
+        if (check === markPendingCheck) issuesMark.setPending(false);
+      },
+    );
+  });
+  // 画面が前に戻ったとき（前に読み始めてから 15 分以上たっていれば読む）。online と一定の間隔では読まない
+  $effect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === "visible") issuesMark.visible();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  });
+  // ログアウトとユーザーの切り替えで、手元を消したら印も消す
+  $effect(() => reader.client.onCleared(() => issuesMark.discard()));
+  const mark = $derived(issuesMark.mark);
 
   export async function focusAfterOpening(isOpen: () => boolean) {
     const element = nav;
@@ -358,7 +421,26 @@
       {@render item({ kind: "manage" }, "Manage feeds", 0, "rss")}
       {@render item({ kind: "manageTags" }, "Manage semantic tags", 0, "tag")}
       <!-- 読書のふり返り。すべての利用者に出す（docs/decisions/dashboard.md の 1） -->
-      {@render item({ kind: "dashboard" }, "Dashboard", 0, "chart")}
+      <!-- 対処の要る問題（危険と注意の指標）があれば、その数を印にする（docs/decisions/dashboard-issues.md の 7） -->
+      <a
+        href="/dashboard"
+        title={issuesMarkLabel(mark)}
+        aria-label={mark === null ? undefined : issuesMarkLabel(mark)}
+        aria-current={currentHref === "/dashboard" ? "page" : undefined}
+        data-issues-mark={mark?.count ?? 0}
+        onclick={(e) => handleLink(e, "/dashboard")}
+      >
+        <Icon name="chart" />
+        <span class="name">Dashboard</span>
+        {#if mark !== null}
+          <span
+            class="issues-mark"
+            class:danger={mark.tone === "danger"}
+            class:warning={mark.tone === "warning"}
+            >{mark.count}</span
+          >
+        {/if}
+      </a>
       {#if adminEntry.visible}
         <!-- セルフホストした Sendo の管理者だけに出す入口。Admin のラベルで、ほかの入口と見分ける -->
         <a
@@ -658,6 +740,28 @@
     line-height: 1.4;
   }
 
+  /* 対処の要る問題の数。危険があれば赤、注意だけなら黄（色だけに頼らず、数を出す） */
+  .issues-mark {
+    flex: none;
+    min-width: 1.25rem;
+    padding: 0 0.3125rem;
+    border-radius: 999px;
+    color: var(--on-accent);
+    font-size: 0.75rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.25rem;
+    text-align: center;
+  }
+
+  .issues-mark.danger {
+    background: var(--danger);
+  }
+
+  .issues-mark.warning {
+    background: var(--warning);
+  }
+
   .count {
     flex: none;
     color: var(--muted);
@@ -737,6 +841,17 @@
       justify-content: center;
       min-height: 2.5rem;
       padding: 0.5rem;
+    }
+
+    /* 畳んでいても、対処の要る問題の数はアイコンの右上に出す */
+    .compact .issues-mark {
+      position: absolute;
+      top: 0.125rem;
+      right: 0.125rem;
+      min-width: 1rem;
+      padding: 0 0.25rem;
+      font-size: 0.6875rem;
+      line-height: 1rem;
     }
 
     .compact .folder-icon,

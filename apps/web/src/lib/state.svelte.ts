@@ -12,6 +12,7 @@ import {
 } from "@sendo-reader/core";
 import { ProtocolMismatchError, type ReaderClient } from "@sendo-reader/core/web";
 import { untrack } from "svelte";
+import { IssuesMark } from "./issues-mark.svelte";
 import { takeLoginError } from "./login";
 import {
   chooseWorkspaceSelection,
@@ -115,6 +116,11 @@ export class ReaderState {
    * 読み込み直せることを知らせる（components/LeaveStalled.svelte）
    */
   leaveStalled = $state(false);
+  /**
+   * サイドバーの Dashboard の入口の印（docs/decisions/dashboard-issues.md の 7）。読む時機はサイドバーが知らせ、
+   * Dashboard を開いている間は Dashboard がタブの数を渡す
+   */
+  readonly issuesMark: IssuesMark;
   /** 起動の途中で、版の違うタブのために止まった。番号の合う代表に替わったら、起動し直す */
   #startBlocked = false;
   #workspaceRead = 0;
@@ -138,6 +144,7 @@ export class ReaderState {
     this.client = watchVersionMismatch(client, (error) => {
       this.versionMismatch = error;
     });
+    this.issuesMark = new IssuesMark((userId, query) => this.client.checkUserHealth(userId, query));
     client.onChange((tables) => {
       if (tables.has("workspaces") || tables.has("feeds") || tables.has("folders")) {
         void this.#loadWorkspaceData();
