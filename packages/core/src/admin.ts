@@ -485,7 +485,7 @@ function toCurrentHealth(item: unknown): AdminCurrentHealth {
     value: value.value === null ? null : count(value.value, "health.value"),
     unit: value.unit === null ? null : text(value.unit, "health.unit"),
     judgedAt: nullableTime(value.judgedAt, "health.judgedAt"),
-    description: description(value.description),
+    description: toHealthDescription(value.description),
     targets: list(value.targets, "health.targets").map(toCurrentHealthTarget),
   };
 }
@@ -497,7 +497,7 @@ function toCurrentHealthTarget(item: unknown): AdminCurrentHealthTarget {
     state: text(value.state, "health.target.state"),
     value: value.value === null ? null : count(value.value, "health.target.value"),
     unit: value.unit === null ? null : text(value.unit, "health.target.unit"),
-    description: description(value.description),
+    description: toHealthDescription(value.description),
   };
 }
 
@@ -631,7 +631,7 @@ function toHealthEvent(item: unknown): AdminHealthEvent {
     worstValue:
       value.worstValue === null ? null : count(value.worstValue, "healthEvent.worstValue"),
     unit: value.unit === null ? null : text(value.unit, "healthEvent.unit"),
-    description: description(value.description),
+    description: toHealthDescription(value.description),
   };
 }
 
@@ -708,7 +708,7 @@ export const DESCRIPTION_MAX_CODE_POINTS = 500;
  * 切った印は付けない）。空・空白だけの文字列、ほかの型、項目のない応答（前の版の sendo）は、応答を失敗に
  * せずに null にする
  */
-function description(value: unknown): string | null {
+export function toHealthDescription(value: unknown): string | null {
   if (typeof value !== "string") return null;
   let result = "";
   let points = 0;

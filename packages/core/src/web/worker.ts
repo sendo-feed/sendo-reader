@@ -401,10 +401,10 @@ async function dispatch(
     ) {
       leader.scheduler.requestNow();
     }
-    // 読書の記録を読む前に、sendo のセッションが別のユーザーだと分かり、手元を消してそのユーザーに替えた
-    // （docs/decisions/dashboard.md の 2）。そのユーザーで同期し、画面に新しいユーザーを知らせる
+    // 読書の記録か利用者の指標を読む前に、sendo のセッションが別のユーザーだと分かり、手元を消してそのユーザーに
+    // 替えた（docs/decisions/dashboard.md の 2）。そのユーザーで同期し、画面に新しいユーザーを知らせる
     if (
-      method === "summarizeReading" &&
+      (method === "summarizeReading" || method === "checkUserHealth") &&
       error instanceof ApiError &&
       error.code === ACCOUNT_CHANGED
     ) {

@@ -15,7 +15,8 @@ import { parseXPostSizes, type XPostSize } from "./x-post-size";
  * - /tags/:id        タグで絞った一覧（docs/decisions/tags.md の 6）
  * - /manage          購読の管理（追加、フォルダ、OPML の取り込み）
  * - /manage/tags     Manage semantic tags（タグの候補。docs/decisions/tags.md の 8）
- * - /dashboard?period=<期間> Dashboard（読書のふり返り。docs/decisions/dashboard.md。Today は期間を付けない）
+ * - /dashboard?period=<期間>&tab=issues Dashboard（読書のふり返りと、対処の要る問題。docs/decisions/dashboard.md。
+ *                    Today は期間を、Reading はタブを付けない）
  * - /system          System（sendo の管理者だけ。docs/decisions/system.md）
  * - /add             ブックマークレットから渡されたページを追加
  * - /settings        設定（アクセストークンと OAuth の許可。docs/decisions/account.md）
@@ -224,11 +225,24 @@ class Router {
 
   /**
    * Dashboard の期間を替える（docs/decisions/dashboard.md の 4）。null は Today で、クエリに付けない。打つたびに
-   * 履歴を足さないよう、探す言葉と同じく置き換える
+   * 履歴を足さないよう、探す言葉と同じく置き換える。選んでいるタブは残す
    */
   setDashboardPeriod(period: string | null): void {
+    this.#replaceDashboard(period, this.url.searchParams.get("tab"));
+  }
+
+  /**
+   * Dashboard のタブを替える（docs/decisions/dashboard.md の 1）。null は Reading で、クエリに付けない。期間と同じく
+   * 今の履歴の項目を置き換え、期間は残す
+   */
+  setDashboardTab(tab: string | null): void {
+    this.#replaceDashboard(this.url.searchParams.get("period"), tab);
+  }
+
+  #replaceDashboard(period: string | null, tab: string | null): void {
     const next = new URL("/dashboard", location.href);
     if (period !== null) next.searchParams.set("period", period);
+    if (tab !== null) next.searchParams.set("tab", tab);
     history.replaceState({ key: this.#key }, "", next);
     this.#entered = {};
     this.url = next;

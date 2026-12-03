@@ -162,6 +162,7 @@ import {
   type RejectedOperation,
 } from "./sync/queue";
 import { TranslationRequests } from "./translation-requests";
+import { readUserHealth, type UserHealth, type UserHealthQuery } from "./user-health";
 
 /** ログインしたユーザー（JSON）を置く設定の鍵 */
 const USER_KEY = "auth.user";
@@ -1780,7 +1781,26 @@ export class ReaderCore {
    * どれも code が account_changed の ApiError（unauthorized）で投げる。手元には書かず、積んである操作とも
    * 関わらないので、同期の列には並ばない
    */
-  async summarizeReading(userId: string, query: ReadingSummaryQuery): Promise<ReadingSummary> {
+  summarizeReading(userId: string, query: ReadingSummaryQuery): Promise<ReadingSummary> {
+    return this.#readForUser(userId, (session) => readReadingSummary(this.#api, query, session));
+  }
+
+  /**
+   * 利用者の健全性の指標の今の判定を sendo から読む（Dashboard の Issues のタブ。
+   * docs/decisions/dashboard-issues.md の 8）。手元には置かない。読む前の確かめと、ユーザーが替わったときの扱いは
+   * summarizeReading と同じ（どれも code が account_changed の ApiError（unauthorized）で投げる）
+   */
+  checkUserHealth(userId: string, query: UserHealthQuery): Promise<UserHealth> {
+    return this.#readForUser(userId, (session) => readUserHealth(this.#api, query, session));
+  }
+
+  /**
+   * sendo にしかないものを、画面が読み始めたときのユーザー（userId）として読む（Dashboard の画面。
+   * docs/decisions/dashboard.md の 2）。手元のユーザーが userId でなければ読まない。読む前に sendo のセッションの
+   * ユーザーを確かめ、違えば手元を消してそのユーザーに替える。読んでいる途中に手元の DB を消したか、手元のユーザーが
+   * 替わったら、答えを返さない
+   */
+  async #readForUser<T>(userId: string, read: (session: AbortSignal) => Promise<T>): Promise<T> {
     this.#requireSignedIn();
     const session = this.#session.signal;
     const current = () => !session.aborted && this.#user?.id === userId;
@@ -1792,15 +1812,15 @@ export class ReaderCore {
       throw error;
     }
     if (!current()) throw sessionEnded();
-    let summary: ReadingSummary;
+    let result: T;
     try {
-      summary = await readReadingSummary(this.#api, query, session);
+      result = await read(session);
     } catch (error) {
       if (!current()) throw sessionEnded();
       throw error;
     }
     if (!current()) throw sessionEnded();
-    return summary;
+    return result;
   }
 
   /**
