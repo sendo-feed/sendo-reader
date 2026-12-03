@@ -43,9 +43,15 @@
     { now: () => Date.now(), timeZone: deviceTimeZone },
   );
 
-  const issuesLoader = new IssuesLoader((userId, query) =>
-    reader.client.checkUserHealth(userId, query),
-  );
+  const issuesLoader = new IssuesLoader((userId, query) => {
+    // Dashboard の読み込みも、サイドバーの入口の印の 15 分を数える時刻に入れる（dashboard-issues.md の 7）
+    reader.issuesMark.dashboardStarted();
+    return reader.client.checkUserHealth(userId, query);
+  });
+
+  // 開いている間は、入口の印の裏の読み込みを止め、印を Issues のタブの数と同じにする（dashboard-issues.md の 7）
+  $effect(() => reader.issuesMark.attachDashboard());
+  $effect(() => reader.issuesMark.showDashboard(issuesLoader.health));
 
   const period = $derived(parsePeriod(router.url.searchParams.get("period")));
 
