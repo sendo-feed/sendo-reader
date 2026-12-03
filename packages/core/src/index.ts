@@ -119,6 +119,7 @@ export type {
   SavedPage,
   SettingItem,
   SettingsChange,
+  SitemapBaseline,
   Table,
   Tag,
   TagCount,

@@ -18,6 +18,7 @@ describe("フィードの取得時刻", () => {
     expect(await core.getFeedFetchTimes(feed.id)).toEqual({
       lastFetchedAt: null,
       lastSuccessfulFetchAt: null,
+      sitemap: null,
     });
 
     server.unsubscribe(feed.id);
@@ -36,6 +37,88 @@ describe("フィードの取得時刻", () => {
 
     expect(await core.refreshFeedFetchTimes(feed.id)).toBeNull();
     expect(await core.getFeedFetchTimes(feed.id)).toBeNull();
+  });
+});
+
+describe("サイトマップの方式のフィードの基準（sendo の page-feed-sitemaps.md の 15）", () => {
+  test("基準を取得時刻と一緒に読んで手元に置き、基準ができたら置き換える", async () => {
+    const { server, core } = await setup();
+    const feed = server.subscribe({ url: "https://block.example/news" });
+    feed.sitemap = { baselineAt: null, urlCount: null, prefixes: ["/inside/"] };
+    await core.sync();
+
+    const waiting = { baselineAt: null, urlCount: null, prefixes: ["/inside/"] };
+    expect((await core.refreshFeedFetchTimes(feed.id))?.sitemap).toEqual(waiting);
+    expect((await core.getFeedFetchTimes(feed.id))?.sitemap).toEqual(waiting);
+
+    const baselineAt = Date.parse("2026-12-01T00:00:00.000Z");
+    feed.lastFetchedAt = baselineAt;
+    feed.sitemap = { baselineAt, urlCount: 266, prefixes: ["/inside/", "/news/"] };
+    const ready = { baselineAt, urlCount: 266, prefixes: ["/inside/", "/news/"] };
+    expect(await core.refreshFeedFetchTimes(feed.id)).toEqual({
+      lastFetchedAt: baselineAt,
+      lastSuccessfulFetchAt: null,
+      sitemap: ready,
+    });
+    expect((await core.getFeedFetchTimes(feed.id))?.sitemap).toEqual(ready);
+  });
+
+  test("件数が 0 の基準も、そのまま置く", async () => {
+    const { server, core } = await setup();
+    const feed = server.subscribe({ url: "https://block.example/news" });
+    feed.sitemap = { baselineAt: server.now, urlCount: 0, prefixes: ["/inside/"] };
+    await core.sync();
+
+    await core.refreshFeedFetchTimes(feed.id);
+    expect((await core.getFeedFetchTimes(feed.id))?.sitemap).toEqual({
+      baselineAt: server.now,
+      urlCount: 0,
+      prefixes: ["/inside/"],
+    });
+  });
+
+  test("基準を返さない前の版の sendo では、基準なしとして取得時刻だけを置く", async () => {
+    const { server, core } = await setup();
+    const feed = server.subscribe({ url: "https://block.example/news" });
+    feed.sitemap = { baselineAt: server.now, urlCount: 266, prefixes: ["/inside/"] };
+    feed.lastFetchedAt = server.now;
+    server.sitemapBaselineSupported = false;
+    await core.sync();
+
+    expect(await core.refreshFeedFetchTimes(feed.id)).toEqual({
+      lastFetchedAt: server.now,
+      lastSuccessfulFetchAt: null,
+      sitemap: null,
+    });
+  });
+
+  test("読み直しが届かなければ、手元の基準は前回の記録のまま", async () => {
+    const { server, core } = await setup();
+    const feed = server.subscribe({ url: "https://block.example/news" });
+    feed.sitemap = { baselineAt: server.now, urlCount: 266, prefixes: ["/inside/"] };
+    await core.sync();
+    await core.refreshFeedFetchTimes(feed.id);
+
+    feed.sitemap = { baselineAt: server.now, urlCount: 300, prefixes: ["/inside/"] };
+    server.onRequest = async (path) => {
+      if (path === "GET /feeds") throw new TypeError("offline");
+    };
+    await expect(core.refreshFeedFetchTimes(feed.id)).rejects.toThrow();
+    expect((await core.getFeedFetchTimes(feed.id))?.sitemap).toEqual({
+      baselineAt: server.now,
+      urlCount: 266,
+      prefixes: ["/inside/"],
+    });
+  });
+
+  test("形の合わない基準は、基準なしとして扱う", async () => {
+    const { parseSitemapBaseline } = await import("../src/online");
+    expect(parseSitemapBaseline(null)).toBeNull();
+    expect(parseSitemapBaseline({ baselineAt: null, urlCount: null })).toBeNull();
+    expect(parseSitemapBaseline({ baselineAt: null, urlCount: null, prefixes: [] })).toBeNull();
+    expect(
+      parseSitemapBaseline({ baselineAt: "not a time", urlCount: -1, prefixes: ["/a/", 3] }),
+    ).toEqual({ baselineAt: null, urlCount: null, prefixes: ["/a/"] });
   });
 });
 

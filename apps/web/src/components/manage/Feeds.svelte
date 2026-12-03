@@ -15,6 +15,7 @@
   import { describeError } from "../../lib/errors";
   import { formatArticleAge, formatDate, formatDateTime } from "../../lib/format";
   import { notificationSuggestion } from "../../lib/notification-suggestion.svelte";
+  import { sitemapBaselineText } from "../../lib/sitemap-baseline";
   import { unsubscribeConfirmText } from "../../lib/unsubscribe";
   import Dialog from "../Dialog.svelte";
   import Icon from "../Icon.svelte";
@@ -466,7 +467,14 @@
             <dd>{@render fetchTime(fetchTimes.lastFetchedAt)}</dd>
             <dt>Last successful fetch</dt>
             <dd>{@render fetchTime(fetchTimes.lastSuccessfulFetchAt)}</dd>
+            {#if fetchTimes.sitemap !== null && fetchTimes.sitemap.baselineAt !== null}
+              <dt>Sitemap baseline</dt>
+              <dd>{@render fetchTime(fetchTimes.sitemap.baselineAt)}</dd>
+            {/if}
           </dl>
+          {#if fetchTimes.sitemap !== null}
+            <p class="sitemap-baseline">{sitemapBaselineText(fetchTimes.sitemap)}</p>
+          {/if}
         {:else if fetchTimesStatus === "loading"}
           <p class="fetch-times-note" role="status">取得時刻を確認しています…</p>
         {/if}
@@ -730,6 +738,11 @@
 
   .fetch-times-note {
     font-size: 0.875rem;
+  }
+
+  .sitemap-baseline {
+    font-size: 0.875rem;
+    overflow-wrap: anywhere;
   }
 
   .notifications,

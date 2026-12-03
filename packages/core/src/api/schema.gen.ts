@@ -710,7 +710,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 購読しているフィードの一覧 */
+        /**
+         * 購読しているフィードの一覧
+         * @description サイトマップの方式のフィードには、基準（sitemap）を付ける。基準は差分同期と MCP には載せない（取得のたびに件数が変わりうるため）ので、購読の管理の画面を開いたときにここで読む
+         */
         get: {
             parameters: {
                 query?: never;
@@ -727,7 +730,7 @@ export interface paths {
                     };
                     content: {
                         "application/json": {
-                            items: components["schemas"]["Feed"][];
+                            items: components["schemas"]["FeedListItem"][];
                         };
                     };
                 };
@@ -4244,6 +4247,21 @@ export interface components {
                 } | null;
             } | null;
         };
+        FeedListItem: components["schemas"]["Feed"] & {
+            sitemap: components["schemas"]["SitemapBaseline"];
+        };
+        /** @description サイトマップの方式のフィードの基準。ほかのフィードは null */
+        SitemapBaseline: {
+            /**
+             * Format: date-time
+             * @description 基準ができた時刻。基準ができた時刻と、この購読をした時刻（createdAt）の遅いほう。基準がまだなければ（購読して最初の取得の前、または誰も購読しない間に片付けで基準を消したあと）null
+             */
+            baselineAt: string | null;
+            /** @description 今のサイトマップの件数。最後に最後まで読めた回の、区切りに合う URL の件数。基準がまだないか、まだ数えていなければ null */
+            urlCount: number | null;
+            /** @description 区切り（同じ区切りと、ほかの区切りに含まれる長い区切りを除いて並べ替えたもの） */
+            prefixes: string[];
+        } | null;
         UpdateFeedRequest: {
             /** @description null ならフォルダなしにする */
             folderId?: string | null;
