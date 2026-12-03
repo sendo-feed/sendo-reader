@@ -1,12 +1,12 @@
 # UI とツール
 
 - 状態：提案中
-- 関連：[ローカルファースト](local-first.md)、[記事の翻訳](translation.md)、[コンテナ版](container.md)、[速さの予算](performance.md)、[記事の中の埋め込み](embeds.md)、[通知](notifications.md)、[プッシュの受信と、押したとき](push-receive.md)、[タグ](tags.md)、[設定の同期](settings.md)、sendo の[テックスタック](https://github.com/sendo-feed/sendo/blob/main/docs/decisions/tech-stack.md)、[技術構成](https://github.com/sendo-feed/sendo/blob/main/docs/tech-deck.md)（4・7・8 の未決事項 1・6）
+- 関連：[ローカルファースト](local-first.md)、[記事の翻訳](translation.md)、[コンテナ版](container.md)、[速さの予算](performance.md)、[記事の中の埋め込み](embeds.md)、[記事の PDF](pdf.md)、[通知](notifications.md)、[プッシュの受信と、押したとき](push-receive.md)、[タグ](tags.md)、[設定の同期](settings.md)、sendo の[テックスタック](https://github.com/sendo-feed/sendo/blob/main/docs/decisions/tech-stack.md)、[技術構成](https://github.com/sendo-feed/sendo/blob/main/docs/tech-deck.md)（4・7・8 の未決事項 1・6）
 
 ## 決定
 
 1. **UI は Svelte 5 ＋ Vite で作る。** SvelteKit は使わず、SPA にする。画面の切り替えは、History API を使う小さな自前のルーターで行う。
-   - **読み込み直しても、戻る・進むでも、同じ画面の同じ位置に戻る。** 最初に[ワークスペースの表示範囲](workspaces.md)を照合し、範囲内の画面だけを復元する。どの画面か（一覧、探す言葉、開いている記事、Dashboard のタブと期間。[Dashboard の画面](dashboard.md)の 1、4）は URL に、その画面のどこを見ていたか（一覧と記事の位置）は履歴の項目（`history.state`）に持つ。記事の画面では、訳文と原文のどちらを出しているかも、記事の位置と一緒に持つ（[記事の翻訳](translation.md)の 3）。記事の位置には、記事の中の X の投稿の幅と高さも持つ（[記事の中の埋め込み](embeds.md)の 5）。通知の URL で読み込み直した文書の 1 つ前の記事の項目だけは、最初に戻ったときに記事を閉じて一覧にする（[プッシュの受信と、押したとき](push-receive.md)の 3）
+   - **読み込み直しても、戻る・進むでも、同じ画面の同じ位置に戻る。** 最初に[ワークスペースの表示範囲](workspaces.md)を照合し、範囲内の画面だけを復元する。どの画面か（一覧、探す言葉、開いている記事、Dashboard のタブと期間。[Dashboard の画面](dashboard.md)の 1、4）は URL に、その画面のどこを見ていたか（一覧と記事の位置）は履歴の項目（`history.state`）に持つ。記事の画面では、訳文と原文のどちらを出しているかも、記事の位置と一緒に持つ（[記事の翻訳](translation.md)の 3）。記事の位置には、記事の中の X の投稿の幅と高さも持つ（[記事の中の埋め込み](embeds.md)の 5）。PDF を出している記事の位置は、何ページ目かとそのページの中の割合で持つ（[記事の PDF](pdf.md)の 8）。通知の URL で読み込み直した文書の 1 つ前の記事の項目だけは、最初に戻ったときに記事を閉じて一覧にする（[プッシュの受信と、押したとき](push-receive.md)の 3）
    - 一覧の位置は、見出しのすぐ下の記事で覚える。その記事が一覧から消えていたら（未読だけの一覧で読んだ）、並び順で次の記事から出す。位置に戻すときに飛び越えた記事は、既読にしない
    - 同じ一覧の中で記事を開く・閉じるとき（戻る・進むで開く・閉じるときも含む）は、広い画面では一覧の位置を動かさない（開いた記事の行は見えるところまで動かす）。一覧と記事を並べて出しているので、記事を読みながら動かした一覧を、閉じたときに前の位置へ戻さない。狭い画面では、記事の間は一覧が隠れるので、閉じたら記事を開く前の位置に戻す（6）
    - 一覧の表示の設定（未読だけ）は URL に入れず、一覧ごとの設定として持つ（[設定の同期](settings.md)）。メニューや確かめの窓など、その場かぎりの表示も入れない

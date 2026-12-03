@@ -1,11 +1,11 @@
 # ローカルファースト
 
 - 状態：提案中
-- 関連：[Dashboard の画面](dashboard.md)、[Dashboard の Issues](dashboard-issues.md)、[閲覧の記録](activity.md)、[UI とツール](ui.md)、[タグ](tags.md)、[記事の翻訳](translation.md)、[コンテナ版](container.md)、[アカウントの画面](account.md)、[System の画面](system.md)、[画像](images.md)、[記事の中の埋め込み](embeds.md)、[通知](notifications.md)、sendo の[差分同期](https://github.com/sendo-feed/sendo/blob/main/docs/decisions/sync.md)・[ユーザーと認証](https://github.com/sendo-feed/sendo/blob/main/docs/decisions/accounts.md)・[古い記事の片付け](https://github.com/sendo-feed/sendo/blob/main/docs/decisions/retention.md)、[技術構成](https://github.com/sendo-feed/sendo/blob/main/docs/tech-deck.md)（方針 03・06）
+- 関連：[Dashboard の画面](dashboard.md)、[Dashboard の Issues](dashboard-issues.md)、[閲覧の記録](activity.md)、[UI とツール](ui.md)、[タグ](tags.md)、[記事の翻訳](translation.md)、[コンテナ版](container.md)、[アカウントの画面](account.md)、[System の画面](system.md)、[画像](images.md)、[記事の中の埋め込み](embeds.md)、[記事の PDF](pdf.md)、[通知](notifications.md)、sendo の[差分同期](https://github.com/sendo-feed/sendo/blob/main/docs/decisions/sync.md)・[ユーザーと認証](https://github.com/sendo-feed/sendo/blob/main/docs/decisions/accounts.md)・[古い記事の片付け](https://github.com/sendo-feed/sendo/blob/main/docs/decisions/retention.md)、[技術構成](https://github.com/sendo-feed/sendo/blob/main/docs/tech-deck.md)（方針 03・06）
 
 ## 決定
 
-1. **ローカルファーストで動く。** 画面はネットワークを待たない。読み書きは手元の SQLite に対して行い、sendo とは同期で揃える。例外は、sendo にしかないものを扱うアカウントの画面（トークンと許可の管理、OAuth の許可の画面）で、[アカウントの画面](account.md)で決める。記事の翻訳を頼む操作も、sendo が訳すので、sendo に届かないとできない（[記事の翻訳](translation.md)の 6）。この端末で通知を受ける操作（Settings と、ベルを付けたときの勧め）も、sendo とプッシュサービスに届かないとできない（[通知](notifications.md)の 1・3）。タグの候補の一覧、候補の却下、タグを作ることも、sendo に届かないとできない（[タグ](tags.md)の 4）。sendo の管理者が裏の仕事の実行状況を見る System の画面も、sendo に届かないと見られない（[System の画面](system.md)の 2）。読んだ記事と時間をふり返り、対処の要る問題（購読とベル）を見る Dashboard の画面も、sendo に届かないと見られない（[Dashboard の画面](dashboard.md)の 2、[Dashboard の Issues](dashboard-issues.md)の 8）。サイドバーの Dashboard の入口に対処の要る問題の印を付けるため、起動したときなどに裏で sendo に聞く（[Dashboard の Issues](dashboard-issues.md)の 7）。画面は答えを待たず、届かなければ印を出さない。
+1. **ローカルファーストで動く。** 画面はネットワークを待たない。読み書きは手元の SQLite に対して行い、sendo とは同期で揃える。例外は、sendo にしかないものを扱うアカウントの画面（トークンと許可の管理、OAuth の許可の画面）で、[アカウントの画面](account.md)で決める。記事の翻訳を頼む操作も、sendo が訳すので、sendo に届かないとできない（[記事の翻訳](translation.md)の 6）。PDF の記事の PDF も、開いたときに sendo から取るので、sendo に届かないと出せない（[記事の PDF](pdf.md)の 3）。画面は、取れなければ抜いた文字の全文を出す。この端末で通知を受ける操作（Settings と、ベルを付けたときの勧め）も、sendo とプッシュサービスに届かないとできない（[通知](notifications.md)の 1・3）。タグの候補の一覧、候補の却下、タグを作ることも、sendo に届かないとできない（[タグ](tags.md)の 4）。sendo の管理者が裏の仕事の実行状況を見る System の画面も、sendo に届かないと見られない（[System の画面](system.md)の 2）。読んだ記事と時間をふり返り、対処の要る問題（購読とベル）を見る Dashboard の画面も、sendo に届かないと見られない（[Dashboard の画面](dashboard.md)の 2、[Dashboard の Issues](dashboard-issues.md)の 8）。サイドバーの Dashboard の入口に対処の要る問題の印を付けるため、起動したときなどに裏で sendo に聞く（[Dashboard の Issues](dashboard-issues.md)の 7）。画面は答えを待たず、届かなければ印を出さない。
 2. **同期とローカル DB のロジックは、すべて `packages/core` に置く。** core は UI のフレームワークにも `apps/` にも依存しない。SQLite には core の DB の窓口（インターフェース）越しに触れ、Web の実装（下の Wasm）と、ネイティブの実装（Capacitor で包むとき）を差し替えられるようにする。スキーマとマイグレーションは SQL で書き、どのプラットフォームでも同じにする。
 3. **同期は sendo の[差分同期](https://github.com/sendo-feed/sendo/blob/main/docs/decisions/sync.md)に従う。** 決まりはそちらが正で、ここには書き写さない。reader の側では、特に次を守る。
    - カーソルの中身は解釈せず、受け取ったものをそのまま送り返す
@@ -47,6 +47,7 @@
 
 - 記事の本文は、sendo の[記事の本文](https://github.com/sendo-feed/sendo/blob/main/docs/decisions/content.md)に従い、記事ごとに取得する。フィード本文とページから抽出した全文を手元の別々の表に置き、記事を削除したときに一緒に消す。
 - 記事を開いたら手元の本文を読み、取得済みの全文はオフラインでも表示する。手元に全文がなければ、フィード本文か要約を出し（フィード本文が手元になければ、取得中は要約を出す）、そのあとに開いている記事の全文を取得する（sendo は全文の抽出を常に動かすので、使えるかどうかは確かめない。[コンテナ版](container.md)の 8）。全文取得に失敗したときも、表示中の本文か要約を残す。訳文のある記事（本文を訳さなかった記事を除く）は、全文ではなく訳した本文を取り、全文は原文に切り替えたときに取る（[記事の翻訳](translation.md)の 3、9）。
+- PDF の記事（sendo の[記事の本文](https://github.com/sendo-feed/sendo/blob/main/docs/decisions/content.md)の 27〜30）は、全文の位置に、PDF.js で描いた PDF を出す。PDF は開いたときに取り、先に取らず、手元に置かない。先に取るのは、ほかの記事と同じく全文（PDF から抜いた文字）だけ。決まりは[記事の PDF](pdf.md)
 - **未読の記事の全文を、これから読む順に先に取っておく。** 開いたときに全文を待たせず、オフラインでも読めるようにする。
   - 同期を終えたあとに、裏で、未読の記事の全文を 1 件ずつ取る。1 回の同期のあとに頼むのは決まった件数までにし（頼んだ数で数え、途中の同期で届いた記事もその中に入る）、続きは次の同期のあとに取る。全文をまだ抜いていない記事は、sendo がそのリクエストの中で元のサイトに取りにいく（sendo の[記事の本文](https://github.com/sendo-feed/sendo/blob/main/docs/decisions/content.md)の 10・17）ので、まとめて一度に頼まない
   - 1 件取るたびに、手元から次の 1 件を選び直す（最初に選んだ一覧を上から取らない）。既読になった記事は選ばれず、途中の同期で届いた記事も同じ回に入る。既読は、この端末なら操作したとき、ほかの端末なら同期で届いたときに、手元に入る。その回で取れなかった記事は、その回では選び直さない
@@ -81,10 +82,11 @@
   - インラインのスクリプトと `eval` を許さない。ほかのオリジンへの通信を許さないので、手元のデータを `fetch` で外に送れない
   - 例外は、記事の中の埋め込み（X の投稿、YouTube の動画）の隔離フレームのオリジン 1 つだけを、`frame-src` で iframe に許すこと（[記事の中の埋め込み](embeds.md)の 2）。埋め込みのサービスが増えても、許すのはこの 1 つのままにし、サービスのオリジンは reader の CSP に足さない。X のスクリプトと YouTube のプレイヤーは隔離フレームの中で動き、reader のオリジンでは動かない。隔離フレームに渡すのは、X は投稿の ID とテーマ、YouTube は動画の ID だけにする
   - 通知の WebSocket（同期の通知と、System の画面の状態の通知。[System の画面](system.md)の 3）は、同じオリジンの `wss:`（手元は `ws:`）につなぐ。CSP Level 3 では、`connect-src 'self'` が同じホストとポートの `ws:` ／ `wss:` も許すので、CSP は緩めない。本番の CSP のまま、Playwright（Chromium）でつながることを確かめる。`'self'` を `wss:` に当てないブラウザでは接続が止められ、定期同期（System の画面は 15 秒ごとの読み直し）だけで動く
+  - 記事の PDF を描く PDF.js のためにも緩めない。PDF.js のワーカーは、下の Trusted Types のワーカーのポリシーで画面の側が作り、PDF の中のスクリプトと XFA は使わない（[記事の PDF](pdf.md)の 4）
   - 記事のサムネイルやフィードのアイコンのために、`img-src` は緩めない。画像は sendo が中継し、同じオリジン（`/api/v1/images`）から読む（[画像](images.md)）
   - ほかに緩める必要が出たら、そのときに範囲を決めてこのファイルを直す
   - 手元の dev サーバーだけは、2 つ緩める。Vite が開発中の CSS を `<style>` で差し込むので `style-src` に `'unsafe-inline'` を足し、Vite のエラーの表示が `innerHTML` を使うので Trusted Types を強制しない。それ以外（ほかのオリジンへの通信、インラインのスクリプト、`eval` を許さない）は本番と同じにする。本番と同じヘッダーは、本番のビルドを `vite preview` と Playwright で開いて確かめる
-- **Trusted Types を強制する**（`require-trusted-types-for 'script'`）。許すポリシーは、Svelte が作るもの（`svelte-trusted-html`）と、ワーカーの URL を自分のオリジンに限るものだけにする。対応していないブラウザでは効かないので、ほかの対策と重ねる。
+- **Trusted Types を強制する**（`require-trusted-types-for 'script'`）。許すポリシーは、Svelte が作るもの（`svelte-trusted-html`）と、ワーカーの URL を自分のオリジンに限るもの（DB のワーカー、Service Worker の登録、記事の PDF を描く PDF.js のワーカーに使う。[記事の PDF](pdf.md)の 4）だけにする。対応していないブラウザでは効かないので、ほかの対策と重ねる。
 - **記事のデータを HTML として出さない。** `{@html}` を使わず、URL は http ／ https を確かめてから `href` に入れる（[UI とツール](ui.md)の守る規約）。
 - **秘密を外に出さない。** sendo が返す秘密（発行したアクセストークンなど）は、画面に一度出すだけにし、手元の DB、ログ、エラーの表示、URL、Service Worker のキャッシュに入れない。画像の URL に付く署名は、sendo が配信用に署名した URL であることを示す。画像の取得にはセッションが要る。
 - **ログアウトで消す。** ログアウトしたら、手元の DB と、画像のキャッシュ（[画像](images.md)の 4）をまとめて消す（決定の 6）。ユーザーが替わって手元の DB を消すときも、同じく消す。この端末の通知の登録、覚えた通知の `tag`、出ている通知も、同じときに外して消し、アプリのバッジは数え直す（[通知](notifications.md)の 4）。`localStorage` に写したワークスペースの最後の選択（[ワークスペース](workspaces.md)の 2）は、画面が消した知らせを受けたときに消す。
