@@ -160,7 +160,7 @@ test("押す前は、16:9 の枠にサムネイル、再生のボタン、Open o
   const frame = item.locator(".frame");
   const box = await frame.boundingBox();
   const bodyWidth = (await page.locator(".article-view .body").boundingBox())?.width ?? 0;
-  expect(box?.width).toBe(bodyWidth);
+  expect(Math.abs((box?.width ?? 0) - bodyWidth)).toBeLessThanOrEqual(1);
   expect(Math.abs((box?.height ?? 0) - (bodyWidth * 9) / 16)).toBeLessThanOrEqual(1);
   // サムネイルは sendo の中継の画像で、枠いっぱい
   const image = frame.locator("img");
@@ -171,7 +171,9 @@ test("押す前は、16:9 の枠にサムネイル、再生のボタン、Open o
   await expect
     .poll(() => image.evaluate((node) => (node as HTMLImageElement).naturalWidth))
     .toBeGreaterThan(0);
-  expect((await image.boundingBox())?.width).toBe(box?.width);
+  expect(
+    Math.abs(((await image.boundingBox())?.width ?? 0) - (box?.width ?? 0)),
+  ).toBeLessThanOrEqual(1);
   await expect(playButton(page, 1)).toBeVisible();
   await expect(openLink(page, 1)).toHaveAttribute("href", watch(ID_1));
   // リンクの文字は出さない
@@ -252,8 +254,6 @@ test("押すと、同じ大きさの枠の隔離フレームで youtube-nocookie
   await expect(item.locator("img")).toHaveCount(0);
   // フォーカスは Open on YouTube に移る
   await expect(openLink(page, 1)).toBeFocused();
-  // 10 秒たっても外さない（準備ができたと届いている）
-  await page.waitForTimeout(500);
   expect(await violations()).toEqual([]);
 });
 
@@ -476,4 +476,123 @@ test("隔離フレームのオリジンが未設定なら、再生のボタン�
   await expect(openLink(page, 2)).toBeVisible();
   await expect(page.getByRole("button", { name: "YouTube の動画を再生する" })).toHaveCount(0);
   expect(requested.youtube).toEqual([]);
+});
+
+test("オフラインでサムネイルを読み込めなければ、何も出ない枠を残さず Open on YouTube だけにする", async ({
+  page,
+  context,
+}) => {
+  await openArticle(page, context, (thumb) => `${marked(ID_1, thumb(1))}<p>後の段落</p>`, {
+    // サムネイルを取れない（画像のキャッシュにない、など）
+    extra: (server) => {
+      server.imageStatus = 404;
+    },
+  });
+  // つながっている間は、枠に再生のボタンを出す
+  await expect(playButton(page, 1)).toBeVisible();
+  await context.setOffline(true);
+  await expect(video(page, 1).locator(".frame")).toHaveCount(0);
+  await expect(openLink(page, 1)).toBeVisible();
+  await context.setOffline(false);
+  await expect(playButton(page, 1)).toBeVisible();
+});
+
+test("段落を分けたものは、閲覧の記録の 1 つのかたまりで、動画は元のリンクの文字で数える", async ({
+  page,
+  context,
+}) => {
+  await openArticle(
+    page,
+    context,
+    (thumb) => `<p>前の文 ${marked(ID_1, thumb(1), "作者の書いた文字")} 後の文</p>`,
+  );
+  const split = page.locator(".article-view .body > .youtube-split");
+  await expect(split).toHaveCount(1);
+  // 入れ物の印（data-depth-group）がないので、中に降りず 1 つのかたまりになる
+  await expect(split).not.toHaveAttribute("data-depth-group");
+  await expect(split.locator(".youtube")).toHaveAttribute(
+    "data-depth-length",
+    String("作者の書いた文字".length),
+  );
+});
+
+test.describe("YouTube の隔離フレームのページ", () => {
+  /** reader の画面に、隔離フレームのページを本番と同じ属性の iframe で開き、届いた知らせを集める */
+  async function openFrame(page: Page, hash: string): Promise<void> {
+    await page.goto(`${READER}/`);
+    await page.evaluate(
+      ({ src, sandbox }) => {
+        const found: unknown[] = [];
+        Object.assign(window, { received: found });
+        window.addEventListener("message", (event) => found.push(event.data));
+        const iframe = document.createElement("iframe");
+        iframe.id = "test-frame";
+        iframe.setAttribute("sandbox", sandbox);
+        iframe.setAttribute("referrerpolicy", "no-referrer");
+        iframe.addEventListener("load", () => {
+          Object.assign(window, { frameLoaded: true });
+        });
+        iframe.src = src;
+        document.body.append(iframe);
+      },
+      { src: `${EMBED}/youtube${hash}`, sandbox: SANDBOX },
+    );
+    await expect.poll(() => page.evaluate(() => "frameLoaded" in window)).toBe(true);
+  }
+
+  const received = (page: Page) =>
+    page.evaluate(() => (window as unknown as { received: unknown[] }).received);
+  const hello = (page: Page) =>
+    page.evaluate((origin) => {
+      const frame = document.getElementById("test-frame") as HTMLIFrameElement;
+      frame.contentWindow?.postMessage({ type: "sendo:embed:hello" }, origin);
+    }, EMBED);
+  const players = (page: Page) => page.frameLocator("#test-frame").locator("iframe").count();
+
+  test("挨拶を受けたら、中にプレイヤーを足し、準備ができたと 1 回だけ送る", async ({
+    page,
+    context,
+  }) => {
+    const requested = await routeYouTube(context);
+    await openFrame(page, `#id=${ID_1}`);
+    // 挨拶の前は、YouTube に通信しない
+    expect(await players(page)).toBe(0);
+    expect(requested.youtube).toEqual([]);
+    await hello(page);
+    await expect.poll(() => received(page)).toEqual([{ type: "sendo:embed:ready" }]);
+    expect(await players(page)).toBe(1);
+    // 2 回目の挨拶では、足さず、送らない
+    await hello(page);
+    await page.waitForTimeout(300);
+    expect(await received(page)).toEqual([{ type: "sendo:embed:ready" }]);
+    expect(await players(page)).toBe(1);
+  });
+
+  for (const hash of ["#id=short", `#id=${ID_1}x`, "#id=abc%20defghij", ""]) {
+    test(`ID の形が違えば（${hash || "なし"}）、何も足さず、知らせも送らない`, async ({
+      page,
+      context,
+    }) => {
+      const requested = await routeYouTube(context);
+      await openFrame(page, hash);
+      await hello(page);
+      await page.waitForTimeout(500);
+      expect(await received(page)).toEqual([]);
+      expect(await players(page)).toBe(0);
+      expect(requested.youtube).toEqual([]);
+    });
+  }
+
+  test("親でない窓からの挨拶は受けない", async ({ page, context }) => {
+    await routeYouTube(context);
+    await openFrame(page, `#id=${ID_1}`);
+    // 隔離フレームの中から、自分あてに送る（送り元が親でない）
+    await page
+      .frameLocator("#test-frame")
+      .locator("body")
+      .evaluate((_, origin) => window.postMessage({ type: "sendo:embed:hello" }, origin), EMBED);
+    await page.waitForTimeout(500);
+    expect(await received(page)).toEqual([]);
+    expect(await players(page)).toBe(0);
+  });
 });

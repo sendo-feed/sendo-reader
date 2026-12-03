@@ -1,6 +1,7 @@
 <script lang="ts">
   import { toSafeHttpUrl } from "@sendo-reader/core";
   import { tick } from "svelte";
+  import { reloadGuard } from "../lib/reload-guard.svelte";
   import { useYouTubePlayers, type YouTubeVideo } from "../lib/youtube.svelte";
   import { firstImage, textLength, type YouTubeLink } from "../lib/youtube-split";
   import Icon from "./Icon.svelte";
@@ -43,8 +44,22 @@
 
   const playing = $derived(video !== null && video.src !== null);
   const playable = $derived(video !== null && (players?.playable ?? false));
-  /** 枠を出すか。プレイヤーを出しているか、サムネイルか再生のボタンがあれば出す */
-  const framed = $derived(playing || thumbnail !== null || playable);
+  /** サムネイルを読み込めなかった（オフラインで画像のキャッシュにない、など）。その URL */
+  let failedThumbnail = $state<string | null>(null);
+  const showsThumbnail = $derived(
+    thumbnail !== null && thumbnail.src !== undefined && failedThumbnail !== thumbnail.src,
+  );
+  /**
+   * 枠を出すか。プレイヤーを出しているか、サムネイルか再生のボタンがあれば出す。サムネイルを読み込め
+   * なかったときは、ないものとして扱う（何も出ない枠を残さない）
+   */
+  const framed = $derived(playing || showsThumbnail || playable);
+
+  /**
+   * 再生している間は、読み込み直すと消えるものを出している印を付ける（docs/decisions/ui.md の 5）。
+   * 裏で音だけ聞いている間に、新しい版への切り替えで再生が切れないように
+   */
+  $effect(() => (playing ? reloadGuard.hold() : undefined));
 
   async function play(): Promise<void> {
     video?.play();
@@ -74,8 +89,12 @@
           ></iframe>
         {/key}
       {:else}
-        {#if thumbnail !== null}
-          <RemoteImage src={thumbnail.src ?? null} alt={thumbnail.alt ?? ""} />
+        {#if thumbnail !== null && showsThumbnail}
+          <RemoteImage
+            src={thumbnail.src ?? null}
+            alt={thumbnail.alt ?? ""}
+            onfail={() => (failedThumbnail = thumbnail.src ?? null)}
+          />
         {/if}
         {#if playable}
           <button type="button" class="play" aria-label="YouTube の動画を再生する" onclick={play}>
