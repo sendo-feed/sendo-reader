@@ -245,11 +245,10 @@ test("押すと、同じ大きさの枠の隔離フレームで youtube-nocookie
   // 押す前と同じ大きさで、その下の本文は動かない。押す前の形は消える
   const after = await iframe.boundingBox();
   if (after === null) throw new Error("iframe がない");
-  expect({ width: after.width, height: after.height }).toEqual({
-    width: before.width,
-    height: before.height,
-  });
-  expect((await topOf(page, "後の段落")) - after.y).toBe(gap);
+  // 記事を開いたときの動きで小数の位置が揺れるので、1px 未満の差は同じとみなす（動けば枠の高さほど動く）
+  expect(Math.abs(after.width - before.width)).toBeLessThanOrEqual(1);
+  expect(Math.abs(after.height - before.height)).toBeLessThanOrEqual(1);
+  expect(Math.abs((await topOf(page, "後の段落")) - after.y - gap)).toBeLessThanOrEqual(1);
   await expect(playButton(page, 1)).toHaveCount(0);
   await expect(item.locator("img")).toHaveCount(0);
   // フォーカスは Open on YouTube に移る
