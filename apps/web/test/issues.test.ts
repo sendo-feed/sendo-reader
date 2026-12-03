@@ -12,6 +12,7 @@ import {
   bellContent,
   fetchErrorText,
   formatIssueValue,
+  isCandidateSubscribed,
   isNoArticles,
   issueCount,
   issueDescriptions,
@@ -23,6 +24,7 @@ import {
   parseTab,
   scopeLine,
   tabParam,
+  withoutHiddenBells,
 } from "../src/lib/issues";
 import { IssuesLoader, type IssuesRequest } from "../src/lib/issues-loader.svelte";
 
@@ -363,5 +365,139 @@ describe("IssuesLoader", () => {
     expect(loader.health).toBeNull();
     expect(loader.failure).toBeNull();
     expect(loader.loading).toBe(true);
+  });
+});
+
+describe("行の操作", () => {
+  const target = (id: string, state = "warning") => ({
+    target: id,
+    state,
+    value: 5,
+    unit: "notifications",
+    description: null,
+  });
+
+  test("外したベルは、ベルの指標の対象からだけ除き、状態と値は答えのまま", () => {
+    const bells = metric("warning", {
+      metric: "bell-limited",
+      value: 5,
+      targets: [target("b1"), target("b2")],
+    });
+    const hidden = new Set(["b1"]);
+    const shown = withoutHiddenBells(bells, hidden);
+    expect(shown.targets.map((item) => item.target)).toEqual(["b2"]);
+    expect(shown.state).toBe("warning");
+    expect(shown.value).toBe(5);
+    // ベルでない指標は、同じ ID の対象でも除かない
+    const feeds = metric("warning", { targets: [target("b1")] });
+    expect(withoutHiddenBells(feeds, hidden)).toBe(feeds);
+    // 何も外していなければ、そのまま
+    expect(withoutHiddenBells(bells, new Set())).toBe(bells);
+  });
+
+  test("候補は、同じ URL の購読が手元にあるか、この画面で足せたら購読済み。URL はそのままの文字で比べる", () => {
+    const feed = { url: "https://new.example/feed" } as Feed;
+    expect(isCandidateSubscribed("https://new.example/feed", [feed], new Set())).toBe(true);
+    expect(isCandidateSubscribed("https://new.example/feed/", [feed], new Set())).toBe(false);
+    expect(
+      isCandidateSubscribed("https://other.example/", [feed], new Set(["https://other.example/"])),
+    ).toBe(true);
+  });
+});
+
+describe("IssuesLoader の外したベル", () => {
+  async function shown() {
+    const { loader, calls } = harness();
+    loader.setRequest(ALL);
+    loader.setPending(false);
+    calls[0]?.resolve(health("warning"));
+    await flush();
+    return { loader, calls };
+  }
+
+  test("外す操作を送り終えたあとに始めた読み直しの答えで、はじめて覚えを消す", async () => {
+    const { loader, calls } = await shown();
+    loader.hideBell("b1");
+    expect([...loader.hiddenBells]).toEqual(["b1"]);
+    // 書き込みの途中は、送り終えたかを確かめない
+    expect(loader.unsentBells).toBe(0);
+    loader.bellRemovalsPending(new Set());
+    expect(calls).toHaveLength(1);
+
+    loader.bellWritten("b1", true);
+    expect(loader.unsentBells).toBe(1);
+    // 送り終える前に始めた読み直しの答えでは、消さない
+    loader.refresh();
+    loader.bellRemovalsPending(new Set(["b1"]));
+    expect(calls).toHaveLength(2);
+    calls[1]?.resolve(health("warning"));
+    await flush();
+    expect([...loader.hiddenBells]).toEqual(["b1"]);
+
+    // 送り終えたら読み直す。その途中に届いた、前に始めた読み込みの答えでも消さない
+    loader.refresh();
+    loader.bellRemovalsPending(new Set());
+    expect(loader.unsentBells).toBe(0);
+    expect(calls).toHaveLength(4);
+    // 送り終えたあとに始めた読み直しが届かずに失敗しても、隠したまま
+    calls[3]?.reject(new TypeError("offline"));
+    await flush();
+    expect([...loader.hiddenBells]).toEqual(["b1"]);
+    expect(loader.failure).toBe("unreachable");
+
+    loader.refresh();
+    calls[4]?.resolve(health("ok"));
+    await flush();
+    expect([...loader.hiddenBells]).toEqual([]);
+  });
+
+  test("前に始めた読み込みの答えが、送り終えたあとに届いても消さない", async () => {
+    const { loader, calls } = await shown();
+    loader.hideBell("b1");
+    loader.bellWritten("b1", true);
+    loader.refresh();
+    // 送り終えたと確かめた（ここで次の読み直しを始めるので、前の答えは使われない）
+    loader.bellRemovalsPending(new Set());
+    calls[1]?.resolve(health("warning"));
+    await flush();
+    expect([...loader.hiddenBells]).toEqual(["b1"]);
+    calls[2]?.resolve(health("warning"));
+    await flush();
+    expect([...loader.hiddenBells]).toEqual([]);
+  });
+
+  test("購読の所属を変える操作を待っている間は読まず、待ち終えて読んだ答えで消す", async () => {
+    const { loader, calls } = await shown();
+    loader.hideBell("b1");
+    loader.bellWritten("b1", true);
+    loader.setPending(true);
+    loader.bellRemovalsPending(new Set());
+    expect(calls).toHaveLength(1);
+    loader.setPending(false);
+    calls[1]?.resolve(health("warning"));
+    await flush();
+    expect([...loader.hiddenBells]).toEqual([]);
+  });
+
+  test("書けなかったら隠すのをやめる。手元を消したら覚えも消す", async () => {
+    const { loader } = await shown();
+    loader.hideBell("b1");
+    loader.bellWritten("b1", false);
+    expect([...loader.hiddenBells]).toEqual([]);
+
+    loader.hideBell("b2");
+    loader.bellWritten("b2", true);
+    loader.candidateSubscribed("https://new.example/feed");
+    loader.discard();
+    expect([...loader.hiddenBells]).toEqual([]);
+    expect(loader.unsentBells).toBe(0);
+    expect([...loader.subscribedUrls]).toEqual([]);
+  });
+
+  test("候補を足したら、覚えて読み直す", async () => {
+    const { loader, calls } = await shown();
+    loader.candidateSubscribed("https://new.example/feed");
+    expect([...loader.subscribedUrls]).toEqual(["https://new.example/feed"]);
+    expect(calls).toHaveLength(2);
   });
 });

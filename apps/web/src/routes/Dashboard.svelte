@@ -161,6 +161,27 @@
     );
   });
 
+  /**
+   * Issues の行で外したベルの、外す操作を送り終えたかを確かめる（dashboard-issues.md の 6）。外したとき（書き込みを
+   * 終えた）と、同期の様子の未送信の数が変わったときに確かめ直し、送り終えていたら指標を読み直す
+   */
+  let bellCheck = 0;
+  $effect(() => {
+    void reader.status?.pending;
+    void reader.status?.syncing;
+    if (issuesLoader.unsentBells === 0) return;
+    const check = ++bellCheck;
+    reader.client.listPendingBellRemovals().then(
+      (ids) => {
+        if (check === bellCheck) issuesLoader.bellRemovalsPending(new Set(ids));
+      },
+      () => {
+        // 確かめられない（版の違うタブなど）ときは、送り終えたとみなして読む（外したベルを隠したままにしない）
+        if (check === bellCheck) issuesLoader.bellRemovalsPending(new Set());
+      },
+    );
+  });
+
   // 裏から前に戻ったとき、届かなかったあとにつながったときに読み直す（5）。一定の間隔では読み直さない
   $effect(() => {
     const onVisible = () => {
@@ -507,7 +528,7 @@
       <!-- 前の表示を残し、読み直せなかったことを添える（dashboard-issues.md の 8） -->
       {@render issuesUnreachable()}
     {/if}
-    <IssuesContent health={issuesLoader.health} />
+    <IssuesContent health={issuesLoader.health} loader={issuesLoader} />
   {/if}
 {/snippet}
 

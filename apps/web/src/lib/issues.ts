@@ -233,3 +233,27 @@ export function scopeLine(input: {
   if (answer.workspaces.length === 0) return { kind: "empty" };
   return { kind: "names", names: answer.workspaces.map((workspace) => workspace.name) };
 }
+
+/**
+ * 外したベル（6）を除いた指標。ベルの指標（bell-limited）の対象だけを除き、状態と値は答えのままにする（カードの状態と
+ * 値、結論の行、タブの数は、外す操作を送り終えたあとの読み直しまで答えのまま）。ほかの指標はそのまま
+ */
+export function withoutHiddenBells(
+  metric: UserHealthMetric,
+  hidden: ReadonlySet<string>,
+): UserHealthMetric {
+  if (issueSection(metric.metric) !== "bells" || hidden.size === 0) return metric;
+  return { ...metric, targets: metric.targets.filter((target) => !hidden.has(target.target)) };
+}
+
+/**
+ * 移転先の候補を、もう購読しているか（6）。候補の URL と同じフィードの URL（そのままの文字で比べる）の購読が手元に
+ * あるか、この画面で足せた候補なら Subscribed と出す
+ */
+export function isCandidateSubscribed(
+  url: string,
+  feeds: readonly Feed[],
+  subscribed: ReadonlySet<string>,
+): boolean {
+  return subscribed.has(url) || feeds.some((feed) => feed.url === url);
+}

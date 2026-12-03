@@ -293,6 +293,12 @@ test("結論の行、指標ごとのカード、Subscriptions と Bells の区�
     "この購読は、まだ手元にありません。",
   );
   await expect(quietRows.nth(2).locator(".row-meta")).toHaveText(/Warning\s+Last article 30d/);
+  // 手元にない対象の行には、操作を出さない。手元にある購読には Unsubscribe（候補がなければ Subscribe は出さない）
+  await expect(failureRows.nth(1).getByRole("button")).toHaveCount(0);
+  await expect(quietRows.nth(2).getByRole("button")).toHaveCount(0);
+  await expect(quietRows.nth(2).getByRole("link")).toHaveCount(0);
+  await expect(failureRows.nth(0).getByRole("button")).toHaveText(["Unsubscribe"]);
+  await expect(quietRows.nth(0).getByRole("button")).toHaveText(["Unsubscribe"]);
 
   // ベル：Settings の Bells と同じ書き方と、送らなかった数
   const bellRows = bells.locator(".rows li");
@@ -536,4 +542,299 @@ test("Issues のタブに焦点があるときに 404 を受けたら、焦点�
   await expect(tab(page, /^Issues/)).toHaveCount(0);
   await expect(tab(page, "Reading")).toBeFocused();
   await expect(page).toHaveURL(/\/dashboard$/);
+});
+
+/** 移転先の候補を持つ止まった購読（ワークスペースの範囲を選んだ端末で出す） */
+function relocated(options: { workspace: boolean }) {
+  const server = new FakeSendo();
+  server.workspacesSupported = true;
+  server.defaultWorkspaceOnSubscribe = true;
+  const work = server.createWorkspace("Public");
+  const home = server.createWorkspace("Personal");
+  server.setDefaultWorkspace(home.id);
+  server.now = Date.parse("2026-11-01T00:00:00.000Z");
+  const moved = server.subscribe({
+    url: "https://moved.example/feed",
+    title: "Moved blog",
+    workspaceId: options.workspace ? work.id : null,
+  });
+  server.setFeedFetchState(moved.id, {
+    status: "stalled",
+    lastErrorCode: "gone",
+    relocationCandidate: {
+      url: "https://new.example/feed.xml",
+      title: "New home",
+      siteUrl: "https://new.example/",
+    },
+  });
+  server.fetchable.set("https://new.example/feed.xml", "New home");
+  server.userHealth = [
+    metric("subscription-fetch-failure", "critical", [
+      { target: moved.id, state: "critical", value: 4560, unit: "minutes", description: FAILING },
+    ]),
+  ];
+  return { server, work, home, moved };
+}
+
+async function selectOnly(page: Page, name: string) {
+  const nav = page.getByRole("navigation", { name: "Feeds", exact: true });
+  await nav.getByRole("button", { name: /^Workspaces:/ }).click();
+  const dialog = page.getByRole("dialog", { name: "Workspaces", exact: true });
+  await dialog.getByRole("button", { name: `Only ${name}`, exact: true }).click();
+  await dialog.getByRole("button", { name: "Close", exact: true }).click();
+}
+
+const issueRow = (page: Page, name: string) =>
+  panel(page).locator("section.metric-section .rows li").filter({ hasText: name });
+
+test("Subscribe は、待っている間の表示を出し、候補を元の購読と同じワークスペースに足して読み直す。元の購読はやめない", async ({
+  page,
+}) => {
+  const { server, work, moved } = relocated({ workspace: true });
+  await open(page, server);
+  await selectOnly(page, "Public");
+  await page.goto("/dashboard?tab=issues");
+  const row = issueRow(page, "Moved blog");
+  await expect(row.locator(".candidate-url")).toHaveText("https://new.example/feed.xml");
+  const before = healthRequests(server).length;
+
+  let release: () => void = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  server.onRequest = async (path) => {
+    if (path === "POST /feeds") await gate;
+  };
+  await row.getByRole("button", { name: "Subscribe: Moved blog", exact: true }).click();
+  await expect(
+    row.getByRole("button", { name: "Subscribing…: Moved blog", exact: true }),
+  ).toBeDisabled();
+  await expect(row.getByRole("status")).toHaveText("購読しています…");
+  release();
+
+  await expect(row.getByText("Subscribed", { exact: true })).toBeVisible();
+  await expect(row.getByRole("status")).toHaveText("購読しました。");
+  await expect(row.getByRole("button", { name: /^Subscribe/ })).toHaveCount(0);
+  expect(server.subscribeRequests.at(-1)).toMatchObject({
+    url: "https://new.example/feed.xml",
+    folderId: null,
+    workspaceId: work.id,
+  });
+  const added = [...server.feeds.values()].find(
+    (feed) => feed.url === "https://new.example/feed.xml",
+  );
+  expect(added?.workspaceId).toBe(work.id);
+  // 元の購読はやめない
+  expect(server.feeds.get(moved.id)?.deletedAt).toBeNull();
+  await expect.poll(() => healthRequests(server).length).toBe(before + 1);
+  await expect(row.locator(".row-name")).toHaveText("Moved blog");
+});
+
+test("元の購読が未割り当てなら、所属を指定せずに足す（sendo のデフォルトに入る）", async ({
+  page,
+}) => {
+  const { server, home } = relocated({ workspace: false });
+  await open(page, server, "/dashboard?tab=issues");
+  const row = issueRow(page, "Moved blog");
+  await row.getByRole("button", { name: "Subscribe: Moved blog", exact: true }).click();
+  await expect(row.getByText("Subscribed", { exact: true })).toBeVisible();
+  await expect(row.getByRole("status")).toHaveText("購読しました。");
+  const body = server.subscribeRequests.at(-1);
+  expect(body).toMatchObject({ url: "https://new.example/feed.xml" });
+  expect(body).not.toHaveProperty("workspaceId");
+  const added = [...server.feeds.values()].find(
+    (feed) => feed.url === "https://new.example/feed.xml",
+  );
+  expect(added?.workspaceId).toBe(home.id);
+});
+
+test("所属先の省略に対応していない sendo では、未割り当ての購読の候補を足さずに行に失敗の文を出す", async ({
+  page,
+}) => {
+  const { server } = relocated({ workspace: false });
+  server.defaultWorkspaceOnSubscribe = false;
+  await open(page, server, "/dashboard?tab=issues");
+  const row = issueRow(page, "Moved blog");
+  const requests = server.subscribeRequests.length;
+  await row.getByRole("button", { name: "Subscribe: Moved blog", exact: true }).click();
+  await expect(row.getByRole("alert")).not.toBeEmpty();
+  await expect(row.getByText("Subscribed", { exact: true })).toHaveCount(0);
+  expect(server.subscribeRequests).toHaveLength(requests);
+});
+
+test("足した購読の実際の所属が今の範囲の外なら知らせる", async ({ page }) => {
+  const { server, home } = relocated({ workspace: true });
+  await open(page, server);
+  await selectOnly(page, "Public");
+  await page.goto("/dashboard?tab=issues");
+  const row = issueRow(page, "Moved blog");
+  await expect(
+    row.getByRole("button", { name: "Subscribe: Moved blog", exact: true }),
+  ).toBeVisible();
+  // ほかの端末が、候補を Personal で購読していた（sendo は今の購読を返す）
+  server.subscribe({ url: "https://new.example/feed.xml", workspaceId: home.id });
+  await row.getByRole("button", { name: "Subscribe: Moved blog", exact: true }).click();
+  await expect(row.getByRole("status")).toHaveText("購読しました。追加先は現在の閲覧範囲外です。");
+  await expect(row.getByText("Subscribed", { exact: true })).toBeVisible();
+});
+
+test("候補の URL と同じ URL の購読が手元にあれば、はじめから Subscribed", async ({ page }) => {
+  const { server, work } = relocated({ workspace: true });
+  server.subscribe({ url: "https://new.example/feed.xml", workspaceId: work.id });
+  await open(page, server, "/dashboard?tab=issues");
+  const row = issueRow(page, "Moved blog");
+  await expect(row.getByText("Subscribed", { exact: true })).toBeVisible();
+  await expect(row.getByRole("button", { name: /^Subscribe/ })).toHaveCount(0);
+});
+
+test("オフラインで Subscribe を押すと、行に失敗の文が出て、購読は増えない", async ({ page }) => {
+  const { server } = relocated({ workspace: true });
+  await open(page, server, "/dashboard?tab=issues");
+  const row = issueRow(page, "Moved blog");
+  const count = server.feeds.size;
+  server.onRequest = async (path) => {
+    if (path === "POST /feeds") throw new TypeError("offline");
+  };
+  await row.getByRole("button", { name: "Subscribe: Moved blog", exact: true }).click();
+  await expect(row.getByRole("alert")).not.toBeEmpty();
+  await expect(
+    row.getByRole("button", { name: "Subscribe: Moved blog", exact: true }),
+  ).toBeEnabled();
+  expect(server.feeds.size).toBe(count);
+});
+
+test("Unsubscribe は購読の管理と同じ確かめを出し、積んだら送り終えるまで読まずに読み込み中にし、送り終えたら読み直す", async ({
+  page,
+}) => {
+  const { server, moved } = relocated({ workspace: true });
+  await open(page, server, "/dashboard?tab=issues");
+  const row = issueRow(page, "Moved blog");
+  await expect(row).toBeVisible();
+  const before = healthRequests(server).length;
+  // オフラインで押しても積む
+  server.onRequest = async (path) => {
+    if (path.startsWith("DELETE /feeds/")) throw new TypeError("offline");
+  };
+  await row.getByRole("button", { name: "Unsubscribe: Moved blog" }).click();
+  const dialog = page.getByRole("dialog", { name: "Moved blog" });
+  await expect(dialog).toContainText(
+    "このフィードの購読をやめますか？ スターを付けた記事だけが残ります。",
+  );
+  await dialog.getByRole("button", { name: "Unsubscribe", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(panel(page).locator(".conclusion")).toHaveCount(0);
+  await expect(
+    panel(page).getByText("Sendo に届かないため、対処の要る問題を表示できません。"),
+  ).toBeVisible();
+  expect(healthRequests(server)).toHaveLength(before);
+  expect(server.feeds.get(moved.id)?.deletedAt).toBeNull();
+
+  // つながって送り終えたら読み直す
+  server.onRequest = null;
+  server.userHealth = [metric("subscription-fetch-failure", "ok", [])];
+  await panel(page).getByRole("button", { name: "Retry", exact: true }).click();
+  await expect(panel(page)).toContainText("All clear");
+  expect(server.feeds.get(moved.id)?.deletedAt).not.toBeNull();
+  expect(healthRequests(server)).toHaveLength(before + 1);
+});
+
+test("Open site はサイトの URL を新しいタブで開くリンクにし、http ／ https でなければ出さない", async ({
+  page,
+}) => {
+  const server = new FakeSendo();
+  server.now = Date.parse("2026-11-01T00:00:00.000Z");
+  const site = server.subscribe({ url: "https://site.example/feed", title: "Site blog" });
+  const bad = server.subscribe({ url: "https://bad.example/feed", title: "Bad blog" });
+  const none = server.subscribe({ url: "https://none.example/feed", title: "No site" });
+  (server.feeds.get(site.id) as { siteUrl: string | null }).siteUrl = "https://site.example/";
+  (server.feeds.get(bad.id) as { siteUrl: string | null }).siteUrl = "javascript:alert(1)";
+  const quiet = (id: string) => ({
+    target: id,
+    state: "warning",
+    value: 120 * 1440,
+    unit: "minutes",
+    description: QUIET,
+  });
+  server.userHealth = [
+    metric("subscription-quiet", "warning", [quiet(site.id), quiet(bad.id), quiet(none.id)]),
+  ];
+  await open(page, server, "/dashboard?tab=issues");
+  const link = issueRow(page, "Site blog").getByRole("link", { name: "Open site: Site blog" });
+  await expect(link).toHaveAttribute("href", "https://site.example/");
+  await expect(link).toHaveAttribute("target", "_blank");
+  await expect(link).toHaveAttribute("rel", "noopener noreferrer");
+  await expect(
+    issueRow(page, "Site blog").getByRole("button", { name: /^Unsubscribe/ }),
+  ).toBeVisible();
+  await expect(issueRow(page, "Bad blog").getByRole("link")).toHaveCount(0);
+  await expect(issueRow(page, "No site").getByRole("link")).toHaveCount(0);
+
+  // 開いても、閲覧の記録に積まない
+  await page
+    .context()
+    .route("https://site.example/**", (route) => route.fulfill({ status: 200, body: "site" }));
+  const popup = page.waitForEvent("popup");
+  await link.click();
+  await (await popup).close();
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await expect.poll(() => healthRequests(server).length).toBeGreaterThan(1);
+  expect(server.activityRequests.flat()).toEqual([]);
+});
+
+test("Remove bell は行をすぐ消し、外す操作を送り終えたあとに始めた読み直しの答えで、はじめて答えのとおりに戻す", async ({
+  page,
+}) => {
+  const { server, bell } = seed();
+  await open(page, server, "/dashboard?tab=issues");
+  const content = panel(page);
+  const bells = content.locator("section.metric-section", {
+    has: page.getByRole("heading", { name: "Limited bells" }),
+  });
+  const card = content.getByRole("button", { name: /Limited bells/ });
+  await expect(bells.locator(".rows li")).toHaveCount(1);
+  await expect(card.locator(".detail")).toHaveText("Old blog · Rust");
+  const before = healthRequests(server).length;
+
+  // 外す操作は届かない
+  server.onRequest = async (path) => {
+    if (/^(POST|PUT|PATCH|DELETE) \/bells/.test(path)) throw new TypeError("offline");
+  };
+  await bells.getByRole("button", { name: "Remove bell: Old blog · Rust" }).click();
+  await expect(bells.locator(".rows li")).toHaveCount(0);
+  await expect(bells).toContainText("外したベルの反映を待っています。");
+  await expect(bells).not.toContainText("問題はありません。");
+  await expect(card.locator(".detail")).toBeEmpty();
+  // カードの状態と値、結論の行、タブの数は答えのまま
+  await expect(card.locator(".state")).toHaveText(/Warning\s+5 notifications/);
+  await expect(content.locator(".conclusion")).toHaveText("1 critical · 2 warnings");
+  await expect(tab(page, /^Issues/)).toHaveText("Issues · 3");
+
+  // 送り終える前に始めた読み直しの答えでも、外したベルは出さない
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await expect.poll(() => healthRequests(server).length).toBe(before + 1);
+  await expect(bells.locator(".rows li")).toHaveCount(0);
+  await expect(bells).toContainText("外したベルの反映を待っています。");
+  await expect(bells).not.toContainText("このベルは、まだ手元にありません。");
+
+  // 送り終えたあとに始めた読み直しが届かずに失敗しても、隠したまま
+  server.onRequest = async (path) => {
+    if (path.startsWith("GET /health")) throw new TypeError("offline");
+  };
+  await page.getByRole("button", { name: "Sync now" }).first().click();
+  await expect.poll(() => server.bells.get(bell.id)?.deleted ?? false).toBe(true);
+  await expect(
+    content.getByText("Sendo に届かないため、対処の要る問題を表示できません。"),
+  ).toBeVisible();
+  await expect(bells.locator(".rows li")).toHaveCount(0);
+  await expect(bells).toContainText("外したベルの反映を待っています。");
+
+  // 次の読み直しの答えで、答えのとおりに戻る（sendo はまだ判定を変えていない）
+  server.onRequest = null;
+  await content.getByRole("button", { name: "Retry", exact: true }).click();
+  await expect(bells.locator(".rows li")).toHaveCount(1);
+  await expect(bells.locator(".rows li .row-name")).toHaveText(
+    "このベルは、まだ手元にありません。",
+  );
+  await expect(bells.locator(".rows li").getByRole("button")).toHaveCount(0);
+  await expect(bells).not.toContainText("外したベルの反映を待っています。");
 });

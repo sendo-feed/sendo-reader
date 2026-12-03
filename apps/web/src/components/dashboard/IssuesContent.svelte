@@ -1,13 +1,18 @@
 <script lang="ts">
   import {
+    ApiError,
+    type Bell,
+    bellRemoval,
     type Feed,
     feedName,
+    toSafeHttpUrl,
     type UserHealth,
     type UserHealthMetric,
     type UserHealthTarget,
   } from "@sendo-reader/core";
   import { BellList } from "../../lib/bells.svelte";
   import { useReader } from "../../lib/context";
+  import { describeError } from "../../lib/errors";
   import { formatDateTime, fromNow } from "../../lib/format";
   import { healthConclusion, healthStateBadge } from "../../lib/health-summary";
   import {
@@ -15,6 +20,7 @@
     fetchErrorText,
     formatIssueValue,
     formatMinutes,
+    isCandidateSubscribed,
     isNoArticles,
     issueDescriptions,
     issueHeadingId,
@@ -23,7 +29,12 @@
     issueSection,
     issuesJudgedAt,
     issueTargets,
+    withoutHiddenBells,
   } from "../../lib/issues";
+  import type { IssuesLoader } from "../../lib/issues-loader.svelte";
+  import { reloadGuard } from "../../lib/reload-guard.svelte";
+  import { unsubscribeConfirmText } from "../../lib/unsubscribe";
+  import Dialog from "../Dialog.svelte";
   import Icon from "../Icon.svelte";
 
   /**
@@ -32,9 +43,13 @@
    * 数えて書くだけにする。
    *
    * 対象の名前は、購読ならフィード ID、ベルならベルの ID で、手元の購読とベルから名前と中身を引く。フィードの名前と
-   * ベルの言葉、sendo の説明の文は、信頼できないデータとしてプレーンテキストで出す
+   * ベルの言葉、sendo の説明の文は、信頼できないデータとしてプレーンテキストで出す。
+   *
+   * 行の操作（6）は、その場で行う。Subscribe は sendo に届かないとできない操作で、待っている間の表示と失敗の文を行に
+   * 出す。Unsubscribe と Remove bell は、購読の管理と Settings の Bells と同じ操作で、手元に反映して操作キューに積む。
+   * 外したベルと足せた候補は、画面を出している間 loader（IssuesLoader）が覚える
    */
-  let { health }: { health: UserHealth } = $props();
+  let { health, loader }: { health: UserHealth; loader: IssuesLoader } = $props();
 
   const reader = useReader();
   const bellList = new BellList(reader.client);
@@ -82,12 +97,120 @@
    */
   const ready = $derived(bellList.loaded && articlesRead && feedsRead);
   const metrics = $derived(health.health);
+  /** 外したベルの対象を除いた指標。カードの補足と区画の行に使う（カードの状態と値、結論の行は metrics のまま） */
+  const shown = $derived(metrics.map((item) => withoutHiddenBells(item, loader.hiddenBells)));
   const conclusion = $derived(metrics.length === 0 ? null : healthConclusion(metrics));
   const judgedAt = $derived(issuesJudgedAt(metrics));
   const subscriptionMetrics = $derived(
     metrics.filter((item) => issueSection(item.metric) === "subscriptions"),
   );
   const bellMetrics = $derived(metrics.filter((item) => issueSection(item.metric) === "bells"));
+
+  /** 移転先の候補を購読している途中の購読（フィード ID） */
+  let subscribing = $state.raw<ReadonlySet<string>>(new Set());
+  /** 行ごとの、操作の失敗の文と知らせ（フィード ID かベルの ID ごと） */
+  let rowErrors = $state.raw<ReadonlyMap<string, string>>(new Map());
+  let rowNotices = $state.raw<ReadonlyMap<string, string>>(new Map());
+  /** 購読をやめる確かめを出している購読 */
+  let confirming = $state.raw<Feed | null>(null);
+  let confirmOpen = $state(false);
+  let confirmError = $state<string | null>(null);
+  // 確かめの窓を出している間は、読み込み直すと消えるので、新しい版への自動の読み込み直しを待たせる（ui.md の 5）
+  $effect(() => (confirmOpen ? reloadGuard.hold() : undefined));
+
+  function setRow(
+    map: ReadonlyMap<string, string>,
+    id: string,
+    text: string | null,
+  ): ReadonlyMap<string, string> {
+    const next = new Map(map);
+    if (text === null) next.delete(id);
+    else next.set(id, text);
+    return next;
+  }
+
+  /**
+   * 移転先の候補を、元の購読と同じワークスペースに足す（6）。元の購読が未割り当てなら、所属を指定しない（sendo の
+   * デフォルトに入る）。元の購読はやめない。足せたら、応答の実際の所属が今の範囲の外なら知らせ、指標を読み直す
+   */
+  async function subscribeCandidate(feed: Feed, url: string) {
+    if (subscribing.has(feed.id)) return;
+    subscribing = new Set([...subscribing, feed.id]);
+    rowErrors = setRow(rowErrors, feed.id, null);
+    rowNotices = setRow(rowNotices, feed.id, null);
+    try {
+      // 未割り当て（null）なら、購読の追加の画面と同じく、sendo が所属先の省略に対応しているかを確かめてから省く
+      // （対応していない sendo に、意図しない未割り当ての購読を作らない）。ワークスペースを知らない sendo
+      // （undefined）には、何も指定しない
+      const added = await reader.client.subscribe(
+        url,
+        null,
+        feed.workspaceId === undefined ? null : (feed.workspaceId ?? { useDefault: true }),
+      );
+      // 購読による読み直しの間も、利用者が選んだ範囲から判定する（購読の追加の画面と同じ）
+      const scope = reader.workspaceIds;
+      const actual = added?.workspaceId;
+      const outside =
+        scope !== undefined && actual !== undefined && (actual === null || !scope.includes(actual));
+      rowNotices = setRow(
+        rowNotices,
+        feed.id,
+        outside ? "購読しました。追加先は現在の閲覧範囲外です。" : "購読しました。",
+      );
+      loader.candidateSubscribed(url);
+    } catch (error) {
+      // 元の購読の所属先が sendo で消えていた。同期で手元の所属を直す（購読の追加の画面と同じ）
+      if (error instanceof ApiError && error.code === "workspace_not_found") {
+        void reader.client.syncNow().catch(() => {});
+      }
+      rowErrors = setRow(rowErrors, feed.id, describeError(error));
+    } finally {
+      const next = new Set(subscribing);
+      next.delete(feed.id);
+      subscribing = next;
+    }
+  }
+
+  function askUnsubscribe(feed: Feed) {
+    confirming = feed;
+    confirmError = null;
+    confirmOpen = true;
+  }
+
+  /**
+   * 購読をやめる（購読の管理と同じ操作。6）。手元に反映して操作キューに積む。送り終えるまで指標は読まずに読み込み中に
+   * する（Dashboard が、購読の所属を変える操作が残っている間は読まない）
+   */
+  async function unsubscribe() {
+    const feed = confirming;
+    if (feed === null) return;
+    confirmError = null;
+    try {
+      await reader.client.unsubscribe(feed.id);
+      confirmOpen = false;
+    } catch (error) {
+      confirmError = describeError(error);
+    }
+  }
+
+  /**
+   * ベルを外す（Settings の Bells と同じ操作。6）。行をすぐ消し、外す操作を送り終えたあとに始めた読み直しの答えが
+   * 届くまで、行とカードの補足に出さない
+   */
+  async function removeBell(bell: Bell) {
+    rowErrors = setRow(rowErrors, bell.id, null);
+    loader.hideBell(bell.id);
+    try {
+      await bellList.change(
+        (bells) => bellRemoval(bells, bell.id),
+        () => reader.client.removeBell(bell.id),
+      );
+      loader.bellWritten(bell.id, true);
+    } catch (error) {
+      loader.bellWritten(bell.id, false);
+      rowErrors = setRow(rowErrors, bell.id, describeError(error));
+    }
+  }
 
   function feedOf(id: string): Feed | null {
     return feeds.find((feed) => feed.id === id) ?? null;
@@ -149,11 +272,11 @@
   カードは System の Health と同じ 3 行（決定の 2）。1 行目は呼び名、2 行目は状態のバッジ（左）と今の値（右）、
   3 行目は補足（対象）。どの行も 1 行で「…」で切り、全文は title で出す
 -->
-{#snippet card(item: UserHealthMetric)}
+{#snippet card(item: UserHealthMetric, visible: UserHealthMetric)}
   {@const badge = healthStateBadge(item.state)}
   {@const label = issueMetricLabel(item.metric)}
   {@const value = formatIssueValue(item.value, item.unit)}
-  {@const targets = issueTargets(item.targets, (target) => targetName(item.metric, target))}
+  {@const targets = issueTargets(visible.targets, (target) => targetName(item.metric, target))}
   <span class="name" title={label}>{label}</span>
   <span class="state">
     <span class="badge {badge.tone}" title={badge.label}>{badge.label}</span>
@@ -172,7 +295,9 @@
 
 {#snippet metricSection(item: UserHealthMetric)}
   {@const id = issueHeadingId(item.metric) ?? ""}
-  {@const { rows, unknown } = issueRows(item)}
+  {@const { rows, unknown } = issueRows(withoutHiddenBells(item, loader.hiddenBells))}
+  <!-- 行がすべて、外したベルとして隠れた（6） -->
+  {@const waiting = rows.length === 0 && issueRows(item).rows.length > 0}
   <section class="metric-section" aria-labelledby={id}>
     <h4 {id} tabindex="-1">{issueMetricLabel(item.metric)}</h4>
     {#each issueDescriptions(item) as text, index (index)}
@@ -185,6 +310,7 @@
           <li>
             {#if item.metric === "bell-limited"}
               {@const content = targetName(item.metric, target)}
+              {@const bell = bellList.bells.find((entry) => entry.id === target.target)}
               <span class="row-name">{content ?? "このベルは、まだ手元にありません。"}</span>
               <span class="row-meta">
                 <span class="badge {badge.tone}">{badge.label}</span>
@@ -192,6 +318,21 @@
                   <span>{rowValue(item, target)}</span>
                 {/if}
               </span>
+              <!-- 手元にない対象には、操作を出さない（4） -->
+              {#if bell !== undefined && content !== null}
+                <span class="row-actions">
+                  <button
+                    type="button"
+                    aria-label="Remove bell: {content}"
+                    onclick={() => removeBell(bell)}
+                  >
+                    Remove bell
+                  </button>
+                </span>
+              {/if}
+              {#if rowErrors.has(target.target)}
+                <span class="row-error" role="alert">{rowErrors.get(target.target)}</span>
+              {/if}
             {:else}
               {@const feed = feedOf(target.target)}
               <span class="row-name">
@@ -224,17 +365,71 @@
                   </span>
                 {/if}
               {/if}
+              {#if feed !== null}
+                {@render feedActions(item, feed)}
+              {/if}
             {/if}
           </li>
         {/each}
       </ul>
     {/if}
+    {#if waiting}
+      <p class="note">外したベルの反映を待っています。</p>
+    {/if}
     {#if unknown > 0}
       <p class="note">ほかに {unknown} 件は、まだ判定できません。</p>
-    {:else if rows.length === 0}
+    {:else if rows.length === 0 && !waiting}
       <p class="note">問題はありません。</p>
     {/if}
   </section>
+{/snippet}
+
+<!--
+  購読の行の操作（6）。取得に失敗した購読は、移転先の候補があれば Subscribe（もう購読していれば Subscribed）。
+  Open site は、サイトの URL が http ／ https のときだけ出す（閲覧の記録には積まない）
+-->
+{#snippet feedActions(item: UserHealthMetric, feed: Feed)}
+  {@const name = feedName(feed)}
+  {@const candidate =
+    item.metric === "subscription-fetch-failure"
+      ? (feed.fetchState?.relocationCandidate ?? null)
+      : null}
+  {@const site = toSafeHttpUrl(feed.siteUrl)}
+  {@const busy = subscribing.has(feed.id)}
+  <span class="row-actions">
+    {#if candidate !== null}
+      {#if isCandidateSubscribed(candidate.url, reader.allFeeds, loader.subscribedUrls)}
+        <span class="done">Subscribed</span>
+      {:else}
+        <button
+          type="button"
+          class="primary"
+          disabled={busy}
+          aria-busy={busy}
+          aria-label="{busy ? "Subscribing…" : "Subscribe"}: {name}"
+          onclick={() => subscribeCandidate(feed, candidate.url)}
+        >
+          {busy ? "Subscribing…" : "Subscribe"}
+        </button>
+      {/if}
+    {/if}
+    <button type="button" aria-label="Unsubscribe: {name}" onclick={() => askUnsubscribe(feed)}>
+      Unsubscribe
+    </button>
+    {#if site !== null}
+      <a href={site} target="_blank" rel="noopener noreferrer" aria-label="Open site: {name}"
+        >Open site</a
+      >
+    {/if}
+  </span>
+  {#if busy}
+    <span class="row-status" role="status">購読しています…</span>
+  {:else if rowNotices.has(feed.id)}
+    <span class="row-status" role="status">{rowNotices.get(feed.id)}</span>
+  {/if}
+  {#if rowErrors.has(feed.id)}
+    <span class="row-error" role="alert">{rowErrors.get(feed.id)}</span>
+  {/if}
 {/snippet}
 
 <div class="issues">
@@ -258,14 +453,15 @@
     <ul class="metrics" aria-label="Issues by metric">
       {#each metrics as item, index (index)}
         {@const destination = issueHeadingId(item.metric)}
+        {@const visible = shown[index] ?? item}
         <li>
           {#if destination !== null}
             <button type="button" class="metric" onclick={() => moveTo(destination)}>
-              {@render card(item)}
+              {@render card(item, visible)}
               <span class="arrow"><Icon name="chevronRight" /></span>
             </button>
           {:else}
-            <div class="metric">{@render card(item)}</div>
+            <div class="metric">{@render card(item, visible)}</div>
           {/if}
         </li>
       {/each}
@@ -287,6 +483,21 @@
       </section>
     {/if}
   {/if}
+  <Dialog
+    bind:open={confirmOpen}
+    title={confirming === null ? "Unsubscribe" : feedName(confirming)}
+  >
+    {#if confirming !== null}
+      <p class="confirm">{unsubscribeConfirmText(confirming)}</p>
+      <div class="confirm-actions">
+        <button type="button" onclick={() => (confirmOpen = false)}>Cancel</button>
+        <button type="button" class="danger" onclick={unsubscribe}>Unsubscribe</button>
+      </div>
+      {#if confirmError !== null}
+        <p class="row-error" role="alert">{confirmError}</p>
+      {/if}
+    {/if}
+  </Dialog>
   <p class="note about">
     あなたの購読とベルで、対処の要る問題です。sendo
     が今の状態から判定し、選んでいるワークスペースの購読だけを数えます。Unknown
@@ -501,6 +712,63 @@
 
   .candidate-url {
     color: var(--muted);
+  }
+
+  .row-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.375rem;
+    align-items: center;
+  }
+
+  .row-actions button,
+  .row-actions a {
+    padding: 0.125rem 0.625rem;
+    font-size: 0.8125rem;
+  }
+
+  /* Open site はリンクだが、ほかの操作のボタンと同じ見た目にする */
+  .row-actions a {
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-small);
+    background: var(--raised);
+    color: inherit;
+    text-decoration: none;
+  }
+
+  .row-actions a:hover {
+    background: var(--hover);
+  }
+
+  .done {
+    color: var(--success);
+    font-size: 0.8125rem;
+  }
+
+  .row-status {
+    color: var(--muted);
+    font-size: 0.8125rem;
+  }
+
+  .row-error {
+    margin: 0;
+    color: var(--danger);
+    font-size: 0.8125rem;
+    overflow-wrap: anywhere;
+  }
+
+  .confirm {
+    margin: 0 0 1rem;
+  }
+
+  .confirm-actions .danger {
+    color: var(--danger);
+  }
+
+  .confirm-actions {
+    display: flex;
+    gap: 0.5rem;
+    justify-content: flex-end;
   }
 
   .row-meta {
