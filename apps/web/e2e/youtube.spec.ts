@@ -478,25 +478,6 @@ test("隔離フレームのオリジンが未設定なら、再生のボタン�
   expect(requested.youtube).toEqual([]);
 });
 
-test("オフラインでサムネイルを読み込めなければ、何も出ない枠を残さず Open on YouTube だけにする", async ({
-  page,
-  context,
-}) => {
-  await openArticle(page, context, (thumb) => `${marked(ID_1, thumb(1))}<p>後の段落</p>`, {
-    // サムネイルを取れない（画像のキャッシュにない、など）
-    extra: (server) => {
-      server.imageStatus = 404;
-    },
-  });
-  // つながっている間は、枠に再生のボタンを出す
-  await expect(playButton(page, 1)).toBeVisible();
-  await context.setOffline(true);
-  await expect(video(page, 1).locator(".frame")).toHaveCount(0);
-  await expect(openLink(page, 1)).toBeVisible();
-  await context.setOffline(false);
-  await expect(playButton(page, 1)).toBeVisible();
-});
-
 test("段落を分けたものは、閲覧の記録の 1 つのかたまりで、動画は元のリンクの文字で数える", async ({
   page,
   context,

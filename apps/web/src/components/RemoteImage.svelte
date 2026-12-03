@@ -22,7 +22,6 @@
     width,
     height,
     inline = false,
-    onfail,
   }: {
     src: string | null;
     fallback?: Snippet;
@@ -30,8 +29,6 @@
     width?: number | undefined;
     height?: number | undefined;
     inline?: boolean;
-    /** 読み込みに失敗したとき（出さなかったときに、囲む側が形を変えるため） */
-    onfail?: () => void;
   } = $props();
 
   /** 読み込みに失敗した URL。src が替わったら、もう一度試す */
@@ -47,10 +44,7 @@
     class:inline
     loading="lazy"
     decoding="async"
-    onerror={() => {
-      failed = src;
-      onfail?.();
-    }}
+    onerror={() => (failed = src)}
   >
 {:else}
   {@render fallback?.()}
