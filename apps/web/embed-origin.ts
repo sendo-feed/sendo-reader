@@ -1,7 +1,7 @@
 /**
  * 記事の中の埋め込みの隔離フレームのオリジン（docs/decisions/embeds.md の 3）。
  *
- * 設定（環境変数 EMBED_ORIGIN。前の名前の X_EMBED_ORIGIN も読む）で受け取り、reader のコンテナのサーバー（server/）が起動するときに、
+ * 設定（環境変数 EMBED_ORIGIN）で受け取り、reader のコンテナのサーバー（server/）が起動するときに、
  * reader の index.html に <meta> で埋め、CSP の frame-src に入れ、sw.js の中の index.html の版の印を
  * 書き換える。手元の Vite の dev サーバーと preview も、同じ関数を通す（vite.config.ts）。画面は
  * <meta> から読む（src/lib/embed-origin.ts）。
@@ -54,15 +54,18 @@ export function toEmbedOrigin(value: string, options: EmbedOriginOptions): strin
   return null;
 }
 
-/** 隔離フレームのオリジンの設定の名前。前の名前（X_EMBED_ORIGIN）も読む */
+/** 隔離フレームのオリジンの設定の名前。この名前だけを読む（前の名前は、値があっても読まない） */
 export const EMBED_ORIGIN_ENV = "EMBED_ORIGIN";
-export const LEGACY_EMBED_ORIGIN_ENV = "X_EMBED_ORIGIN";
 
 export type EmbedOriginEnv = Readonly<Record<string, string | undefined>>;
 
-/** 1 つの名前の値を確かめる。前後の空白を除いて空ならない（null）。形が合わなければ投げる */
-function readOne(name: string, value: string | undefined, options: EmbedOriginOptions) {
-  const text = value?.trim() ?? "";
+/**
+ * 設定から隔離フレームのオリジンを読む。前後の空白を除いて空なら null（未設定）。形が合わなければ
+ * 投げる（起動しない）。
+ * コンテナのサーバー（server/config.ts）と、手元の Vite の dev サーバーと preview（vite.config.ts）が使う
+ */
+export function readEmbedOrigin(env: EmbedOriginEnv, options: EmbedOriginOptions): string | null {
+  const text = env[EMBED_ORIGIN_ENV]?.trim() ?? "";
   if (text === "") return null;
   const origin = toEmbedOrigin(text, options);
   if (origin === null) {
@@ -70,29 +73,10 @@ function readOne(name: string, value: string | undefined, options: EmbedOriginOp
       ? " (or http://localhost / http://127.0.0.1 for development)"
       : "";
     throw new Error(
-      `${name} must be an https origin without a path, query, hash or credentials${development}: ${text}`,
+      `${EMBED_ORIGIN_ENV} must be an https origin without a path, query, hash or credentials${development}: ${text}`,
     );
   }
   return origin;
-}
-
-/**
- * 設定から隔離フレームのオリジンを読む。どちらの名前もなければ null。
- *
- * EMBED_ORIGIN を使い、なければ前の名前の X_EMBED_ORIGIN を使う。両方あるときは、それぞれを確かめて
- * 得たオリジンで比べ（末尾の / やホスト名の大文字・小文字の違いは同じとみなす）、違えば投げる
- * （どちらを使ったか分からないまま、片方の設定が黙って効かなくなるのを避ける）。
- * コンテナのサーバー（server/config.ts）と、手元の Vite の dev サーバーと preview（vite.config.ts）が使う
- */
-export function readEmbedOrigin(env: EmbedOriginEnv, options: EmbedOriginOptions): string | null {
-  const current = readOne(EMBED_ORIGIN_ENV, env[EMBED_ORIGIN_ENV], options);
-  const legacy = readOne(LEGACY_EMBED_ORIGIN_ENV, env[LEGACY_EMBED_ORIGIN_ENV], options);
-  if (current !== null && legacy !== null && current !== legacy) {
-    throw new Error(
-      `${EMBED_ORIGIN_ENV} (${current}) and ${LEGACY_EMBED_ORIGIN_ENV} (${legacy}, the old name) must not differ; set only ${EMBED_ORIGIN_ENV}`,
-    );
-  }
-  return current ?? legacy;
 }
 
 /** 要求の Host が、隔離フレームのホスト名か。大文字・小文字、ポート、末尾の点によらない */

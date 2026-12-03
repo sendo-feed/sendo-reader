@@ -7,8 +7,8 @@
  * - PORT：受けるポート。既定は 8080
  * - HOST：受けるアドレス。既定は 0.0.0.0
  * - DIST_DIR：画面のビルドの置き場。既定は、このバンドル（dist-server/server.mjs）から見た ../dist
- * - EMBED_ORIGIN：記事の中の埋め込みの隔離フレームのオリジン（https）。前の名前の X_EMBED_ORIGIN も
- *   読み、両方あって違えば起動しない。なければ、この機能は出ない（docs/decisions/embeds.md の 3）
+ * - EMBED_ORIGIN：記事の中の埋め込みの隔離フレームのオリジン（https）。なければ、この機能は出ない
+ *   （docs/decisions/embeds.md の 3）
  */
 import { fileURLToPath } from "node:url";
 import { serve } from "@hono/node-server";

@@ -24,7 +24,7 @@ export function parseSendoUrl(value: string | undefined): string {
 
 /**
  * 記事の中の埋め込みの隔離フレームのオリジン（docs/decisions/embeds.md の 3）。なければ null。
- * EMBED_ORIGIN と前の名前の X_EMBED_ORIGIN を読む（読み方は embed-origin.ts の readEmbedOrigin）。
+ * EMBED_ORIGIN を読む（読み方は embed-origin.ts の readEmbedOrigin）。
  * コンテナは https だけを受け付ける（開発用の http は、手元の Vite の dev サーバーと preview だけ）
  */
 export function parseEmbedOrigin(env: Env): string | null {

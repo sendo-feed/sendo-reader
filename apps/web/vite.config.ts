@@ -12,7 +12,7 @@ import { isSendoPath, SENDO_NAVIGATION_DENYLIST } from "./sendo-paths.ts";
 
 /**
  * 記事の中の埋め込みの隔離フレームのオリジン（docs/decisions/embeds.md の 3）。本番のコンテナと同じ
- * 環境変数（EMBED_ORIGIN と前の名前の X_EMBED_ORIGIN）を、同じ関数（embed-origin.ts）で読む。手元では、
+ * 環境変数 EMBED_ORIGIN を、同じ関数（embed-origin.ts）で読む。手元では、
  * 開発用の http://localhost と http://127.0.0.1 も受け付ける（reader と違うほうのホスト名にする）
  */
 const EMBED_ORIGIN = readEmbedOrigin(process.env, { allowDevelopment: true });

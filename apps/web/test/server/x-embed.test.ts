@@ -101,7 +101,8 @@ function send(
   });
 }
 
-describe.each(["EMBED_ORIGIN", "X_EMBED_ORIGIN"])("%s だけ", (name) => {
+describe("EMBED_ORIGIN", () => {
+  const name = "EMBED_ORIGIN";
   test("なければ、未設定", () => {
     expect(parseEmbedOrigin({})).toBeNull();
     expect(parseEmbedOrigin({ [name]: undefined })).toBeNull();
@@ -146,39 +147,26 @@ describe.each(["EMBED_ORIGIN", "X_EMBED_ORIGIN"])("%s だけ", (name) => {
   });
 });
 
-describe("EMBED_ORIGIN と X_EMBED_ORIGIN の両方", () => {
+describe("前の名前の X_EMBED_ORIGIN（読まない）", () => {
   test.each([
-    ["https://embed.example", "https://embed.example"],
-    // 確かめて得たオリジンで比べる（末尾の /、ホスト名の大文字・小文字、前後の空白、既定のポート）
-    ["https://embed.example", "https://embed.example/"],
-    ["https://EMBED.example", " https://embed.example "],
-    ["https://embed.example:443", "https://embed.example"],
-  ])("%s と %s は同じとみなして使う", (current, legacy) => {
+    ORIGIN,
+    // 形の合わない値も、確かめずに無視する（起動を止めない）
+    "http://embed.example",
+    "not a url",
+  ])("X_EMBED_ORIGIN=%s だけなら、未設定", (value) => {
+    expect(parseEmbedOrigin({ X_EMBED_ORIGIN: value })).toBeNull();
+  });
+
+  test.each([
+    [ORIGIN, ORIGIN],
+    [ORIGIN, "https://other.example"],
+    [ORIGIN, "http://embed.example"],
+  ])("EMBED_ORIGIN=%s と X_EMBED_ORIGIN=%s なら、EMBED_ORIGIN を使う", (current, legacy) => {
     expect(parseEmbedOrigin({ EMBED_ORIGIN: current, X_EMBED_ORIGIN: legacy })).toBe(ORIGIN);
   });
 
-  test.each([
-    ["https://embed.example", "https://other.example"],
-    ["https://embed.example", "https://embed.example:8443"],
-  ])("%s と %s は違うので、理由を出して起動しない", (current, legacy) => {
-    expect(() => parseEmbedOrigin({ EMBED_ORIGIN: current, X_EMBED_ORIGIN: legacy })).toThrow(
-      /EMBED_ORIGIN \(.+\) and X_EMBED_ORIGIN \(.+, the old name\) must not differ/,
-    );
-  });
-
-  test("空（空白だけ）の値は、ないものとして扱い、もう片方を使う", () => {
-    expect(parseEmbedOrigin({ EMBED_ORIGIN: " ", X_EMBED_ORIGIN: ORIGIN })).toBe(ORIGIN);
-    expect(parseEmbedOrigin({ EMBED_ORIGIN: ORIGIN, X_EMBED_ORIGIN: "" })).toBe(ORIGIN);
-    expect(parseEmbedOrigin({ EMBED_ORIGIN: "", X_EMBED_ORIGIN: "  " })).toBeNull();
-  });
-
-  test("片方の形が合わなければ、もう片方が正しくても、その名前を出して起動しない", () => {
-    expect(() =>
-      parseEmbedOrigin({ EMBED_ORIGIN: ORIGIN, X_EMBED_ORIGIN: "http://embed.example" }),
-    ).toThrow(/^X_EMBED_ORIGIN must be an https origin/);
-    expect(() =>
-      parseEmbedOrigin({ EMBED_ORIGIN: "https://embed.example/x", X_EMBED_ORIGIN: ORIGIN }),
-    ).toThrow(/^EMBED_ORIGIN must be an https origin/);
+  test("EMBED_ORIGIN が空白だけなら、X_EMBED_ORIGIN があっても未設定", () => {
+    expect(parseEmbedOrigin({ EMBED_ORIGIN: " ", X_EMBED_ORIGIN: ORIGIN })).toBeNull();
   });
 });
 
@@ -368,7 +356,7 @@ describe("reader の画面", () => {
     expect(sw.replace(INDEX_ENTRY, "")).toBe(SW.replace(INDEX_ENTRY, ""));
   });
 
-  test("前の名前の X_EMBED_ORIGIN だけでも、両方を同じ値で設定しても、EMBED_ORIGIN と同じ画面を返す", async () => {
+  test("前の名前の X_EMBED_ORIGIN だけなら、未設定と同じ画面（CSP、index.html、sw.js はビルドのまま）を返す", async () => {
     const screen = async (env: Env) => {
       const { reader } = await start(env);
       const page = await send(reader.origin, "/", "reader.example");
@@ -381,11 +369,27 @@ describe("reader の画面", () => {
         embed: embed.body,
       };
     };
-    const current = await screen({ EMBED_ORIGIN: ORIGIN });
-    expect(current.html).toContain(`content="${ORIGIN}"`);
-    expect(current.embed).toBe(X_EMBED_HTML);
-    expect(await screen({ X_EMBED_ORIGIN: ORIGIN })).toEqual(current);
-    expect(await screen({ EMBED_ORIGIN: ORIGIN, X_EMBED_ORIGIN: `${ORIGIN}/` })).toEqual(current);
+    const unset = await screen({});
+    expect(unset.csp).toBe(contentSecurityPolicy("production"));
+    expect(unset.html).toBe(INDEX);
+    expect(unset.sw).toBe(SW);
+    const legacy = await screen({ X_EMBED_ORIGIN: ORIGIN });
+    expect(legacy.csp).toBe(unset.csp);
+    expect(legacy.html).toBe(INDEX);
+    expect(legacy.sw).toBe(SW);
+    // 隔離フレームのホスト名でも、隔離フレームのページは返さない
+    expect(legacy.embed).not.toBe(X_EMBED_HTML);
+  });
+
+  test("両方あるときは、EMBED_ORIGIN だけで書き換える", async () => {
+    const page = async (env: Env) => {
+      const { reader } = await start(env);
+      return (await send(reader.origin, "/", "reader.example")).body;
+    };
+    const current = await page({ EMBED_ORIGIN: ORIGIN });
+    expect(await page({ EMBED_ORIGIN: ORIGIN, X_EMBED_ORIGIN: "https://other.example" })).toBe(
+      current,
+    );
   });
 
   test("index.html と sw.js の ETag も、書き換えたあとの中身で変わる（304 を返さない）", async () => {

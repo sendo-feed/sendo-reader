@@ -13,7 +13,7 @@ import { FakeSendo, routeFakeSendo } from "./fake-sendo";
  * 記事の中の埋め込みの隔離フレームのオリジン（docs/decisions/embeds.md の 3）を、本番のコンテナのサーバー
  * （dist-server/server.mjs。pnpm build で作る）で確かめる。設定を変えて起動し直すと、すでに
  * Service Worker が受け持っている画面にも、新しい版への切り替え（docs/decisions/ui.md の 5）で、
- * CSP の frame-src と <meta> が届く。設定は EMBED_ORIGIN と、前の名前の X_EMBED_ORIGIN のどちらでも同じに効く。
+ * CSP の frame-src と <meta> が届く。前の名前の X_EMBED_ORIGIN は、値があっても読まない。
  *
  * 隔離フレームのオリジン（https://embed.test）への通信は、外へ出さずに context.route で返す
  */
@@ -170,32 +170,30 @@ test.afterEach(async () => {
   running = null;
 });
 
-for (const name of ["EMBED_ORIGIN", "X_EMBED_ORIGIN"]) {
-  test(`設定なしから ${name} ありに替えると、Service Worker が受け持つ画面にも frame-src と <meta> が届く`, async ({
-    page,
-  }) => {
-    running = await startServer({});
-    await openControlled(page);
-    expect(await metaOrigin(page)).toBeNull();
-    expect(await framed(page)).toBe(false);
+test(`設定なしから EMBED_ORIGIN ありに替えると、Service Worker が受け持つ画面にも frame-src と <meta> が届く`, async ({
+  page,
+}) => {
+  running = await startServer({});
+  await openControlled(page);
+  expect(await metaOrigin(page)).toBeNull();
+  expect(await framed(page)).toBe(false);
 
-    // 同じ dist で、設定ありのサーバーに替える
-    await stopServer(running);
-    running = await startServer({ [name]: EMBED });
-    await switchToNewVersion(page);
-    expect(await metaOrigin(page)).toBe(EMBED);
-    expect(await framed(page)).toBe(true);
+  // 同じ dist で、設定ありのサーバーに替える
+  await stopServer(running);
+  running = await startServer({ EMBED_ORIGIN: EMBED });
+  await switchToNewVersion(page);
+  expect(await metaOrigin(page)).toBe(EMBED);
+  expect(await framed(page)).toBe(true);
 
-    // サーバーを止めて読み込み直すと、Service Worker が、取り直した index.html を返す。
-    // その応答の CSP（取り直したときのヘッダー）が効いている
-    await stopServer(running);
-    running = null;
-    await page.reload();
-    expect(await page.evaluate(() => navigator.serviceWorker.controller !== null)).toBe(true);
-    expect(await metaOrigin(page)).toBe(EMBED);
-    expect(await framed(page)).toBe(true);
-  });
-}
+  // サーバーを止めて読み込み直すと、Service Worker が、取り直した index.html を返す。
+  // その応答の CSP（取り直したときのヘッダー）が効いている
+  await stopServer(running);
+  running = null;
+  await page.reload();
+  expect(await page.evaluate(() => navigator.serviceWorker.controller !== null)).toBe(true);
+  expect(await metaOrigin(page)).toBe(EMBED);
+  expect(await framed(page)).toBe(true);
+});
 
 test("設定ありから設定なしに替えると、同じ時点で frame-src と <meta> が消える", async ({
   page,
@@ -279,22 +277,40 @@ async function failedToStart(env: Record<string, string>): Promise<string> {
   return server.output();
 }
 
-for (const name of ["EMBED_ORIGIN", "X_EMBED_ORIGIN"]) {
-  test(`コンテナは、形の合わない ${name} では、理由を出して起動しない`, async () => {
-    for (const value of ["http://localhost:5174", "https://embed.test/x", "https://*.test"]) {
-      expect(await failedToStart({ [name]: value })).toContain(`${name} must be an https origin`);
-    }
-  });
-}
+test("コンテナは、形の合わない EMBED_ORIGIN では、理由を出して起動しない", async () => {
+  for (const value of ["http://localhost:5174", "https://embed.test/x", "https://*.test"]) {
+    expect(await failedToStart({ EMBED_ORIGIN: value })).toContain(
+      "EMBED_ORIGIN must be an https origin",
+    );
+  }
+});
 
-test("コンテナは、EMBED_ORIGIN と X_EMBED_ORIGIN が同じオリジンなら起動し、違えば理由を出して起動しない", async () => {
-  running = await startServer({ EMBED_ORIGIN: EMBED, X_EMBED_ORIGIN: "https://EMBED.test/" });
-  expect((await send(`localhost:${PORT}`, "/")).csp).toContain(`; frame-src ${EMBED}`);
-  await stopServer(running);
-  running = null;
+test("コンテナは、前の名前の X_EMBED_ORIGIN だけなら、未設定と同じに動く（形の合わない値でも起動する）", async ({
+  page,
+}) => {
+  const built = readFileSync(path.join(DIST, "sw.js"), "utf8");
+  for (const value of [EMBED, "http://localhost:5174"]) {
+    running = await startServer({ X_EMBED_ORIGIN: value });
+    const reader = await send(`localhost:${PORT}`, "/");
+    expect(reader.csp, value).not.toContain("frame-src");
+    expect(reader.body, value).not.toContain("sendo-embed-origin");
+    expect((await send(`localhost:${PORT}`, "/sw.js")).body, value).toBe(built);
+    // 隔離フレームのホスト名でも、隔離フレームのページは返さない
+    expect((await send("embed.test", "/embed.js")).body, value).not.toContain("createTweet");
+    await stopServer(running);
+    running = null;
+  }
 
-  const output = await failedToStart({ EMBED_ORIGIN: EMBED, X_EMBED_ORIGIN: "https://other.test" });
-  expect(output).toContain(
-    "EMBED_ORIGIN (https://embed.test) and X_EMBED_ORIGIN (https://other.test",
-  );
+  running = await startServer({ X_EMBED_ORIGIN: EMBED });
+  await openControlled(page);
+  expect(await metaOrigin(page)).toBeNull();
+  expect(await framed(page)).toBe(false);
+});
+
+test("コンテナは、EMBED_ORIGIN と X_EMBED_ORIGIN の両方があれば、値が違っても起動し、EMBED_ORIGIN を使う", async () => {
+  running = await startServer({ EMBED_ORIGIN: EMBED, X_EMBED_ORIGIN: "https://other.test" });
+  const reader = await send(`localhost:${PORT}`, "/");
+  expect(reader.csp).toContain(`; frame-src ${EMBED}`);
+  expect(reader.csp).not.toContain("other.test");
+  expect(reader.body).toContain(`<meta name="sendo-embed-origin" content="${EMBED}">`);
 });
