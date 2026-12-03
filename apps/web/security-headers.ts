@@ -6,13 +6,13 @@
  * 本番は、reader のコンテナのサーバー（server/static.ts）が、画面のすべての応答に付ける。
  * 手元は、Vite の dev サーバーと preview が付ける。
  *
- * X の投稿の隔離フレームのオリジンが設定してあるときだけ、frame-src にそのオリジンを 1 つ足す
+ * 記事の中の埋め込みの隔離フレームのオリジンが設定してあるときだけ、frame-src にそのオリジンを 1 つ足す
  * （docs/decisions/embeds.md の 2）。ほかのディレクティブは変えない。
  */
 
 export type SecurityHeadersOptions = {
-  /** X の投稿の隔離フレームのオリジン（x-embed-origin.ts で確かめたもの）。未設定なら null */
-  xEmbedOrigin?: string | null;
+  /** 記事の中の埋め込みの隔離フレームのオリジン（embed-origin.ts で確かめたもの）。未設定なら null */
+  embedOrigin?: string | null;
 };
 
 /** 本番の CSP。ほかのオリジンへの通信と、インラインのスクリプトを許さない */
@@ -53,7 +53,7 @@ export function contentSecurityPolicy(
   const directives: Record<string, string[]> = {
     ...(mode === "production" ? productionDirectives : developmentDirectives),
   };
-  if (options.xEmbedOrigin) directives["frame-src"] = [options.xEmbedOrigin];
+  if (options.embedOrigin) directives["frame-src"] = [options.embedOrigin];
   return Object.entries(directives)
     .filter(([, values]) => values.length > 0)
     .map(([name, values]) => `${name} ${values.join(" ")}`)

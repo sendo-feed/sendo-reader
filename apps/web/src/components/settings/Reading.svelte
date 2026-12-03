@@ -1,6 +1,6 @@
 <script lang="ts">
+  import { embedOriginFromPage } from "../../lib/embed-origin";
   import { prefs } from "../../lib/prefs.svelte";
-  import { xEmbedOrigin } from "../../lib/x-embed";
   import OfflineStorage from "./OfflineStorage.svelte";
   import Swipes from "./Swipes.svelte";
 
@@ -8,7 +8,7 @@
    * 隔離フレームのオリジンが未設定なら、X の投稿の項目は出さない（切り替えても何も変わらない）。
    * 出さない間も、預けた値はそのまま残る（docs/decisions/settings.md）
    */
-  const xEmbedAvailable = xEmbedOrigin() !== null;
+  const xEmbedAvailable = embedOriginFromPage() !== null;
 </script>
 
 <section aria-labelledby="reading-heading">

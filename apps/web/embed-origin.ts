@@ -1,16 +1,16 @@
 /**
- * X の投稿の隔離フレームのオリジン（docs/decisions/embeds.md の 3）。
+ * 記事の中の埋め込みの隔離フレームのオリジン（docs/decisions/embeds.md の 3）。
  *
- * 設定（環境変数 X_EMBED_ORIGIN）で受け取り、reader のコンテナのサーバー（server/）が起動するときに、
+ * 設定（環境変数 EMBED_ORIGIN。前の名前の X_EMBED_ORIGIN も読む）で受け取り、reader のコンテナのサーバー（server/）が起動するときに、
  * reader の index.html に <meta> で埋め、CSP の frame-src に入れ、sw.js の中の index.html の版の印を
  * 書き換える。手元の Vite の dev サーバーと preview も、同じ関数を通す（vite.config.ts）。画面は
- * <meta> から読む（src/lib/x-embed.ts）。
+ * <meta> から読む（src/lib/embed-origin.ts）。
  *
  * ブラウザでも Node でも動く（node:* を使わない）。
  */
 
 /** 画面に隔離フレームのオリジンを渡す <meta> の名前 */
-export const X_EMBED_ORIGIN_META = "sendo-x-embed-origin";
+export const EMBED_ORIGIN_META = "sendo-embed-origin";
 
 /** 開発のときだけ（dev サーバーと preview）受け付ける http のホスト名 */
 const DEVELOPMENT_HOSTNAMES = new Set(["localhost", "127.0.0.1"]);
@@ -21,7 +21,7 @@ const LABEL = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/;
 /** 値の形（スキーム、//、ホストとポート（空のポートなし）、あれば末尾の / だけ） */
 const ORIGIN_TEXT = /^https?:\/\/[^/?#@\\\s]*[^/?#@\\\s:]\/?$/i;
 
-export type XEmbedOriginOptions = {
+export type EmbedOriginOptions = {
   /** 開発用の http://localhost と http://127.0.0.1 を受け付けるか（dev サーバーと preview だけ） */
   allowDevelopment: boolean;
 };
@@ -35,7 +35,7 @@ export type XEmbedOriginOptions = {
  *   末尾の点、IPv6 は受けない）
  * - 開発用には、http の localhost と 127.0.0.1（ホスト名は完全一致。ポートは問わない）
  */
-export function toXEmbedOrigin(value: string, options: XEmbedOriginOptions): string | null {
+export function toEmbedOrigin(value: string, options: EmbedOriginOptions): string | null {
   // URL として読むと消えてしまう、空のクエリ・ハッシュ・認証情報の印や、整えると消えるパス
   // （/.、/a/..）も受けない
   if (!ORIGIN_TEXT.test(value)) return null;
@@ -54,8 +54,49 @@ export function toXEmbedOrigin(value: string, options: XEmbedOriginOptions): str
   return null;
 }
 
+/** 隔離フレームのオリジンの設定の名前。前の名前（X_EMBED_ORIGIN）も読む */
+export const EMBED_ORIGIN_ENV = "EMBED_ORIGIN";
+export const LEGACY_EMBED_ORIGIN_ENV = "X_EMBED_ORIGIN";
+
+export type EmbedOriginEnv = Readonly<Record<string, string | undefined>>;
+
+/** 1 つの名前の値を確かめる。前後の空白を除いて空ならない（null）。形が合わなければ投げる */
+function readOne(name: string, value: string | undefined, options: EmbedOriginOptions) {
+  const text = value?.trim() ?? "";
+  if (text === "") return null;
+  const origin = toEmbedOrigin(text, options);
+  if (origin === null) {
+    const development = options.allowDevelopment
+      ? " (or http://localhost / http://127.0.0.1 for development)"
+      : "";
+    throw new Error(
+      `${name} must be an https origin without a path, query, hash or credentials${development}: ${text}`,
+    );
+  }
+  return origin;
+}
+
+/**
+ * 設定から隔離フレームのオリジンを読む。どちらの名前もなければ null。
+ *
+ * EMBED_ORIGIN を使い、なければ前の名前の X_EMBED_ORIGIN を使う。両方あるときは、それぞれを確かめて
+ * 得たオリジンで比べ（末尾の / やホスト名の大文字・小文字の違いは同じとみなす）、違えば投げる
+ * （どちらを使ったか分からないまま、片方の設定が黙って効かなくなるのを避ける）。
+ * コンテナのサーバー（server/config.ts）と、手元の Vite の dev サーバーと preview（vite.config.ts）が使う
+ */
+export function readEmbedOrigin(env: EmbedOriginEnv, options: EmbedOriginOptions): string | null {
+  const current = readOne(EMBED_ORIGIN_ENV, env[EMBED_ORIGIN_ENV], options);
+  const legacy = readOne(LEGACY_EMBED_ORIGIN_ENV, env[LEGACY_EMBED_ORIGIN_ENV], options);
+  if (current !== null && legacy !== null && current !== legacy) {
+    throw new Error(
+      `${EMBED_ORIGIN_ENV} (${current}) and ${LEGACY_EMBED_ORIGIN_ENV} (${legacy}, the old name) must not differ; set only ${EMBED_ORIGIN_ENV}`,
+    );
+  }
+  return current ?? legacy;
+}
+
 /** 要求の Host が、隔離フレームのホスト名か。大文字・小文字、ポート、末尾の点によらない */
-export function isXEmbedHost(host: string | null | undefined, origin: string): boolean {
+export function isEmbedHost(host: string | null | undefined, origin: string): boolean {
   if (!host) return false;
   let hostname: string;
   try {
@@ -75,12 +116,12 @@ function escapeAttribute(text: string): string {
 }
 
 /** index.html の </head> の前に、隔離フレームのオリジンの <meta> を足す。足せなければ投げる */
-export function withXEmbedMeta(html: string, origin: string): string {
+export function withEmbedMeta(html: string, origin: string): string {
   const parts = html.split("</head>");
   if (parts.length !== 2) {
     throw new Error("index.html に </head> が 1 つだけあるはずが、見つからない");
   }
-  const meta = `<meta name="${X_EMBED_ORIGIN_META}" content="${escapeAttribute(origin)}">`;
+  const meta = `<meta name="${EMBED_ORIGIN_META}" content="${escapeAttribute(origin)}">`;
   return `${parts[0]}${meta}</head>${parts[1]}`;
 }
 
@@ -116,12 +157,12 @@ export async function indexRevision(html: string, csp: string): Promise<string> 
  * 設定があるときの index.html と sw.js を作る。どちらかを書き換えられなければ投げる
  * （設定があるのに、効かないまま動かさない）
  */
-export async function applyXEmbedOrigin(
+export async function applyEmbedOrigin(
   files: { indexHtml: string; sw: string },
   origin: string,
   csp: string,
 ): Promise<{ indexHtml: string; sw: string }> {
-  const indexHtml = withXEmbedMeta(files.indexHtml, origin);
+  const indexHtml = withEmbedMeta(files.indexHtml, origin);
   const sw = withIndexRevision(files.sw, await indexRevision(indexHtml, csp));
   return { indexHtml, sw };
 }

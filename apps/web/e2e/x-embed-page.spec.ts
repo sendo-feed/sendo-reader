@@ -20,7 +20,7 @@ test.use({ serviceWorkers: "block" });
 
 let preview: RunningPreview | null = null;
 test.beforeAll(async () => {
-  preview = await startPreview(PORT, { X_EMBED_ORIGIN: EMBED });
+  preview = await startPreview(PORT, { EMBED_ORIGIN: EMBED });
 });
 test.afterAll(async () => {
   await preview?.stop();

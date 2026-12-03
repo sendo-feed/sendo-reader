@@ -1,7 +1,7 @@
 /**
  * コンテナ版の reader のサーバーの設定を読む（docs/decisions/container.md の 4）。
  */
-import { toXEmbedOrigin } from "../x-embed-origin";
+import { readEmbedOrigin } from "../embed-origin";
 
 export type Env = Readonly<Record<string, string | undefined>>;
 
@@ -23,19 +23,12 @@ export function parseSendoUrl(value: string | undefined): string {
 }
 
 /**
- * X の投稿の隔離フレームのオリジン（docs/decisions/embeds.md の 3）。なければ null。
+ * 記事の中の埋め込みの隔離フレームのオリジン（docs/decisions/embeds.md の 3）。なければ null。
+ * EMBED_ORIGIN と前の名前の X_EMBED_ORIGIN を読む（読み方は embed-origin.ts の readEmbedOrigin）。
  * コンテナは https だけを受け付ける（開発用の http は、手元の Vite の dev サーバーと preview だけ）
  */
-export function parseXEmbedOrigin(value: string | undefined): string | null {
-  const text = value?.trim() ?? "";
-  if (text === "") return null;
-  const origin = toXEmbedOrigin(text, { allowDevelopment: false });
-  if (origin === null) {
-    throw new Error(
-      `X_EMBED_ORIGIN must be an https origin without a path, query, hash or credentials: ${text}`,
-    );
-  }
-  return origin;
+export function parseEmbedOrigin(env: Env): string | null {
+  return readEmbedOrigin(env, { allowDevelopment: false });
 }
 
 export function parsePort(value: string | undefined): number {

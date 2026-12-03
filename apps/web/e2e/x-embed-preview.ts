@@ -4,7 +4,8 @@ import { fileURLToPath } from "node:url";
 import { expect } from "@playwright/test";
 
 /**
- * 手元の Vite の preview を、X の投稿の隔離フレームのオリジン（X_EMBED_ORIGIN）付きで動かす
+ * 手元の Vite の preview を、記事の中の埋め込みの隔離フレームのオリジン（EMBED_ORIGIN か、前の名前の
+ * X_EMBED_ORIGIN）付きで動かす
  * （docs/decisions/embeds.md の 3。開発用の http://127.0.0.1 を、reader の localhost と違うホスト名として使う）
  */
 
@@ -29,6 +30,12 @@ function status(port: number): Promise<number> {
   });
 }
 
+/** 手元の環境変数から、隔離フレームの設定だけを除いたもの（テストが渡した名前だけを効かせる） */
+function inheritedEnv(): NodeJS.ProcessEnv {
+  const { EMBED_ORIGIN: _current, X_EMBED_ORIGIN: _legacy, ...rest } = process.env;
+  return rest;
+}
+
 export async function startPreview(
   port: number,
   env: Record<string, string>,
@@ -36,7 +43,7 @@ export async function startPreview(
   const child: ChildProcess = spawn(
     process.execPath,
     [VITE, "preview", "--port", String(port), "--strictPort"],
-    { cwd: APP, env: { ...process.env, ...env }, stdio: ["ignore", "pipe", "pipe"] },
+    { cwd: APP, env: { ...inheritedEnv(), ...env }, stdio: ["ignore", "pipe", "pipe"] },
   );
   let output = "";
   const collect = (chunk: Buffer) => {

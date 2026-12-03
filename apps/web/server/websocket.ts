@@ -18,8 +18,8 @@ import type { IncomingMessage, OutgoingHttpHeaders } from "node:http";
 import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
 import type { Duplex } from "node:stream";
+import { isEmbedHost } from "../embed-origin";
 import { isSendoPath } from "../sendo-paths";
-import { isXEmbedHost } from "../x-embed-origin";
 
 /** 中継から除くヘッダー（Connection と Upgrade は、Upgrade そのものなので残す） */
 const SKIPPED = new Set([
@@ -42,8 +42,8 @@ export const HANDSHAKE_TIMEOUT_MS = 10 * 1000;
 export type UpgradeRelayOptions = {
   /** テストで短くする */
   handshakeTimeoutMs?: number;
-  /** X の投稿の隔離フレームのオリジン（config.ts で確かめたもの）。未設定なら null */
-  xEmbedOrigin?: string | null;
+  /** 記事の中の埋め込みの隔離フレームのオリジン（config.ts で確かめたもの）。未設定なら null */
+  embedOrigin?: string | null;
 };
 
 export type UpgradeRelay = {
@@ -118,7 +118,7 @@ export function createUpgradeRelay(
   }
 
   function relay(request: IncomingMessage, socket: Duplex, head: Buffer): void {
-    if (options.xEmbedOrigin && isXEmbedHost(request.headers.host, options.xEmbedOrigin)) {
+    if (options.embedOrigin && isEmbedHost(request.headers.host, options.embedOrigin)) {
       reject(socket, 404, "Not Found");
       return;
     }

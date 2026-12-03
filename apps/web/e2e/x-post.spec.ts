@@ -22,7 +22,7 @@ test.use({ serviceWorkers: "block" });
 
 let preview: RunningPreview | null = null;
 test.beforeAll(async () => {
-  preview = await startPreview(PORT, { X_EMBED_ORIGIN: EMBED });
+  preview = await startPreview(PORT, { EMBED_ORIGIN: EMBED });
 });
 test.afterAll(async () => {
   await preview?.stop();
@@ -779,7 +779,7 @@ test("隔離フレームのオリジンが未設定なら、設定の項目を�
   server.subscribe({ url: "https://blog.example/feed.xml", title: "Blog" });
   server.putSetting("desktop", "reader.xPosts", false);
   await routeFakeSendo(context, server);
-  // X_EMBED_ORIGIN のない preview（playwright.config.ts の webServer）
+  // EMBED_ORIGIN のない preview（playwright.config.ts の webServer）
   await page.goto("http://localhost:4173/");
   await signIn(page);
   await openReadingSettings(page);

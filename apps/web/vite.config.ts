@@ -6,29 +6,16 @@ import { fileURLToPath } from "node:url";
 import { svelte } from "@sveltejs/vite-plugin-svelte";
 import { createLogger, defineConfig, type Logger, type Plugin } from "vite";
 import { VitePWA } from "vite-plugin-pwa";
+import { applyEmbedOrigin, isEmbedHost, readEmbedOrigin, withEmbedMeta } from "./embed-origin.ts";
 import { contentSecurityPolicy, securityHeaders, xEmbedPageHeaders } from "./security-headers.ts";
 import { isSendoPath, SENDO_NAVIGATION_DENYLIST } from "./sendo-paths.ts";
-import {
-  applyXEmbedOrigin,
-  isXEmbedHost,
-  toXEmbedOrigin,
-  withXEmbedMeta,
-} from "./x-embed-origin.ts";
 
 /**
- * X の投稿の隔離フレームのオリジン（docs/decisions/embeds.md の 3）。本番のコンテナと同じ環境変数
- * X_EMBED_ORIGIN で受け、同じ関数（x-embed-origin.ts）で確かめる。手元では、開発用の
- * http://localhost と http://127.0.0.1 も受け付ける（reader と違うほうのホスト名にする）
+ * 記事の中の埋め込みの隔離フレームのオリジン（docs/decisions/embeds.md の 3）。本番のコンテナと同じ
+ * 環境変数（EMBED_ORIGIN と前の名前の X_EMBED_ORIGIN）を、同じ関数（embed-origin.ts）で読む。手元では、
+ * 開発用の http://localhost と http://127.0.0.1 も受け付ける（reader と違うほうのホスト名にする）
  */
-function devXEmbedOrigin(value: string | undefined): string | null {
-  const text = value?.trim() ?? "";
-  if (text === "") return null;
-  const origin = toXEmbedOrigin(text, { allowDevelopment: true });
-  if (origin === null) throw new Error(`X_EMBED_ORIGIN の形が合わない: ${text}`);
-  return origin;
-}
-
-const X_EMBED_ORIGIN = devXEmbedOrigin(process.env.X_EMBED_ORIGIN);
+const EMBED_ORIGIN = readEmbedOrigin(process.env, { allowDevelopment: true });
 
 type Middleware = (req: IncomingMessage, res: ServerResponse, next: () => void) => void;
 
@@ -45,7 +32,7 @@ const X_EMBED_DIR = fileURLToPath(new URL("./x-embed/", import.meta.url));
  */
 function xEmbedHostMiddleware(headers: Record<string, string>): Middleware {
   return (req, res, next) => {
-    if (X_EMBED_ORIGIN === null || !isXEmbedHost(req.headers.host, X_EMBED_ORIGIN)) return next();
+    if (EMBED_ORIGIN === null || !isEmbedHost(req.headers.host, EMBED_ORIGIN)) return next();
     const isGet = req.method === "GET" || req.method === "HEAD";
     const page = X_EMBED_PAGE.get(new URL(req.url ?? "/", "http://x-embed.invalid").pathname);
     if (isGet && page !== undefined) {
@@ -72,9 +59,7 @@ function xEmbedHostMiddleware(headers: Record<string, string>): Middleware {
  * bypass で false を返すと、Vite が 404 を返して、中継しない
  */
 function bypassXEmbedHost(req: IncomingMessage): false | undefined {
-  return X_EMBED_ORIGIN !== null && isXEmbedHost(req.headers.host, X_EMBED_ORIGIN)
-    ? false
-    : undefined;
+  return EMBED_ORIGIN !== null && isEmbedHost(req.headers.host, EMBED_ORIGIN) ? false : undefined;
 }
 
 /** preview が返すビルドのファイルのうち、ほかのパスの代わりに index.html を返すものか（SPA） */
@@ -93,13 +78,13 @@ function isIndexPath(pathname: string, outDir: string): boolean {
 
 /**
  * 手元の dev サーバーと preview にヘッダーを付ける。本番は、reader のコンテナのサーバーが同じものを付ける
- * （server/static.ts）。X の投稿の隔離フレームのオリジンが設定してあれば、本番のコンテナと同じく、
+ * （server/static.ts）。記事の中の埋め込みの隔離フレームのオリジンが設定してあれば、本番のコンテナと同じく、
  * CSP の frame-src に入れ、index.html に <meta> を足し（preview は sw.js の版の印も書き換え）、
  * 隔離フレームのホスト名への要求を断る
  */
 function securityHeadersPlugin(): Plugin[] {
-  const developmentHeaders = securityHeaders("development", { xEmbedOrigin: X_EMBED_ORIGIN });
-  const productionHeaders = securityHeaders("production", { xEmbedOrigin: X_EMBED_ORIGIN });
+  const developmentHeaders = securityHeaders("development", { embedOrigin: EMBED_ORIGIN });
+  const productionHeaders = securityHeaders("production", { embedOrigin: EMBED_ORIGIN });
   return [
     {
       name: "sendo-reader:security-headers",
@@ -118,16 +103,16 @@ function securityHeadersPlugin(): Plugin[] {
           for (const [name, value] of Object.entries(productionHeaders)) res.setHeader(name, value);
           next();
         });
-        if (X_EMBED_ORIGIN === null) return;
+        if (EMBED_ORIGIN === null) return;
         // 本番のコンテナと同じく、起動するときに index.html と sw.js を書き換える
         const outDir = path.resolve(server.config.root, server.config.build.outDir);
-        const files = await applyXEmbedOrigin(
+        const files = await applyEmbedOrigin(
           {
             indexHtml: readFileSync(path.join(outDir, "index.html"), "utf8"),
             sw: readFileSync(path.join(outDir, "sw.js"), "utf8"),
           },
-          X_EMBED_ORIGIN,
-          contentSecurityPolicy("production", { xEmbedOrigin: X_EMBED_ORIGIN }),
+          EMBED_ORIGIN,
+          contentSecurityPolicy("production", { embedOrigin: EMBED_ORIGIN }),
         );
         server.middlewares.use((req, res, next) => {
           if (req.method !== "GET" && req.method !== "HEAD") return next();
@@ -151,10 +136,10 @@ function securityHeadersPlugin(): Plugin[] {
     {
       // 手元の dev サーバーだけ。ビルドした index.html には埋めない（イメージは 1 つのまま。
       // 本番はコンテナが起動するときに埋める）
-      name: "sendo-reader:x-embed-origin-meta",
+      name: "sendo-reader:embed-origin-meta",
       apply: "serve",
       transformIndexHtml(html) {
-        return X_EMBED_ORIGIN === null ? html : withXEmbedMeta(html, X_EMBED_ORIGIN);
+        return EMBED_ORIGIN === null ? html : withEmbedMeta(html, EMBED_ORIGIN);
       },
     },
   ];
@@ -266,9 +251,9 @@ export default defineConfig({
   // 開発用の隔離フレームのオリジン（http://localhost と http://127.0.0.1 の、reader と違うほう）を
   // 設定したときは、127.0.0.1 で待ち受ける。localhost の名前は、環境によって IPv6（::1）だけを指し、
   // 127.0.0.1 に届かないため。ブラウザーは、localhost を 127.0.0.1 にも引くので、reader にも届く
-  ...(X_EMBED_ORIGIN?.startsWith("http:") ? { preview: { host: "127.0.0.1" } } : {}),
+  ...(EMBED_ORIGIN?.startsWith("http:") ? { preview: { host: "127.0.0.1" } } : {}),
   server: {
-    ...(X_EMBED_ORIGIN?.startsWith("http:") ? { host: "127.0.0.1" } : {}),
+    ...(EMBED_ORIGIN?.startsWith("http:") ? { host: "127.0.0.1" } : {}),
     // 手元では、本番の reader のコンテナのサーバーと同じパス（sendo-paths.ts）を、sendo の pnpm dev
     // （ポート 8787）に中継する（docs/decisions/ui.md の 4）。^ で始まるキーは、Vite が正規表現として
     // パスとクエリに当てる
