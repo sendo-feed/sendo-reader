@@ -1,6 +1,7 @@
 <script lang="ts">
   import { type ActivityArticle, ApiError, toSafeHttpUrl } from "@sendo-reader/core";
   import { untrack } from "svelte";
+  import IssuesContent from "../components/dashboard/IssuesContent.svelte";
   import Icon from "../components/Icon.svelte";
   import Problem from "../components/settings/Problem.svelte";
   import { useReader } from "../lib/context";
@@ -21,12 +22,17 @@
     WEEKDAYS,
     whenGrid,
   } from "../lib/dashboard";
+  import { healthConclusion } from "../lib/health-summary";
+  import { type DashboardTab, issueCount, parseTab, scopeLine, tabParam } from "../lib/issues";
+  import { IssuesLoader } from "../lib/issues-loader.svelte";
   import { ReadingLoader } from "../lib/reading-summary.svelte";
   import { isPlainClick, router } from "../lib/router.svelte";
 
   /**
-   * Dashboard の画面（docs/decisions/dashboard.md）。読んだ記事と読んでいた時間をふり返る。sendo の期間の集計なので、
-   * 手元に置かず、開くたびに sendo に聞く（2）。タブで選んでいるワークスペースの範囲を渡して読む（3）。
+   * Dashboard の画面（docs/decisions/dashboard.md）。Reading（読んだ記事と読んでいた時間のふり返り）と Issues（利用者
+   * が対処すべき指標。docs/decisions/dashboard-issues.md）の 2 つのタブに分ける（1）。どちらも sendo のその時の値
+   * なので、手元に置かず、開くたびに sendo に聞く（2）。開いたときは、どちらのタブを出していても両方を別々に読む
+   * （1）。タブで選んでいるワークスペースの範囲を渡して読む（3）。
    *
    * 記事のタイトルと URL、フィードとワークスペースの名前は、sendo から来た信頼できないデータなので、プレーンテキスト
    * のまま出す。URL は toSafeHttpUrl を通したものだけをリンクにする
@@ -37,7 +43,27 @@
     { now: () => Date.now(), timeZone: deviceTimeZone },
   );
 
+  const issuesLoader = new IssuesLoader((userId, query) =>
+    reader.client.checkUserHealth(userId, query),
+  );
+
   const period = $derived(parsePeriod(router.url.searchParams.get("period")));
+
+  /**
+   * 出しているタブ（1）。URL のクエリに持つ（知らない値は Reading）。指標の API のない古い sendo（404）では、
+   * Issues のタブごと出さない（dashboard-issues.md の 8）
+   */
+  const tab = $derived<DashboardTab>(
+    issuesLoader.unavailable ? "reading" : parseTab(router.url.searchParams.get("tab")),
+  );
+
+  // 404 を受けたら、URL の tab=issues を外す（履歴の項目は置き換える。dashboard-issues.md の 8）
+  $effect(() => {
+    if (!issuesLoader.unavailable) return;
+    if (router.view.kind !== "dashboard" || router.articleId !== null) return;
+    if (router.url.searchParams.get("tab") !== "issues") return;
+    untrack(() => router.setDashboardTab(null));
+  });
 
   // 知らない期間（?period=24h など）は Today として出し、URL も Today の形に置き換える（履歴は足さない）
   $effect(() => {
@@ -63,6 +89,19 @@
     untrack(() => {
       if (scopeKey(next) !== scopeKey(scope)) scope = next;
     });
+  });
+
+  // 範囲（か、ユーザー）が変わったら、前の表示を消して指標を読み直す（期間では読み直さない。dashboard-issues.md の 8）
+  $effect(() => {
+    const userId = reader.user?.id ?? null;
+    const current = scope;
+    untrack(() =>
+      issuesLoader.setRequest(
+        userId !== null && current !== null && (current.kind === "all" || current.kind === "ids")
+          ? { key: JSON.stringify([userId, scopeKey(current)]), userId, scope: current }
+          : null,
+      ),
+    );
   });
 
   // 期間か範囲（か、ユーザー）が変わったら、前の表示を消して読み直す（5）
@@ -96,11 +135,15 @@
     const check = ++pendingCheck;
     reader.client.hasPendingScopeChanges().then(
       (pending) => {
-        if (check === pendingCheck) loader.setPending(pending);
+        if (check !== pendingCheck) return;
+        loader.setPending(pending);
+        issuesLoader.setPending(pending);
       },
       () => {
         // 確かめられない（版の違うタブなど）ときは、読んで、読めなかった文を出す
-        if (check === pendingCheck) loader.setPending(false);
+        if (check !== pendingCheck) return;
+        loader.setPending(false);
+        issuesLoader.setPending(false);
       },
     );
   });
@@ -108,9 +151,14 @@
   // 裏から前に戻ったとき、届かなかったあとにつながったときに読み直す（5）。一定の間隔では読み直さない
   $effect(() => {
     const onVisible = () => {
-      if (document.visibilityState === "visible") loader.refresh();
+      if (document.visibilityState !== "visible") return;
+      loader.refresh();
+      issuesLoader.refresh();
     };
-    const onOnline = () => loader.refreshIfUnreachable();
+    const onOnline = () => {
+      loader.refreshIfUnreachable();
+      issuesLoader.refreshIfUnreachable();
+    };
     document.addEventListener("visibilitychange", onVisible);
     window.addEventListener("online", onOnline);
     return () => {
@@ -119,22 +167,29 @@
     };
   });
 
-  // 手元のデータを消した（ログアウト、ユーザーの切り替え）ら、出している集計を捨てる（2）
-  $effect(() => reader.client.onCleared(() => loader.discard()));
+  // 手元のデータを消した（ログアウト、ユーザーの切り替え）ら、出している集計と指標を捨てる（2）
+  $effect(() =>
+    reader.client.onCleared(() => {
+      loader.discard();
+      issuesLoader.discard();
+    }),
+  );
 
   /**
    * 送られていない操作を待っていて、同期が止まっている（3）。ログインが切れて止まっていればログインし直すよう出し
    * （8 の 401）、届かなければ届かないときの表示と Retry を出す
    */
-  const opsStopped = $derived(
-    !loader.waitingForOps || reader.status === null || reader.status.syncing
+  function stoppedFor(waiting: boolean): "unauthorized" | "unreachable" | null {
+    return !waiting || reader.status === null || reader.status.syncing
       ? null
       : reader.status.error === "unauthorized"
         ? "unauthorized"
         : reader.status.error !== null
           ? "unreachable"
-          : null,
-  );
+          : null;
+  }
+  const opsStopped = $derived(stoppedFor(loader.waitingForOps));
+  const issuesOpsStopped = $derived(stoppedFor(issuesLoader.waitingForOps));
   const signedOut = new ApiError("unauthorized", "ログインが切れているため、操作を送れない");
 
   function retry() {
@@ -142,6 +197,70 @@
     if (loader.waitingForOps) void reader.client.syncNow().catch(() => {});
     else loader.refresh();
   }
+
+  function retryIssues() {
+    if (issuesLoader.waitingForOps) void reader.client.syncNow().catch(() => {});
+    else issuesLoader.refresh();
+  }
+
+  const tabs = $derived<DashboardTab[]>(
+    issuesLoader.unavailable ? ["reading"] : ["reading", "issues"],
+  );
+
+  function selectTab(next: DashboardTab) {
+    if (next === tab) return;
+    router.setDashboardTab(tabParam(next));
+  }
+
+  function onTabKeydown(event: KeyboardEvent, index: number) {
+    let next: number;
+    switch (event.key) {
+      case "ArrowRight":
+        next = (index + 1) % tabs.length;
+        break;
+      case "ArrowLeft":
+        next = (index + tabs.length - 1) % tabs.length;
+        break;
+      case "Home":
+        next = 0;
+        break;
+      case "End":
+        next = tabs.length - 1;
+        break;
+      default:
+        return;
+    }
+    event.preventDefault();
+    const target = tabs[next];
+    if (target === undefined) return;
+    selectTab(target);
+    document.getElementById(`dashboard-tab-${target}`)?.focus();
+  }
+
+  /** Issues のタブの名前に添える数と、読み上げに添える全体の結論（dashboard-issues.md の 1） */
+  const issuesBadge = $derived.by(() => {
+    const health = issuesLoader.health?.health ?? null;
+    if (health === null) return null;
+    const count = issueCount(health);
+    return count === null ? null : { ...count, conclusion: healthConclusion(health).text };
+  });
+
+  /** タブの上の範囲の表示（3）。出しているタブの答えを先にする */
+  const readingAnswer = $derived(
+    loader.summary !== null && (loader.summary.workspacesKnown || scope?.kind === "all")
+      ? { workspaces: loader.summary.workspaces }
+      : null,
+  );
+  const issuesAnswer = $derived(
+    issuesLoader.health === null ? null : { workspaces: issuesLoader.health.workspaces },
+  );
+  const shownScope = $derived(
+    scopeLine({
+      shown: tab === "issues" ? issuesAnswer : readingAnswer,
+      other: tab === "issues" ? readingAnswer : issuesAnswer,
+      loading: loader.loading || issuesLoader.loading,
+    }),
+  );
 
   function selectPeriod(next: typeof period) {
     if (next === period) return;
@@ -251,28 +370,84 @@
   <header>
     <h1>Dashboard</h1>
     <p class="lead">
-      読んだ記事と読んでいた時間をふり返ります。開いたときと期間を選んだときに Sendo
-      から読みます。インターネット接続が必要です。
+      読んだ記事と読んでいた時間をふり返り、購読とベルの対処の要る問題を確かめます。開いたときに
+      Sendo から読みます。インターネット接続が必要です。
     </p>
   </header>
 
-  <section class="reading" aria-labelledby="dashboard-reading">
-    <div class="section-header">
-      <h2 id="dashboard-reading">Reading</h2>
-      <fieldset class="periods" aria-label="Period">
-        {#each PERIODS as option (option.period)}
-          <button
-            type="button"
-            aria-pressed={period === option.period}
-            onclick={() => selectPeriod(option.period)}
-          >
-            {option.label}
-          </button>
-        {/each}
-      </fieldset>
+  <!-- 範囲の表示は、2 つのタブで共通にし、タブの上に 1 つだけ出す（dashboard.md の 1・3） -->
+  {#if scopeMessage(scope) !== null}
+    <p class="message">{scopeMessage(scope)}</p>
+  {:else if shownScope?.kind === "empty"}
+    <p class="message">選んだワークスペースがありません。</p>
+  {:else if shownScope !== null}
+    <p class="scope">
+      Workspaces:
+      {#if shownScope.kind === "all"}
+        All
+      {:else if shownScope.kind === "names"}
+        {shownScope.names.join(", ")}
+      {:else}
+        …
+      {/if}
+    </p>
+  {/if}
+
+  <div class="tabs" role="tablist" aria-label="Dashboard">
+    {#each tabs as item, index (item)}
+      <button
+        id={`dashboard-tab-${item}`}
+        type="button"
+        role="tab"
+        aria-selected={tab === item}
+        aria-controls={`dashboard-panel-${item}`}
+        aria-label={item === "issues" && issuesBadge !== null
+          ? `Issues, ${issuesBadge.conclusion}`
+          : undefined}
+        tabindex={tab === item ? 0 : -1}
+        onclick={() => selectTab(item)}
+        onkeydown={(event) => onTabKeydown(event, index)}
+      >
+        {#if item === "reading"}
+          Reading
+        {:else}
+          Issues
+          {#if issuesBadge !== null}
+            <span class="count {issuesBadge.tone}">{` · ${issuesBadge.count}`}</span>
+          {/if}
+        {/if}
+      </button>
+    {/each}
+  </div>
+
+  {#each tabs as item (item)}
+    <div
+      class="panel"
+      role="tabpanel"
+      id={`dashboard-panel-${item}`}
+      aria-labelledby={`dashboard-tab-${item}`}
+      hidden={tab !== item}
+    >
+      {#if tab === item}
+        {#if item === "reading"}
+          <fieldset class="periods" aria-label="Period">
+            {#each PERIODS as option (option.period)}
+              <button
+                type="button"
+                aria-pressed={period === option.period}
+                onclick={() => selectPeriod(option.period)}
+              >
+                {option.label}
+              </button>
+            {/each}
+          </fieldset>
+          {@render reading()}
+        {:else}
+          {@render issues()}
+        {/if}
+      {/if}
     </div>
-    {@render reading()}
-  </section>
+  {/each}
 </main>
 
 {#snippet unreachable()}
@@ -284,9 +459,48 @@
   </div>
 {/snippet}
 
+{#snippet issuesUnreachable()}
+  <div class="problem" role="alert">
+    <p>Sendo に届かないため、対処の要る問題を表示できません。</p>
+    <button
+      type="button"
+      disabled={issuesLoader.loading && !issuesLoader.waitingForOps}
+      onclick={retryIssues}
+    >
+      Retry
+    </button>
+  </div>
+{/snippet}
+
+{#snippet issues()}
+  {#if scopeMessage(scope) !== null}
+    <!-- 読まない範囲。文はタブの上に出している -->
+  {:else if issuesLoader.failure === "rejected"}
+    <p class="message">対処の要る問題を調べられませんでした。</p>
+  {:else if issuesLoader.failure === "unauthorized"}
+    <Problem error={issuesLoader.error} retry={retryIssues} retryLabel="Retry" />
+  {:else if issuesOpsStopped === "unauthorized"}
+    <Problem error={signedOut} retry={retryIssues} retryLabel="Retry" />
+  {:else if issuesOpsStopped === "unreachable"}
+    {@render issuesUnreachable()}
+  {:else if issuesLoader.health === null}
+    {#if issuesLoader.failure === "unreachable" && !issuesLoader.loading}
+      {@render issuesUnreachable()}
+    {:else}
+      <p class="muted" role="status">読み込んでいます…</p>
+    {/if}
+  {:else}
+    {#if issuesLoader.failure === "unreachable"}
+      <!-- 前の表示を残し、読み直せなかったことを添える（dashboard-issues.md の 8） -->
+      {@render issuesUnreachable()}
+    {/if}
+    <IssuesContent health={issuesLoader.health} />
+  {/if}
+{/snippet}
+
 {#snippet reading()}
   {#if scopeMessage(scope) !== null}
-    <p class="message">{scopeMessage(scope)}</p>
+    <!-- 読まない範囲。文はタブの上に出している -->
   {:else if loader.failure === "unavailable"}
     <p class="message">この Sendo は読書の記録の集計に対応していません。</p>
   {:else if loader.failure === "rejected"}
@@ -305,17 +519,7 @@
     {/if}
   {:else if scopeUnsupported}
     <p class="message">この Sendo はワークスペースで絞った集計に対応していません。</p>
-  {:else if summary.workspaces !== null && summary.workspaces.length === 0}
-    <p class="message">選んだワークスペースがありません。</p>
   {:else}
-    <p class="scope">
-      Workspaces:
-      {#if summary.workspaces === null}
-        All
-      {:else}
-        {summary.workspaces.map((workspace) => workspace.name).join(", ")}
-      {/if}
-    </p>
     {#if loader.failure === "unreachable"}
       <!-- 前の表示を残し、読み直せなかったことを添える（5） -->
       {@render unreachable()}
@@ -484,11 +688,6 @@
     letter-spacing: -0.025em;
   }
 
-  h2 {
-    margin: 0;
-    font-size: 1.125rem;
-  }
-
   h3 {
     margin: 0;
     font-size: 1rem;
@@ -500,8 +699,50 @@
     min-width: 0;
   }
 
-  .reading {
+  .panel {
+    display: grid;
     gap: 1.25rem;
+    min-width: 0;
+  }
+
+  .panel[hidden] {
+    display: none;
+  }
+
+  /* Settings と同じタブの並び（dashboard.md の 1） */
+  .tabs {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(6.5rem, 1fr));
+    padding: 0.25rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-small);
+    background: var(--surface);
+  }
+
+  .tabs button {
+    min-width: 0;
+    min-height: 2.75rem;
+    padding: 0.6rem 0.1rem;
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    font: inherit;
+    font-size: 0.75rem;
+  }
+
+  .tabs button[aria-selected="true"] {
+    background: var(--selected);
+    color: var(--accent);
+    font-weight: 600;
+  }
+
+  /* 数は色だけに頼らず必ず出す。危険があれば赤、注意だけなら黄（dashboard-issues.md の 1） */
+  .count.danger {
+    color: var(--danger);
+  }
+
+  .count.warning {
+    color: var(--warning);
   }
 
   .lead,
@@ -522,16 +763,9 @@
     margin: 0;
   }
 
-  .section-header {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.5rem 1rem;
-    align-items: center;
-    justify-content: space-between;
-  }
-
   .periods {
     display: flex;
+    justify-self: start;
     min-width: 0;
     margin: 0;
     padding: 0.125rem;
