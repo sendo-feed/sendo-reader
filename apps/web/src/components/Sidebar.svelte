@@ -49,16 +49,20 @@
    */
   const issuesMark = reader.issuesMark;
   let markScope = $state.raw<DashboardScope | null>(null);
+  /** markScope を決めたときのユーザー。替わったら、前のユーザーの範囲を keep で残さない */
+  let markScopeUser: string | null = null;
   $effect(() => {
+    const user = userId;
     const next = resolveScope({
       selected: reader.workspaceIds,
       inherited: reader.workspaceSelectionInherited,
       ready: reader.workspaceDataReady,
       workspaces: reader.workspaces,
     });
-    if (next === "keep") return;
     untrack(() => {
-      if (scopeKey(next) !== scopeKey(markScope)) markScope = next;
+      const resolved = next === "keep" ? (markScopeUser === user ? markScope : null) : next;
+      markScopeUser = user;
+      if (scopeKey(resolved) !== scopeKey(markScope)) markScope = resolved;
     });
   });
   // 範囲かユーザーが替わったら、印を消して読み直す。読まない範囲（0 件選択など）では、印を出さない
