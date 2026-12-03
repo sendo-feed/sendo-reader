@@ -175,7 +175,10 @@
       (ids) => {
         if (check === bellCheck) issuesLoader.bellRemovalsPending(new Set(ids));
       },
-      () => {},
+      () => {
+        // 確かめられない（版の違うタブなど）ときは、送り終えたとみなして読む（外したベルを隠したままにしない）
+        if (check === bellCheck) issuesLoader.bellRemovalsPending(new Set());
+      },
     );
   });
 

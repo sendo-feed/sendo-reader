@@ -648,6 +648,20 @@ test("元の購読が未割り当てなら、所属を指定せずに足す（se
   expect(added?.workspaceId).toBe(home.id);
 });
 
+test("所属先の省略に対応していない sendo では、未割り当ての購読の候補を足さずに行に失敗の文を出す", async ({
+  page,
+}) => {
+  const { server } = relocated({ workspace: false });
+  server.defaultWorkspaceOnSubscribe = false;
+  await open(page, server, "/dashboard?tab=issues");
+  const row = issueRow(page, "Moved blog");
+  const requests = server.subscribeRequests.length;
+  await row.getByRole("button", { name: "Subscribe: Moved blog", exact: true }).click();
+  await expect(row.getByRole("alert")).not.toBeEmpty();
+  await expect(row.getByText("Subscribed", { exact: true })).toHaveCount(0);
+  expect(server.subscribeRequests).toHaveLength(requests);
+});
+
 test("足した購読の実際の所属が今の範囲の外なら知らせる", async ({ page }) => {
   const { server, home } = relocated({ workspace: true });
   await open(page, server);

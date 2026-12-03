@@ -1,5 +1,6 @@
 <script lang="ts">
   import {
+    ApiError,
     type Bell,
     bellRemoval,
     type Feed,
@@ -135,7 +136,14 @@
     rowErrors = setRow(rowErrors, feed.id, null);
     rowNotices = setRow(rowNotices, feed.id, null);
     try {
-      const added = await reader.client.subscribe(url, null, feed.workspaceId ?? null);
+      // 未割り当て（null）なら、購読の追加の画面と同じく、sendo が所属先の省略に対応しているかを確かめてから省く
+      // （対応していない sendo に、意図しない未割り当ての購読を作らない）。ワークスペースを知らない sendo
+      // （undefined）には、何も指定しない
+      const added = await reader.client.subscribe(
+        url,
+        null,
+        feed.workspaceId === undefined ? null : (feed.workspaceId ?? { useDefault: true }),
+      );
       // 購読による読み直しの間も、利用者が選んだ範囲から判定する（購読の追加の画面と同じ）
       const scope = reader.workspaceIds;
       const actual = added?.workspaceId;
@@ -148,6 +156,10 @@
       );
       loader.candidateSubscribed(url);
     } catch (error) {
+      // 元の購読の所属先が sendo で消えていた。同期で手元の所属を直す（購読の追加の画面と同じ）
+      if (error instanceof ApiError && error.code === "workspace_not_found") {
+        void reader.client.syncNow().catch(() => {});
+      }
       rowErrors = setRow(rowErrors, feed.id, describeError(error));
     } finally {
       const next = new Set(subscribing);
