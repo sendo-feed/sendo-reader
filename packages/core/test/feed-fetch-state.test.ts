@@ -270,14 +270,14 @@ describe("取得の状態の列を足す前の版で置いた購読", () => {
     expect((await feedById(core, broken.id))?.fetchState?.lastErrorCode).toBe("dns");
   });
 
-  test("取り直している間に同期で届いた値は、古い応答で上書きしない", async () => {
+  test("すでに値のある購読は、取り直しの応答で上書きしない", async () => {
     const { server, broken } = seed();
     const db = await previousVersionDb(server);
     const core = await openCore(server, db);
     server.onRequest = async (path) => {
       if (path !== "GET /feeds") return;
       server.onRequest = null;
-      // 応答を待っている間に、別の経路（同期）で新しい値が届いた
+      // 埋めるのは値のない行だけ（値のある行は同期で届いたもので、応答より新しいことがある）
       await db.run(
         "update feeds set fetch_status = 'active', last_error_code = null where id = ?",
         [broken.id],

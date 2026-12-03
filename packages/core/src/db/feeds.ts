@@ -89,17 +89,19 @@ export async function fillFetchState(
   tx: Executor,
   items: readonly { id: string; fetchState: FeedFetchState }[],
 ): Promise<boolean> {
-  let filled = false;
-  for (const { id, fetchState } of items) {
-    const rows = await tx.all<{ id: string }>(
-      `update feeds set fetch_status = ?, last_error_code = ?, relocation_url = ?,
-         relocation_title = ?, relocation_site_url = ?
-       where id = ? and fetch_status is null returning id`,
-      [...fetchStateColumns(fetchState), id],
-    );
-    if (rows.length > 0) filled = true;
-  }
-  return filled;
+  const rows = await tx.all<{ id: string }>(
+    `update feeds set
+       fetch_status = json_extract(item.value, '$[1]'),
+       last_error_code = json_extract(item.value, '$[2]'),
+       relocation_url = json_extract(item.value, '$[3]'),
+       relocation_title = json_extract(item.value, '$[4]'),
+       relocation_site_url = json_extract(item.value, '$[5]')
+     from json_each(?) as item
+     where feeds.id = json_extract(item.value, '$[0]') and feeds.fetch_status is null
+     returning feeds.id`,
+    [JSON.stringify(items.map(({ id, fetchState }) => [id, ...fetchStateColumns(fetchState)]))],
+  );
+  return rows.length > 0;
 }
 
 /**
