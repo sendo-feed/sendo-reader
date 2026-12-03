@@ -99,26 +99,41 @@ export async function loadAssets(directory: string): Promise<Assets> {
   return assets;
 }
 
+/** 隔離フレームのページのファイル（apps/web/x-embed）。ページはサービスごとに分ける（embeds.md の 2） */
+export type EmbedPageFiles = {
+  /** X の投稿のページ（index.html と embed.js） */
+  xHtml: string;
+  xScript: string;
+  /** YouTube の動画のページ（youtube.html と youtube.js） */
+  youtubeHtml: string;
+  youtubeScript: string;
+};
+
 /**
- * X の投稿の隔離フレームのページ（apps/web/x-embed の index.html と embed.js。docs/decisions/embeds.md
- * の 2・3）。隔離フレームのホスト名の / と /embed.js で返す。画面のビルド（dist）とは別に、サーバーの
- * バンドルに取り込む（x-embed-page.ts）ので、reader のホスト名では返さず、Service Worker の precache
- * にも入らない
+ * 記事の中の埋め込みの隔離フレームのページ（apps/web/x-embed。docs/decisions/embeds.md の 2・3）。
+ * 隔離フレームのホスト名の、X は / と /embed.js、YouTube は /youtube と /youtube.js で返す。画面のビルド
+ * （dist）とは別に、サーバーのバンドルに取り込む（embed-pages.ts）ので、reader のホスト名では返さず、
+ * Service Worker の precache にも入らない
  */
-export function xEmbedPageAssets(html: string, script: string): Assets {
+export function embedPageAssets(files: EmbedPageFiles): Assets {
   const encoder = new TextEncoder();
   return new Map([
-    ["/", toAsset("index.html", encoder.encode(html))],
-    ["/embed.js", toAsset("embed.js", encoder.encode(script))],
+    ["/", toAsset("index.html", encoder.encode(files.xHtml))],
+    ["/embed.js", toAsset("embed.js", encoder.encode(files.xScript))],
+    ["/youtube", toAsset("youtube.html", encoder.encode(files.youtubeHtml))],
+    ["/youtube.js", toAsset("youtube.js", encoder.encode(files.youtubeScript))],
   ]);
 }
 
 /** 隔離フレームのページを、置き場所から読む（テストと、バンドルしない手元の確かめ用） */
-export async function loadXEmbedPage(directory: string): Promise<Assets> {
-  return xEmbedPageAssets(
-    await readFile(path.join(directory, "index.html"), "utf8"),
-    await readFile(path.join(directory, "embed.js"), "utf8"),
-  );
+export async function loadEmbedPages(directory: string): Promise<Assets> {
+  const read = (file: string) => readFile(path.join(directory, file), "utf8");
+  return embedPageAssets({
+    xHtml: await read("index.html"),
+    xScript: await read("embed.js"),
+    youtubeHtml: await read("youtube.html"),
+    youtubeScript: await read("youtube.js"),
+  });
 }
 
 /**

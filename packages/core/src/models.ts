@@ -266,6 +266,11 @@ export interface ContentElement {
    * 数としては扱わない（docs/decisions/embeds.md）
    */
   xPost?: string;
+  /**
+   * a だけ。sendo が埋め込みの印（`data-embed="youtube:<ID>"`）を付けた YouTube の動画の ID
+   * （ちょうど 11 文字の英数字・`_`・`-`。docs/decisions/embeds.md の 8）
+   */
+  youtube?: string;
 }
 
 /** 文字（プレーンテキスト）か、要素 */

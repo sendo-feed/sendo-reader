@@ -16,8 +16,8 @@ import { contentSecurityPolicy } from "../security-headers";
 import { createReaderServer } from "./app";
 import { loadAssets, withEmbedOrigin } from "./assets";
 import { type Env, parseEmbedOrigin, parsePort, parseSendoUrl } from "./config";
+import { bundledEmbedPages } from "./embed-pages";
 import { createUpgradeRelay } from "./websocket";
-import { bundledXEmbedPage } from "./x-embed-page";
 
 /** 止めるときに、処理中のリクエストを待つ上限 */
 const SHUTDOWN_TIMEOUT_MS = 10 * 1000;
@@ -41,8 +41,8 @@ async function main(env: Env): Promise<void> {
           contentSecurityPolicy("production", { embedOrigin }),
         );
   // 隔離フレームのページは、設定があるときだけ使う（なければ、このホスト名の振り分けもない）
-  const xEmbedPage = embedOrigin === null ? undefined : bundledXEmbedPage();
-  const app = createReaderServer({ assets, sendoOrigin, embedOrigin, xEmbedPage });
+  const embedPages = embedOrigin === null ? undefined : bundledEmbedPages();
+  const app = createReaderServer({ assets, sendoOrigin, embedOrigin, embedPages });
 
   const server = serve(
     { fetch: app.fetch, port, hostname: env.HOST?.trim() || "0.0.0.0" },

@@ -359,3 +359,49 @@ export function depthBlocks<T extends DepthBlockElement>(root: T): T[] {
   visit(root);
   return blocks;
 }
+
+/**
+ * かたまりの文字数を、文字とは別に決めた要素に付ける印（ArticleBody.svelte の YouTube の動画。リンクの
+ * 文字は出さず「Open on YouTube」に替えるが、文字数は元のリンクの文字で数える。activity.md の 3）
+ */
+export const DEPTH_LENGTH_ATTRIBUTE = "data-depth-length";
+
+/** 文字数を数えるのに使う、DOM の節の形（テストで DOM なしに作れるように、使うところだけ） */
+export interface DepthLengthNode {
+  readonly nodeType: number;
+  readonly textContent: string | null;
+  readonly childNodes: ArrayLike<DepthLengthNode>;
+  getAttribute?(name: string): string | null;
+  querySelector?(selectors: string): unknown;
+}
+
+const ELEMENT_NODE = 1;
+const TEXT_NODE = 3;
+const CDATA_SECTION_NODE = 4;
+
+/**
+ * かたまりの文字数（docs/decisions/activity.md の 3）。ふつうは文字の数（textContent）。中に印
+ * （data-depth-length）の付いた要素があれば、その要素はその値で数える
+ */
+export function depthLength(block: DepthLengthNode): number {
+  const marked = `[${DEPTH_LENGTH_ATTRIBUTE}]`;
+  if (
+    block.getAttribute?.(DEPTH_LENGTH_ATTRIBUTE) == null &&
+    block.querySelector?.(marked) == null
+  ) {
+    return (block.textContent ?? "").length;
+  }
+  return countLength(block);
+}
+
+function countLength(node: DepthLengthNode): number {
+  if (node.nodeType === TEXT_NODE || node.nodeType === CDATA_SECTION_NODE) {
+    return (node.textContent ?? "").length;
+  }
+  if (node.nodeType !== ELEMENT_NODE) return 0;
+  const declared = node.getAttribute?.(DEPTH_LENGTH_ATTRIBUTE);
+  if (declared != null && /^\d{1,9}$/.test(declared)) return Number(declared);
+  let length = 0;
+  for (const child of Array.from(node.childNodes)) length += countLength(child);
+  return length;
+}

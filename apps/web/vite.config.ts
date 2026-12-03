@@ -7,7 +7,7 @@ import { svelte } from "@sveltejs/vite-plugin-svelte";
 import { createLogger, defineConfig, type Logger, type Plugin } from "vite";
 import { VitePWA } from "vite-plugin-pwa";
 import { applyEmbedOrigin, isEmbedHost, readEmbedOrigin, withEmbedMeta } from "./embed-origin.ts";
-import { contentSecurityPolicy, securityHeaders, xEmbedPageHeaders } from "./security-headers.ts";
+import { contentSecurityPolicy, embedPageHeaders, securityHeaders } from "./security-headers.ts";
 import { isSendoPath, SENDO_NAVIGATION_DENYLIST } from "./sendo-paths.ts";
 
 /**
@@ -20,23 +20,27 @@ const EMBED_ORIGIN = readEmbedOrigin(process.env, { allowDevelopment: true });
 type Middleware = (req: IncomingMessage, res: ServerResponse, next: () => void) => void;
 
 /** 隔離フレームのページ（x-embed/）。dev と preview は、開くたびにファイルから読む */
-const X_EMBED_PAGE = new Map([
+const EMBED_PAGES = new Map([
   ["/", { file: "index.html", type: "text/html; charset=utf-8" }],
   ["/embed.js", { file: "embed.js", type: "text/javascript; charset=utf-8" }],
+  ["/youtube", { file: "youtube.html", type: "text/html; charset=utf-8" }],
+  ["/youtube.js", { file: "youtube.js", type: "text/javascript; charset=utf-8" }],
 ]);
 const X_EMBED_DIR = fileURLToPath(new URL("./x-embed/", import.meta.url));
 
 /**
- * 隔離フレームのホスト名への要求は、隔離フレームのページ（/ と /embed.js）だけを返し、sendo にも画面にも
- * 回さない（本番の server/app.ts と同じ）
+ * 隔離フレームのホスト名への要求は、隔離フレームのページ（X の / と /embed.js、YouTube の /youtube と
+ * /youtube.js）だけを、ページごとのヘッダーで返し、sendo にも画面にも回さない（本番の server/app.ts と同じ）
  */
 function xEmbedHostMiddleware(headers: Record<string, string>): Middleware {
   return (req, res, next) => {
     if (EMBED_ORIGIN === null || !isEmbedHost(req.headers.host, EMBED_ORIGIN)) return next();
     const isGet = req.method === "GET" || req.method === "HEAD";
-    const page = X_EMBED_PAGE.get(new URL(req.url ?? "/", "http://x-embed.invalid").pathname);
-    if (isGet && page !== undefined) {
-      for (const [name, value] of Object.entries(xEmbedPageHeaders())) res.setHeader(name, value);
+    const pathname = new URL(req.url ?? "/", "http://x-embed.invalid").pathname;
+    const page = EMBED_PAGES.get(pathname);
+    const pageHeaders = embedPageHeaders(pathname);
+    if (isGet && page !== undefined && pageHeaders !== null) {
+      for (const [name, value] of Object.entries(pageHeaders)) res.setHeader(name, value);
       res.setHeader("content-type", page.type);
       res.setHeader("cache-control", "no-cache");
       res.end(req.method === "HEAD" ? undefined : readFileSync(path.join(X_EMBED_DIR, page.file)));

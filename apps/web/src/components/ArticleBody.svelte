@@ -1,7 +1,14 @@
 <script lang="ts">
   import type { ContentNode } from "@sendo-reader/core";
+  import {
+    elementsWithYouTube,
+    isYouTubeLink,
+    needsYouTubeSplit,
+    splitAtYouTube,
+  } from "../lib/youtube-split";
   import RemoteImage from "./RemoteImage.svelte";
   import XPost from "./XPost.svelte";
+  import YouTubeVideo from "./YouTubeVideo.svelte";
 
   /**
    * 記事の本文を出す（sendo の docs/decisions/content.md の 6）。本文を出すところは、この部品だけ。
@@ -14,10 +21,17 @@
    *   ここで付ける
    * - 画像は RemoteImage で出す（見えた分だけ取る。読めなければ出さない）
    * - X の投稿の印のある引用は、XPost で出す（docs/decisions/embeds.md）
+   * - YouTube の動画の印のあるリンクは、YouTubeVideo で出す（embeds.md の 8）。段落など、文だけを
+   *   持てる要素の中にあれば、そこで要素を分けて、リンクの前の文、動画、あとの文の順に出す
+   *   （lib/youtube-split.ts。core の木は変えない）。分けたものは 1 つの div に入れ、閲覧の記録の
+   *   1 つのかたまりにする（activity.md の 3）
    * - 見た目は、ここの CSS だけで決まる（本文は class も style も持たない）。表とコードは、
    *   横にあふれたら、その中で動かす
    */
   let { nodes }: { nodes: readonly ContentNode[] } = $props();
+
+  /** 動画の印のリンクを中に持つ要素（分けて出すかを、要素ごとに木をたどり直さずに決める） */
+  const withYouTube = $derived(elementsWithYouTube(nodes));
 </script>
 
 {#snippet render(children: readonly ContentNode[])}
@@ -36,6 +50,23 @@
         height={node.height}
         inline
       />
+    {:else if isYouTubeLink(node)}
+      <!-- 本文が替わったら（フィードの本文から全文へ、など）、同じ位置の動画でも作り直す（プレイヤーも外れる） -->
+      {#key node}
+        <YouTubeVideo link={node} />
+      {/key}
+    {:else if needsYouTubeSplit(node, withYouTube)}
+      <div class="youtube-split">
+        {#each splitAtYouTube(node) as piece, pieceIndex (pieceIndex)}
+          {#if piece.kind === "youtube"}
+            {#key piece.node}
+              <YouTubeVideo link={piece.node} />
+            {/key}
+          {:else}
+            {@render render([piece.node])}
+          {/if}
+        {/each}
+      </div>
     {:else if node.tag === "a"}
       <a href={node.href} target="_blank" rel="noopener noreferrer nofollow"
         >{@render render(node.children)}</a

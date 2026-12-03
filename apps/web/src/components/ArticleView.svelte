@@ -8,7 +8,12 @@
     toSafeHttpUrl,
   } from "@sendo-reader/core";
   import { onDestroy, tick, untrack } from "svelte";
-  import { ArticleViewTracker, depthBlocks, depthOf } from "../lib/article-view-tracker";
+  import {
+    ArticleViewTracker,
+    depthBlocks,
+    depthLength,
+    depthOf,
+  } from "../lib/article-view-tracker";
   import { useReader } from "../lib/context";
   import { embedOriginFromPage } from "../lib/embed-origin";
   import {
@@ -26,6 +31,7 @@
   import { articleTranslationLabel, translationFailureText } from "../lib/translation";
   import { setXPostLoader, XPostLoader } from "../lib/x-post.svelte";
   import type { XPostSize } from "../lib/x-post-size";
+  import { setYouTubePlayers, YouTubePlayers } from "../lib/youtube.svelte";
   import ArticleBody from "./ArticleBody.svelte";
   import Dialog from "./Dialog.svelte";
   import Icon from "./Icon.svelte";
@@ -97,6 +103,16 @@
   $effect(() => xPosts?.connect());
 
   /**
+   * 本文の中の YouTube の動画を、押してから再生する（docs/decisions/embeds.md の 8〜11）。隔離フレームの
+   * オリジンが未設定でも作る（動画は、サムネイルと YouTube で開くリンクを出す。再生のボタンは出さない）。
+   * X の投稿の読者の設定（reader.xPosts）は、YouTube には効かない
+   */
+  const youtube = new YouTubePlayers(embedOrigin);
+  setYouTubePlayers(youtube);
+
+  $effect(() => youtube.connect());
+
+  /**
    * X のウィジェットの中を押すと、フォーカスが iframe に移り、キーボードの操作（j ／ k ／ Esc など）が
    * reader に届かなくなる。reader の窓からフォーカスが外れたとき、移った先がウィジェットの iframe なら、
    * 本文にフォーカスを戻す（embeds.md の 6）。押した操作そのものは、取り消さない。ほかの窓やタブへ
@@ -106,11 +122,12 @@
    * 文書の上では本文にフォーカスがあるのに、キーの入力は iframe に届いたままになる）
    */
   $effect(() => {
-    if (xPosts === null) return;
     const loader = xPosts;
     const onBlur = () => {
       const active = document.activeElement;
-      if (!(active instanceof HTMLIFrameElement) || !loader.contains(active)) return;
+      if (!(active instanceof HTMLIFrameElement)) return;
+      // YouTube のプレイヤーも同じ（embeds.md の 11）
+      if (!(loader?.contains(active) ?? false) && !youtube.contains(active)) return;
       setTimeout(() => contentElement?.focus({ preventScroll: true }), 0);
     };
     window.addEventListener("blur", onBlur);
@@ -470,7 +487,7 @@
     const body = element.querySelector(":scope > .body");
     // 本文は、根と入れ物の div の中のかたまり（決定の 3）。要約は段落ごと
     const blocks = body ? depthBlocks(body) : [...element.querySelectorAll(":scope > p.summary")];
-    const lengths = blocks.map((block) => (block.textContent ?? "").length);
+    const lengths = blocks.map(depthLength);
     if (blocks.length === 0) return;
     // いま画面に入っているかたまり。閲覧を始めたときは、ここから測り直す（照合のあと、前に戻ったとき、
     // 操作のない 10 分のあと。始める前に入ったかたまりは、新しい知らせを出さないため）
@@ -914,7 +931,7 @@
   }
 
   /**
-   * 見出しのリンク（元の記事）と本文の中のリンク（X の投稿の元の投稿を開くリンクを含む）を開いたことを
+   * 見出しのリンク（元の記事）と本文の中のリンク（X の投稿と YouTube の動画を開くリンクを含む）を開いたことを
    * 積む（docs/decisions/activity.md の 6）。主ボタンと修飾キー付きのクリック、キーボードで開く操作は
    * click、中ボタンは auxclick で拾う。右クリックのメニューから開いたときは分からないので積まない
    */

@@ -74,8 +74,9 @@ export function securityHeaders(
 }
 
 /**
- * X の投稿の隔離フレームのページ（x-embed/）の応答のヘッダー（docs/decisions/embeds.md の 2）。
- * reader の CSP とは別のもの。X の widgets.js と、それが作る X の iframe だけを許す。
+ * X の投稿の隔離フレームのページ（x-embed/ の index.html と embed.js）の応答のヘッダー
+ * （docs/decisions/embeds.md の 2）。reader の CSP とは別のもの。X の widgets.js と、それが作る X の
+ * iframe だけを許す。
  *
  * - img-src、connect-src、style-src は要らない（画像と通信は、どれも X の iframe の中から出る）
  * - Trusted Types は入れない（widgets.js が止まる）
@@ -90,4 +91,34 @@ export function xEmbedPageHeaders(): Record<string, string> {
     "Referrer-Policy": "no-referrer",
     "Permissions-Policy": securityHeaders("production")["Permissions-Policy"] ?? "",
   };
+}
+
+/**
+ * YouTube の動画の隔離フレームのページ（x-embed/ の youtube.html と youtube.js）の応答のヘッダー
+ * （docs/decisions/embeds.md の 10）。youtube-nocookie.com の埋め込みの iframe だけを許し、YouTube の
+ * スクリプトはこのページでは動かさない。
+ *
+ * - Trusted Types を入れる（ページのスクリプトは、文字の HTML もスクリプトの URL も扱わない）
+ * - Referrer-Policy は strict-origin（YouTube の埋め込みは Referer がないと再生しない。送るのは、
+ *   隔離フレームのオリジンだけ。embeds.md の 12）
+ * - frame-ancestors は付けない（embeds.md の 3）
+ */
+export function youtubeEmbedPageHeaders(): Record<string, string> {
+  return {
+    "Content-Security-Policy":
+      "default-src 'none'; script-src 'self'; frame-src https://www.youtube-nocookie.com; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'; trusted-types 'none'",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "strict-origin",
+    "Permissions-Policy": securityHeaders("production")["Permissions-Policy"] ?? "",
+  };
+}
+
+/**
+ * 隔離フレームのページのパスごとの、応答のヘッダー（ページごとに CSP を分ける。embeds.md の 2）。
+ * 隔離フレームのページでないパスは null
+ */
+export function embedPageHeaders(pathname: string): Record<string, string> | null {
+  if (pathname === "/" || pathname === "/embed.js") return xEmbedPageHeaders();
+  if (pathname === "/youtube" || pathname === "/youtube.js") return youtubeEmbedPageHeaders();
+  return null;
 }

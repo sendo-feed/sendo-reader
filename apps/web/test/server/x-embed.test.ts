@@ -3,8 +3,13 @@ import { request as httpRequest, type IncomingHttpHeaders } from "node:http";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeAll, describe, expect, test } from "vitest";
 import { EMBED_ORIGIN_META } from "../../embed-origin";
-import { contentSecurityPolicy, securityHeaders, xEmbedPageHeaders } from "../../security-headers";
-import { loadXEmbedPage, withEmbedOrigin } from "../../server/assets";
+import {
+  contentSecurityPolicy,
+  securityHeaders,
+  xEmbedPageHeaders,
+  youtubeEmbedPageHeaders,
+} from "../../security-headers";
+import { loadEmbedPages, withEmbedOrigin } from "../../server/assets";
 import { type Env, parseEmbedOrigin } from "../../server/config";
 import type { Assets } from "../../server/static";
 import {
@@ -24,6 +29,8 @@ const ORIGIN = "https://embed.example";
 const X_EMBED_DIR = fileURLToPath(new URL("../../x-embed", import.meta.url));
 const X_EMBED_HTML = await readFile(`${X_EMBED_DIR}/index.html`, "utf8");
 const X_EMBED_JS = await readFile(`${X_EMBED_DIR}/embed.js`, "utf8");
+const YOUTUBE_HTML = await readFile(`${X_EMBED_DIR}/youtube.html`, "utf8");
+const YOUTUBE_JS = await readFile(`${X_EMBED_DIR}/youtube.js`, "utf8");
 const INDEX = "<!doctype html><html><head><title>Sendo</title></head><body></body></html>";
 /** injectManifest（workbox-build）が差し込む precache の一覧の形 */
 const SW =
@@ -64,8 +71,8 @@ async function start(value: string | undefined | Env) {
           contentSecurityPolicy("production", { embedOrigin }),
         );
   // 本番の main.ts と同じく、設定があるときだけ、隔離フレームのページを読む
-  const xEmbedPage = embedOrigin === null ? undefined : await loadXEmbedPage(X_EMBED_DIR);
-  const reader = await startReader(assets, sendo.origin, { embedOrigin, xEmbedPage });
+  const embedPages = embedOrigin === null ? undefined : await loadEmbedPages(X_EMBED_DIR);
+  const reader = await startReader(assets, sendo.origin, { embedOrigin, embedPages });
   running.push(sendo, reader);
   return { sendo, reader };
 }
@@ -293,9 +300,53 @@ describe("隔離フレームのページ", () => {
     expect(sendo.received).toEqual([]);
   });
 
+  test("隔離フレームのホスト名の /youtube と /youtube.js は、YouTube のページを、YouTube のページのヘッダーで返す", async () => {
+    const { sendo, reader } = await start(ORIGIN);
+    const page = await send(reader.origin, "/youtube", "embed.example");
+    expect(page.status).toBe(200);
+    expect(page.headers["content-type"]).toBe("text/html; charset=utf-8");
+    expect(page.body).toBe(YOUTUBE_HTML);
+    const script = await send(reader.origin, "/youtube.js", "embed.example");
+    expect(script.status).toBe(200);
+    expect(script.headers["content-type"]).toBe("text/javascript; charset=utf-8");
+    expect(script.body).toBe(YOUTUBE_JS);
+    for (const answer of [page, script]) {
+      for (const [name, value] of Object.entries(youtubeEmbedPageHeaders())) {
+        expect(answer.headers[name.toLowerCase()]).toBe(value);
+      }
+      expect(answer.headers["content-security-policy"]).toBe(
+        "default-src 'none'; script-src 'self'; frame-src https://www.youtube-nocookie.com; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'; trusted-types 'none'",
+      );
+      // YouTube の埋め込みは Referer がないと再生しないので、隔離フレームのオリジンだけを送らせる
+      expect(answer.headers["referrer-policy"]).toBe("strict-origin");
+      expect(answer.headers["x-content-type-options"]).toBe("nosniff");
+      // X は許さない。reader の CSP（frame-ancestors 'none'）も付かない
+      expect(answer.headers["content-security-policy"]).not.toContain("twitter");
+      expect(answer.headers["content-security-policy"]).not.toContain("frame-ancestors");
+      expect(answer.headers["permissions-policy"]).toBe(
+        securityHeaders("production")["Permissions-Policy"],
+      );
+    }
+    // X のページには、YouTube を許さない
+    const x = await send(reader.origin, "/", "embed.example");
+    expect(x.headers["content-security-policy"]).not.toContain("youtube");
+    expect(x.headers["referrer-policy"]).toBe("no-referrer");
+    expect(sendo.received).toEqual([]);
+  });
+
+  test("隔離フレームのホスト名のほかのパス（/youtube.html、/youtube/ など）は 404", async () => {
+    const { sendo, reader } = await start(ORIGIN);
+    for (const path of ["/youtube.html", "/youtube/", "/index.html", "/YouTube"]) {
+      const answer = await send(reader.origin, path, "embed.example");
+      expect(answer.status, path).toBe(404);
+      expect(answer.body).not.toBe(YOUTUBE_HTML);
+    }
+    expect(sendo.received).toEqual([]);
+  });
+
   test("HEAD は本文なしで返す。キャッシュは毎回確かめさせ、変わっていなければ 304", async () => {
     const { reader } = await start(ORIGIN);
-    for (const path of ["/", "/embed.js"]) {
+    for (const path of ["/", "/embed.js", "/youtube", "/youtube.js"]) {
       const head = await send(reader.origin, path, "embed.example", { method: "HEAD" });
       expect(head.status, path).toBe(200);
       expect(head.body).toBe("");
@@ -307,17 +358,24 @@ describe("隔離フレームのページ", () => {
         headers: { "if-none-match": etag },
       });
       expect(second.status, path).toBe(304);
-      expect(second.headers["content-security-policy"]).toBe(
-        xEmbedPageHeaders()["Content-Security-Policy"],
-      );
+      const expected = path.startsWith("/youtube")
+        ? youtubeEmbedPageHeaders()
+        : xEmbedPageHeaders();
+      expect(second.headers["content-security-policy"]).toBe(expected["Content-Security-Policy"]);
     }
   });
 
-  test("reader のホスト名で /embed.js を要求しても、隔離フレームのスクリプトは返らない", async () => {
+  test("reader のホスト名で /embed.js ／ /youtube ／ /youtube.js を要求しても、隔離フレームのページは返らない", async () => {
     const { reader } = await start(ORIGIN);
     const answer = await send(reader.origin, "/embed.js", "reader.example");
     expect(answer.body).not.toBe(X_EMBED_JS);
     expect(answer.body).toContain("<title>Sendo</title>");
+    for (const path of ["/youtube", "/youtube.js"]) {
+      const other = await send(reader.origin, path, "reader.example");
+      expect(other.body).not.toBe(YOUTUBE_HTML);
+      expect(other.body).not.toBe(YOUTUBE_JS);
+      expect(other.body).toContain("<title>Sendo</title>");
+    }
   });
 
   test("設定がないときは、どのホスト名でも、隔離フレームのページは返らない", async () => {
@@ -325,6 +383,8 @@ describe("隔離フレームのページ", () => {
     for (const host of ["embed.example", "reader.example"]) {
       expect((await send(reader.origin, "/", host)).body).not.toBe(X_EMBED_HTML);
       expect((await send(reader.origin, "/embed.js", host)).body).not.toBe(X_EMBED_JS);
+      expect((await send(reader.origin, "/youtube", host)).body).not.toBe(YOUTUBE_HTML);
+      expect((await send(reader.origin, "/youtube.js", host)).body).not.toBe(YOUTUBE_JS);
     }
   });
 });

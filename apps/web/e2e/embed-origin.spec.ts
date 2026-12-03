@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, type Page, test } from "@playwright/test";
-import { xEmbedPageHeaders } from "../security-headers";
+import { xEmbedPageHeaders, youtubeEmbedPageHeaders } from "../security-headers";
 import { FakeSendo, routeFakeSendo } from "./fake-sendo";
 
 /**
@@ -261,8 +261,24 @@ test("コンテナは、バンドルに取り込んだ隔離フレームのペ�
   const embed = await send("embed.test", "/embed.js?v=1");
   expect(embed.status).toBe(200);
   expect(embed.body).toBe(script);
+  const youtubeHtml = readFileSync(
+    fileURLToPath(new URL("../x-embed/youtube.html", import.meta.url)),
+    "utf8",
+  );
+  const youtubeScript = readFileSync(
+    fileURLToPath(new URL("../x-embed/youtube.js", import.meta.url)),
+    "utf8",
+  );
+  const youtube = await send("embed.test", "/youtube");
+  expect(youtube.status).toBe(200);
+  expect(youtube.body).toBe(youtubeHtml);
+  expect(youtube.csp).toBe(youtubeEmbedPageHeaders()["Content-Security-Policy"]);
+  const youtubeJs = await send("embed.test", "/youtube.js");
+  expect(youtubeJs.body).toBe(youtubeScript);
+  expect(youtubeJs.csp).toBe(youtubeEmbedPageHeaders()["Content-Security-Policy"]);
   // reader のホスト名では返さない
   expect((await send(`localhost:${PORT}`, "/embed.js")).body).not.toBe(script);
+  expect((await send(`localhost:${PORT}`, "/youtube")).body).not.toBe(youtubeHtml);
   await stopServer(running);
   running = null;
   await rm(directory, { recursive: true, force: true });

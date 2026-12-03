@@ -4,8 +4,11 @@ import {
   ACTIVE_WINDOW_MS,
   ArticleViewTracker,
   DEPTH_GROUP_ATTRIBUTE,
+  DEPTH_LENGTH_ATTRIBUTE,
   type DepthBlockElement,
+  type DepthLengthNode,
   depthBlocks,
+  depthLength,
   depthOf,
   FLUSH_INTERVAL_MS,
   IDLE_END_MS,
@@ -253,6 +256,41 @@ describe("記事の閲覧を測る（docs/decisions/activity.md）", () => {
     expect(names(el("body", [el("p1"), el("div", [], true), el("p2")]))).toEqual(["p1", "p2"]);
     expect(names(el("body", [el("div", [el("div", [], true)], true)]))).toEqual([]);
     expect(names(el("body"))).toEqual([]);
+  });
+
+  test("かたまりの文字数は文字の数。印（data-depth-length）の付いた要素は、その値で数える", () => {
+    type Fake = DepthLengthNode & { childNodes: Fake[] };
+    const text = (value: string): Fake => ({ nodeType: 3, textContent: value, childNodes: [] });
+    const comment = (value: string): Fake => ({ nodeType: 8, textContent: value, childNodes: [] });
+    const el = (children: Fake[], marked?: string): Fake => {
+      const node: Fake = {
+        nodeType: 1,
+        childNodes: children,
+        get textContent() {
+          return children
+            .filter((child) => child.nodeType !== 8)
+            .map((child) => child.textContent ?? "")
+            .join("");
+        },
+        getAttribute: (name) => (name === DEPTH_LENGTH_ATTRIBUTE ? (marked ?? null) : null),
+        querySelector: () => (has(children) ? {} : null),
+      };
+      return node;
+    };
+    const has = (nodes: Fake[]): boolean =>
+      nodes.some(
+        (node) => node.getAttribute?.(DEPTH_LENGTH_ATTRIBUTE) != null || has(node.childNodes),
+      );
+    // 印がなければ、文字の数
+    expect(depthLength(el([text("あいう"), el([text("えお")])]))).toBe(5);
+    // 段落を分けた YouTube の動画：前の文（3）＋ 動画（元のリンクの文字 20）＋ あとの文（2）
+    const video = el([text("Open on YouTube"), comment("svelte")], "20");
+    expect(depthLength(el([el([text("前の文")]), video, el([text("後ろ")])]))).toBe(25);
+    // かたまりそのものが動画
+    expect(depthLength(video)).toBe(20);
+    expect(depthLength(el([text("x")], "0"))).toBe(0);
+    // 数でない印は、文字の数で数える
+    expect(depthLength(el([text("Open")], "abc"))).toBe(4);
   });
 
   test("操作のない 10 分で終えたあと、同じ記事を出し続けているだけでは始め直さない", async () => {
