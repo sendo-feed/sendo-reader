@@ -1,9 +1,12 @@
 import { ApiError, errorFromBody, type SendoApi } from "../api/client";
+import { parseFeedFetchState } from "../api/feed-fetch-state";
 import { clearBells, putBell, removeBell } from "../db/bells";
 import type { Database, Executor, SqlValue } from "../db/database";
 import {
   fillAutoTagging,
+  fillFetchState,
   hasUnknownAutoTagging,
+  hasUnknownFetchState,
   putFeed,
   setAutoTaggingAvailable,
 } from "../db/feeds";
@@ -34,7 +37,7 @@ import {
   setWorkspacesAvailable,
   workspacesAvailable,
 } from "../db/workspaces";
-import { type Article, TABLES, type Table } from "../models";
+import { type Article, type FeedFetchState, TABLES, type Table } from "../models";
 import { readWorkspaceDefault } from "./ops";
 import type { SyncPage } from "./page";
 import { reapplyPending, reconcilePendingMarkRead } from "./queue";
@@ -409,6 +412,36 @@ export async function confirmAutoTagging(
       items.length > 0 && (await setAutoTaggingAvailable(tx, known.length > 0));
     const filled = await fillAutoTagging(tx, known);
     return availabilityChanged || filled;
+  });
+}
+
+/**
+ * sendo から取得の状態を受け取っていない購読（取得の状態の列を足す前の版で置いた購読）があれば、GET /feeds で
+ * 購読の今の値を取り直し、その購読に置く（docs/decisions/dashboard-issues.md の 5）。差分同期は変わった購読しか
+ * 送らないので、前の版で置いた購読には、同期では値が届かない。同期のあとに呼ぶ。手元を変えたら true。
+ *
+ * 置くのは、まだ受け取っていない行だけにする（取り直している間に同期で届いた値のほうが新しい）。取り直している
+ * 途中にログアウトかユーザーの切り替えで signal を止めたら、書かない（前のユーザーの答えを使わない）
+ */
+export async function confirmFetchState(
+  db: Database,
+  api: SendoApi,
+  signal?: AbortSignal,
+): Promise<boolean> {
+  if (!(await hasUnknownFetchState(db))) return false;
+  const { data, error, response } = await api.client(signal).GET("/feeds");
+  if (data === undefined) throw errorFromBody(response.status, error);
+  const items: unknown[] = data.items;
+  const known = items.flatMap((item, i): { id: string; fetchState: FeedFetchState }[] => {
+    if (typeof item !== "object" || item === null) return [];
+    const row = item as Record<string, unknown>;
+    if (typeof row.id !== "string") return [];
+    const fetchState = parseFeedFetchState(row, `items[${i}]`);
+    return fetchState === undefined ? [] : [{ id: row.id, fetchState }];
+  });
+  return db.transaction(async (tx) => {
+    signal?.throwIfAborted();
+    return fillFetchState(tx, known);
   });
 }
 

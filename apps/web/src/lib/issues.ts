@@ -159,6 +159,36 @@ export function bellContent(bell: Bell, feeds: readonly Feed[]): string | null {
   return bell.words === null ? feedName(feed) : `${feedName(feed)} · ${bell.words}`;
 }
 
+/** 取得の失敗の理由の文（5 の表）。sendo の lastErrorCode ごと */
+const FETCH_ERRORS: Record<string, string> = {
+  blocked_url: "取得できない URL です。",
+  http_status: "サイトがエラーを返しました。",
+  too_large: "フィードが大きすぎます。",
+  too_many_redirects: "転送が多すぎます。",
+  timeout: "サイトが時間内に応答しませんでした。",
+  network: "サイトにつながりませんでした。",
+  dns: "サイトの名前が見つかりません。ドメインが切れたおそれがあります。",
+  gone: "フィードは削除されました。",
+  rate_limited: "サイトに取得の回数を制限されています。",
+  invalid_feed: "フィードとして読めませんでした。",
+  robots_disallowed: "サイトの robots.txt が取得を許していません。",
+  no_articles: "ページに記事が見つかりません。",
+  page_layout_changed: "ページの作りが変わったため、取り込みを保留しています。",
+  sitemap_too_large: "サイトマップが大きすぎます。",
+  sitemap_unreadable: "サイトマップを読めません。",
+};
+
+/**
+ * 取得の失敗の理由の文（5）。知らないコードは「取得に失敗しました（<コード>）。」とし、コードを文字のまま出す
+ * （64 文字で切る）。null なら出さない（null）
+ */
+export function fetchErrorText(code: string | null): string | null {
+  if (code === null) return null;
+  // Object.prototype の名前（constructor など）を引かないよう、自分の項目だけを見る
+  if (Object.hasOwn(FETCH_ERRORS, code)) return FETCH_ERRORS[code] as string;
+  return `取得に失敗しました（${truncate(code, 64)}）。`;
+}
+
 /**
  * 長く記事のない購読の行が、記事のない購読か（4）。値（分）が、手元の購読を作った時刻から判定した時刻までの
  * 長さ（分の切り捨て）と 1 分以内で同じで、手元にそのフィードの記事が 1 件もないときだけ

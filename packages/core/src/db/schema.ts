@@ -408,6 +408,16 @@ const migrations: readonly (readonly string[])[] = [
       updated_at integer not null
     ) strict`,
   ],
+  [
+    // 購読の取得の状態（docs/decisions/dashboard-issues.md の 5）。sendo の status、lastErrorCode と、移転先の
+    // 候補（URL、タイトル、サイトの URL）。fetch_status が null の行は、sendo から受け取っていない（この列を足す
+    // 前に置いた購読）。同期のあとに GET /feeds で 1 回だけ取り直して埋める（sync/pull.ts の fillFetchState）
+    "alter table feeds add column fetch_status text",
+    "alter table feeds add column last_error_code text",
+    "alter table feeds add column relocation_url text",
+    "alter table feeds add column relocation_title text",
+    "alter table feeds add column relocation_site_url text",
+  ],
 ];
 
 export const SCHEMA_VERSION = migrations.length;

@@ -151,7 +151,13 @@ import {
   scopeCondition,
   type WorkspaceOperation,
 } from "./sync/ops";
-import { confirmAutoTagging, getCompleteCursor, type PullResult, pull } from "./sync/pull";
+import {
+  confirmAutoTagging,
+  confirmFetchState,
+  getCompleteCursor,
+  type PullResult,
+  pull,
+} from "./sync/pull";
 import {
   countPending,
   enqueue,
@@ -395,6 +401,11 @@ export class ReaderCore {
    * 選べないと確かめたあとで選べるようになったら（sendo が対応した版に替わった）、確かめ直す
    */
   #autoTaggingConfirmed: { session: AbortSignal; available: boolean } | null = null;
+  /**
+   * 取得の状態を受け取っていない購読を、sendo から取り直し終えたセッション（の中断の合図）。セッションに 1 回だけ
+   * 取り直す（届かなければ、次の同期でやり直す。docs/decisions/dashboard-issues.md の 5）
+   */
+  #fetchStateConfirmed: AbortSignal | null = null;
 
   private constructor(options: ReaderCoreOptions) {
     this.#db = options.db;
@@ -679,6 +690,18 @@ export class ReaderCore {
           session: signal,
           available: await autoTaggingAvailable(this.#db),
         };
+      } catch (error) {
+        if (signal.aborted) throw error;
+      }
+    }
+    // 取得の状態を受け取っていない購読（前の版で置いた購読）があれば、sendo から取り直す（セッションに 1 回。
+    // 届かなくても同期は失敗にせず、次の同期でやり直す。docs/decisions/dashboard-issues.md の 5）
+    if (this.#fetchStateConfirmed !== signal) {
+      try {
+        if (await confirmFetchState(this.#db, this.#api, signal)) {
+          this.#emit(new Set<Table>(["feeds"]));
+        }
+        this.#fetchStateConfirmed = signal;
       } catch (error) {
         if (signal.aborted) throw error;
       }

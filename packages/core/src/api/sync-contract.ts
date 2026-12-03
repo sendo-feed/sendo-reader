@@ -21,6 +21,7 @@ import {
   type ArticleTag,
   type Bell,
   DEVICE_TYPES,
+  type FeedFetchState,
   type JsonValue,
   type SavedPage,
   type Tag,
@@ -31,16 +32,18 @@ import { normalizeSavedUrl, SAVED_ID_PATTERN } from "../saved";
 import type { SyncArticle, SyncPage, SyncSetting } from "../sync/page";
 import { toSameOriginUrl } from "../url";
 import { ApiError } from "./errors";
+import { parseFeedFetchState } from "./feed-fetch-state";
 import type { components } from "./schema.gen";
 
 type Schemas = components["schemas"];
 export type SyncChanges = Schemas["SyncChanges"];
-// フィードの取得状態はまだ使わないので、同期に必要な項目だけを検証する。
-// autoTagging はあとから足された項目で、対応する前の sendo は配らない（sendo の auto-tagging.md の 9）。
+// 取得の状態（status、lastErrorCode、relocationCandidate）は、core の中の形（FeedFetchState）にして持つ
+// （api/feed-fetch-state.ts。項目を配る前の sendo からは届かない）。autoTagging はあとから足された項目で、
+// 対応する前の sendo は配らない（sendo の auto-tagging.md の 9）。
 type ParsedSyncFeed = Omit<
   Schemas["SyncFeed"],
   "status" | "lastErrorCode" | "relocationCandidate" | "autoTagging"
-> & { autoTagging?: boolean };
+> & { autoTagging?: boolean; fetchState?: FeedFetchState };
 /** 確かめた記事。翻訳は、訳せなかった理由の知らない値も持つ形（ParsedTranslation） */
 type ParsedSyncArticle =
   | Extract<Schemas["SyncArticle"], { deleted: true }>
@@ -114,6 +117,7 @@ export function toSyncPage(body: unknown): SyncPage {
         subscriptionId: feed.subscriptionId,
       }),
       ...(feed.autoTagging !== undefined && { autoTagging: feed.autoTagging }),
+      ...(feed.fetchState !== undefined && { fetchState: feed.fetchState }),
       iconUrl: toSameOriginUrl(feed.iconUrl),
       createdAt: Date.parse(feed.createdAt),
       deleted: feed.deleted,
@@ -281,6 +285,7 @@ function parseSyncChanges(body: unknown): Omit<
         ...(row.autoTagging !== undefined && {
           autoTagging: boolean(row.autoTagging, at("autoTagging")),
         }),
+        ...fetchState(deleted ? undefined : parseFeedFetchState(row, `feeds[${i}]`)),
         iconUrl: optionalString(row.iconUrl, at("iconUrl")),
         createdAt: time(row.createdAt, at("createdAt")),
         deleted,
@@ -540,6 +545,11 @@ function time(value: unknown, field: string): string {
   const text = string(value, field);
   if (Number.isNaN(Date.parse(text))) throw invalid(field);
   return text;
+}
+
+/** 取得の状態の項目（受け取っていなければ、項目を省く）。消した印の行の取得の状態は使わない */
+function fetchState(state: FeedFetchState | undefined): { fetchState?: FeedFetchState } {
+  return state === undefined ? {} : { fetchState: state };
 }
 
 function nullableTime(value: unknown, field: string): string | null {
