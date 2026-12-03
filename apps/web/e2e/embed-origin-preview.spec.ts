@@ -7,7 +7,7 @@ import { xEmbedPageHeaders } from "../security-headers";
 import { type RunningPreview, startPreview } from "./x-embed-preview";
 
 /**
- * 手元の Vite の preview も、コンテナと同じ設定（X_EMBED_ORIGIN）を、同じ処理（値の確かめ、Host での
+ * 手元の Vite の preview も、コンテナと同じ設定（EMBED_ORIGIN）を、同じ処理（値の確かめ、Host での
  * 振り分け、index.html と sw.js の書き換え）に通す（docs/decisions/embeds.md の 3）。開発用の
  * http://127.0.0.1 を、reader（localhost）と違うホスト名として使う。sendo の代わりに、受けた要求を
  * 数える偽のサーバーに中継させる
@@ -71,7 +71,7 @@ function upgrade(host: string, path: string): Promise<number> {
   });
 }
 
-test("preview も、X_EMBED_ORIGIN を、コンテナと同じ処理に通す", async () => {
+test("preview も、EMBED_ORIGIN を、コンテナと同じ処理に通す", async () => {
   // 偽の sendo。受けた要求（Upgrade を含む）を数える
   const received: string[] = [];
   const sendo = createServer((req, res) => {
@@ -89,14 +89,14 @@ test("preview も、X_EMBED_ORIGIN を、コンテナと同じ処理に通す", 
   let preview: RunningPreview | null = null;
   try {
     preview = await startPreview(PORT, {
-      X_EMBED_ORIGIN: EMBED,
+      EMBED_ORIGIN: EMBED,
       SENDO_DEV_URL: `http://127.0.0.1:${sendoPort}`,
     });
 
     // reader のホスト名：CSP に frame-src、index.html に <meta>、sw.js の revision が替わる
     const page = await send(`localhost:${PORT}`, "/");
     expect(page.headers["content-security-policy"]).toContain(`; frame-src ${EMBED}`);
-    expect(page.body).toContain(`<meta name="sendo-x-embed-origin" content="${EMBED}">`);
+    expect(page.body).toContain(`<meta name="sendo-embed-origin" content="${EMBED}">`);
     expect((await send(`localhost:${PORT}`, "/feeds/abc")).body).toBe(page.body);
     const sw = (await send(`localhost:${PORT}`, "/sw.js")).body;
     const revision = (source: string) =>
@@ -128,5 +128,17 @@ test("preview も、X_EMBED_ORIGIN を、コンテナと同じ処理に通す", 
   } finally {
     await preview?.stop();
     await new Promise<void>((resolve) => sendo.close(() => resolve()));
+  }
+});
+
+test("preview も、前の名前の X_EMBED_ORIGIN だけなら、未設定と同じに動く", async () => {
+  const preview = await startPreview(PORT, { X_EMBED_ORIGIN: EMBED });
+  try {
+    const page = await send(`localhost:${PORT}`, "/");
+    expect(page.headers["content-security-policy"]).not.toContain("frame-src");
+    expect(page.body).not.toContain("sendo-embed-origin");
+    expect((await send(`localhost:${PORT}`, "/sw.js")).body).toBe(BUILT_SW);
+  } finally {
+    await preview.stop();
   }
 });

@@ -2,11 +2,11 @@ import { readFile } from "node:fs/promises";
 import { request as httpRequest, type IncomingHttpHeaders } from "node:http";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeAll, describe, expect, test } from "vitest";
+import { EMBED_ORIGIN_META } from "../../embed-origin";
 import { contentSecurityPolicy, securityHeaders, xEmbedPageHeaders } from "../../security-headers";
-import { loadXEmbedPage, withXEmbedOrigin } from "../../server/assets";
-import { parseXEmbedOrigin } from "../../server/config";
+import { loadXEmbedPage, withEmbedOrigin } from "../../server/assets";
+import { type Env, parseEmbedOrigin } from "../../server/config";
 import type { Assets } from "../../server/static";
-import { X_EMBED_ORIGIN_META } from "../../x-embed-origin";
 import {
   type FakeSendo,
   fixtureAssets,
@@ -16,7 +16,7 @@ import {
 } from "./helpers";
 
 /**
- * X の投稿の隔離フレームのオリジン（docs/decisions/embeds.md の 3）。設定の確かめ、ホスト名の振り分け、
+ * 記事の中の埋め込みの隔離フレームのオリジン（docs/decisions/embeds.md の 3）。設定の確かめ、ホスト名の振り分け、
  * reader の CSP、index.html と sw.js の書き換えを、本物の HTTP で確かめる
  */
 
@@ -47,24 +47,25 @@ afterEach(async () => {
   await Promise.all(running.splice(0).map((item) => item.close()));
 });
 
-/** 設定を読んで、本番の main.ts と同じ順で組み立てて動かす */
-async function start(value: string | undefined) {
+/** 設定を読んで、本番の main.ts と同じ順で組み立てて動かす。文字だけなら EMBED_ORIGIN の値 */
+async function start(value: string | undefined | Env) {
+  const env: Env = typeof value === "object" ? value : { EMBED_ORIGIN: value };
   const sendo = await startFakeSendo((_request, response) => {
     response.writeHead(200, { "content-type": "application/json" });
     response.end('{"from":"sendo"}');
   });
-  const xEmbedOrigin = parseXEmbedOrigin(value);
+  const embedOrigin = parseEmbedOrigin(env);
   const assets =
-    xEmbedOrigin === null
+    embedOrigin === null
       ? built
-      : await withXEmbedOrigin(
+      : await withEmbedOrigin(
           built,
-          xEmbedOrigin,
-          contentSecurityPolicy("production", { xEmbedOrigin }),
+          embedOrigin,
+          contentSecurityPolicy("production", { embedOrigin }),
         );
   // 本番の main.ts と同じく、設定があるときだけ、隔離フレームのページを読む
-  const xEmbedPage = xEmbedOrigin === null ? undefined : await loadXEmbedPage(X_EMBED_DIR);
-  const reader = await startReader(assets, sendo.origin, { xEmbedOrigin, xEmbedPage });
+  const xEmbedPage = embedOrigin === null ? undefined : await loadXEmbedPage(X_EMBED_DIR);
+  const reader = await startReader(assets, sendo.origin, { embedOrigin, xEmbedPage });
   running.push(sendo, reader);
   return { sendo, reader };
 }
@@ -100,10 +101,13 @@ function send(
   });
 }
 
-describe("X_EMBED_ORIGIN", () => {
+describe("EMBED_ORIGIN", () => {
+  const name = "EMBED_ORIGIN";
   test("なければ、未設定", () => {
-    expect(parseXEmbedOrigin(undefined)).toBeNull();
-    expect(parseXEmbedOrigin("  ")).toBeNull();
+    expect(parseEmbedOrigin({})).toBeNull();
+    expect(parseEmbedOrigin({ [name]: undefined })).toBeNull();
+    expect(parseEmbedOrigin({ [name]: "" })).toBeNull();
+    expect(parseEmbedOrigin({ [name]: "  " })).toBeNull();
   });
 
   test.each([
@@ -112,7 +116,7 @@ describe("X_EMBED_ORIGIN", () => {
     [" https://embed.example ", "https://embed.example"],
     ["https://x-embed.reader.example:8443", "https://x-embed.reader.example:8443"],
   ])("%s を受ける", (value, origin) => {
-    expect(parseXEmbedOrigin(value)).toBe(origin);
+    expect(parseEmbedOrigin({ [name]: value })).toBe(origin);
   });
 
   test.each([
@@ -137,7 +141,32 @@ describe("X_EMBED_ORIGIN", () => {
     "embed.example",
     "not a url",
   ])("%s は受けず、起動しない", (value) => {
-    expect(() => parseXEmbedOrigin(value)).toThrow(/X_EMBED_ORIGIN/);
+    expect(() => parseEmbedOrigin({ [name]: value })).toThrow(
+      new RegExp(`^${name} must be an https origin`),
+    );
+  });
+});
+
+describe("前の名前の X_EMBED_ORIGIN（読まない）", () => {
+  test.each([
+    ORIGIN,
+    // 形の合わない値も、確かめずに無視する（起動を止めない）
+    "http://embed.example",
+    "not a url",
+  ])("X_EMBED_ORIGIN=%s だけなら、未設定", (value) => {
+    expect(parseEmbedOrigin({ X_EMBED_ORIGIN: value })).toBeNull();
+  });
+
+  test.each([
+    [ORIGIN, ORIGIN],
+    [ORIGIN, "https://other.example"],
+    [ORIGIN, "http://embed.example"],
+  ])("EMBED_ORIGIN=%s と X_EMBED_ORIGIN=%s なら、EMBED_ORIGIN を使う", (current, legacy) => {
+    expect(parseEmbedOrigin({ EMBED_ORIGIN: current, X_EMBED_ORIGIN: legacy })).toBe(ORIGIN);
+  });
+
+  test("EMBED_ORIGIN が空白だけなら、X_EMBED_ORIGIN があっても未設定", () => {
+    expect(parseEmbedOrigin({ EMBED_ORIGIN: " ", X_EMBED_ORIGIN: ORIGIN })).toBeNull();
   });
 });
 
@@ -314,8 +343,8 @@ describe("reader の画面", () => {
   test("設定があるとき、index.html に <meta> が 1 つ入り、sw.js の index.html の revision が替わる", async () => {
     const { reader } = await start(ORIGIN);
     const page = await send(reader.origin, "/", "reader.example");
-    expect(page.body.split(X_EMBED_ORIGIN_META)).toHaveLength(2);
-    expect(page.body).toContain(`<meta name="${X_EMBED_ORIGIN_META}" content="${ORIGIN}"></head>`);
+    expect(page.body.split(EMBED_ORIGIN_META)).toHaveLength(2);
+    expect(page.body).toContain(`<meta name="${EMBED_ORIGIN_META}" content="${ORIGIN}"></head>`);
     // SPA の代わりの index.html も同じ
     expect((await send(reader.origin, "/feeds/abc", "reader.example")).body).toBe(page.body);
 
@@ -325,6 +354,42 @@ describe("reader の画面", () => {
     expect(revision).not.toBe("0c2a02240a51df2b98c6e69fb36d965c");
     // ほかのファイルの revision は変えない
     expect(sw.replace(INDEX_ENTRY, "")).toBe(SW.replace(INDEX_ENTRY, ""));
+  });
+
+  test("前の名前の X_EMBED_ORIGIN だけなら、未設定と同じ画面（CSP、index.html、sw.js はビルドのまま）を返す", async () => {
+    const screen = async (env: Env) => {
+      const { reader } = await start(env);
+      const page = await send(reader.origin, "/", "reader.example");
+      const sw = await send(reader.origin, "/sw.js", "reader.example");
+      const embed = await send(reader.origin, "/", "embed.example");
+      return {
+        csp: page.headers["content-security-policy"],
+        html: page.body,
+        sw: sw.body,
+        embed: embed.body,
+      };
+    };
+    const unset = await screen({});
+    expect(unset.csp).toBe(contentSecurityPolicy("production"));
+    expect(unset.html).toBe(INDEX);
+    expect(unset.sw).toBe(SW);
+    const legacy = await screen({ X_EMBED_ORIGIN: ORIGIN });
+    expect(legacy.csp).toBe(unset.csp);
+    expect(legacy.html).toBe(INDEX);
+    expect(legacy.sw).toBe(SW);
+    // 隔離フレームのホスト名でも、隔離フレームのページは返さない
+    expect(legacy.embed).not.toBe(X_EMBED_HTML);
+  });
+
+  test("両方あるときは、EMBED_ORIGIN だけで書き換える", async () => {
+    const page = async (env: Env) => {
+      const { reader } = await start(env);
+      return (await send(reader.origin, "/", "reader.example")).body;
+    };
+    const current = await page({ EMBED_ORIGIN: ORIGIN });
+    expect(await page({ EMBED_ORIGIN: ORIGIN, X_EMBED_ORIGIN: "https://other.example" })).toBe(
+      current,
+    );
   });
 
   test("index.html と sw.js の ETag も、書き換えたあとの中身で変わる（304 を返さない）", async () => {
@@ -351,7 +416,7 @@ describe("reader の画面", () => {
 
   test("値は、HTML の属性としてエスケープして埋める", async () => {
     // 確かめを通った値には記号が入らないが、埋める関数そのものもエスケープする
-    const assets = await withXEmbedOrigin(built, 'https://a"><script>', "default-src 'none'");
+    const assets = await withEmbedOrigin(built, 'https://a"><script>', "default-src 'none'");
     const html = new TextDecoder().decode(assets.get("/index.html")?.identity.body);
     expect(html).toContain('content="https://a&quot;&gt;&lt;script&gt;"');
     expect(html).not.toContain("<script>");
@@ -396,7 +461,7 @@ describe("書き換える場所が見つからないとき", () => {
   ])("%s なら、設定があると起動しない", async (_name, files) => {
     const assets = await fixtureAssets(files);
     await expect(
-      withXEmbedOrigin(assets, ORIGIN, contentSecurityPolicy("production")),
+      withEmbedOrigin(assets, ORIGIN, contentSecurityPolicy("production")),
     ).rejects.toThrow();
   });
 });

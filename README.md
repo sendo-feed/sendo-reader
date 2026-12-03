@@ -71,10 +71,11 @@ Sendo と並べて、コンテナで動かします（[決定](docs/decisions/co
 
 ### 記事の中の X の投稿（任意）
 
-記事の中の X の投稿を、X の公式ウィジェットで出せます（[決定](docs/decisions/embeds.md)）。X のスクリプトは、reader のオリジンでは動かさず、別のホスト名で配る隔離フレームの中で動かします。隔離フレームのホスト名の用意、`X_EMBED_ORIGIN` の設定、配備したあとに確かめることは、[Sendo のセルフホストの手引きの「記事の中の X の投稿（任意）」](https://github.com/sendo-feed/sendo/blob/main/docs/self-hosting.md#記事の中の-x-の投稿任意)にあります。
+記事の中の X の投稿を、X の公式ウィジェットで出せます（[決定](docs/decisions/embeds.md)）。X のスクリプトは、reader のオリジンでは動かさず、別のホスト名で配る隔離フレームの中で動かします。隔離フレームのホスト名の用意、`EMBED_ORIGIN` の設定、配備したあとに確かめることは、[Sendo のセルフホストの手引きの「記事の中の X の投稿（任意）」](https://github.com/sendo-feed/sendo/blob/main/docs/self-hosting.md#記事の中の-x-の投稿任意)にあります。
 
 - 隔離フレームのホスト名は、reader と違うホスト名にし、できれば reader と別のドメイン（登録できるドメインが違うもの）にします。同じドメインの下に置くと、ブラウザーが reader と同じプロセスで動かすことがあり、そのドメインも X に伝わります
-- `X_EMBED_ORIGIN` がなければ、X の投稿は引用と「Open on X」のリンクで出ます
+- 設定の名前は `EMBED_ORIGIN` です。値の前後の空白は除き、空の値はないものとして扱います
+- `EMBED_ORIGIN` がなければ、X の投稿は引用と「Open on X」のリンクで出ます
 - 読者には、新しい版への切り替えと同じ時点で届きます（画面が前に出たとき、または開いたままなら 1 時間以内に確かめ、画面が裏にある間か、次に前に出たときに切り替わります）
 
 読み込むと、表示範囲に入った投稿ごとに、読者の IP、開いた時刻、投稿の ID、隔離フレームのホスト名が X に伝わり、投稿 1 つで約 450KB（動画付きは約 1.8MB）を通信します。
@@ -102,7 +103,7 @@ sendo-reader/
 │   └── web/                  # PWA（Svelte 5 ＋ Vite）
 │       ├── src/              # 画面
 │       ├── server/           # コンテナのサーバー（静的なファイル ＋ Sendo のパスの中継）
-│       ├── x-embed/          # X の投稿の隔離フレームのページ（X_EMBED_ORIGIN のホスト名で配る）
+│       ├── x-embed/          # X の投稿の隔離フレームのページ（EMBED_ORIGIN のホスト名で配る）
 │       ├── sendo-paths.ts    # Sendo に中継するパス
 │       └── security-headers.ts  # CSP などのヘッダー
 ├── scripts/                  # 手元と CI で動かす道具

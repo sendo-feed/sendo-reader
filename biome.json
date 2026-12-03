@@ -70,7 +70,7 @@
         "packages/core/src/**",
         "apps/web/src/**",
         "apps/web/sw/**",
-        "apps/web/x-embed-origin.ts"
+        "apps/web/embed-origin.ts"
       ],
       "linter": {
         "rules": {

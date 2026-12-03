@@ -115,7 +115,7 @@ export async function startReader(
   const app = createReaderServer({
     assets,
     sendoOrigin,
-    xEmbedOrigin: relayOptions.xEmbedOrigin ?? null,
+    embedOrigin: relayOptions.embedOrigin ?? null,
     xEmbedPage: relayOptions.xEmbedPage,
   });
   const { server, port } = await new Promise<{ server: ReturnType<typeof serve>; port: number }>(

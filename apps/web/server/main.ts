@@ -7,15 +7,15 @@
  * - PORT：受けるポート。既定は 8080
  * - HOST：受けるアドレス。既定は 0.0.0.0
  * - DIST_DIR：画面のビルドの置き場。既定は、このバンドル（dist-server/server.mjs）から見た ../dist
- * - X_EMBED_ORIGIN：X の投稿の隔離フレームのオリジン（https）。なければ、この機能は出ない
+ * - EMBED_ORIGIN：記事の中の埋め込みの隔離フレームのオリジン（https）。なければ、この機能は出ない
  *   （docs/decisions/embeds.md の 3）
  */
 import { fileURLToPath } from "node:url";
 import { serve } from "@hono/node-server";
 import { contentSecurityPolicy } from "../security-headers";
 import { createReaderServer } from "./app";
-import { loadAssets, withXEmbedOrigin } from "./assets";
-import { type Env, parsePort, parseSendoUrl, parseXEmbedOrigin } from "./config";
+import { loadAssets, withEmbedOrigin } from "./assets";
+import { type Env, parseEmbedOrigin, parsePort, parseSendoUrl } from "./config";
 import { createUpgradeRelay } from "./websocket";
 import { bundledXEmbedPage } from "./x-embed-page";
 
@@ -29,20 +29,20 @@ function distDirectory(env: Env): string {
 async function main(env: Env): Promise<void> {
   const sendoOrigin = parseSendoUrl(env.SENDO_URL);
   const port = parsePort(env.PORT);
-  const xEmbedOrigin = parseXEmbedOrigin(env.X_EMBED_ORIGIN);
+  const embedOrigin = parseEmbedOrigin(env);
   const loaded = await loadAssets(distDirectory(env));
   // 設定があるときは、index.html と sw.js を書き換えて、読者に新しい版として届ける
   const assets =
-    xEmbedOrigin === null
+    embedOrigin === null
       ? loaded
-      : await withXEmbedOrigin(
+      : await withEmbedOrigin(
           loaded,
-          xEmbedOrigin,
-          contentSecurityPolicy("production", { xEmbedOrigin }),
+          embedOrigin,
+          contentSecurityPolicy("production", { embedOrigin }),
         );
   // 隔離フレームのページは、設定があるときだけ使う（なければ、このホスト名の振り分けもない）
-  const xEmbedPage = xEmbedOrigin === null ? undefined : bundledXEmbedPage();
-  const app = createReaderServer({ assets, sendoOrigin, xEmbedOrigin, xEmbedPage });
+  const xEmbedPage = embedOrigin === null ? undefined : bundledXEmbedPage();
+  const app = createReaderServer({ assets, sendoOrigin, embedOrigin, xEmbedPage });
 
   const server = serve(
     { fetch: app.fetch, port, hostname: env.HOST?.trim() || "0.0.0.0" },
@@ -51,12 +51,12 @@ async function main(env: Env): Promise<void> {
         address: info.address,
         port: info.port,
         sendo: sendoOrigin,
-        xEmbed: xEmbedOrigin,
+        embed: embedOrigin,
       }),
   );
 
   // sendo の通知（WebSocket）の Upgrade を中継する（websocket.ts）
-  const relay = createUpgradeRelay(sendoOrigin, { xEmbedOrigin });
+  const relay = createUpgradeRelay(sendoOrigin, { embedOrigin });
   server.on("upgrade", relay.handle);
 
   let stopping = false;

@@ -10,6 +10,7 @@
   import { onDestroy, tick, untrack } from "svelte";
   import { ArticleViewTracker, depthBlocks, depthOf } from "../lib/article-view-tracker";
   import { useReader } from "../lib/context";
+  import { embedOriginFromPage } from "../lib/embed-origin";
   import {
     describeTranslationError,
     RETRANSLATION_FAILED,
@@ -23,7 +24,6 @@
   import { reloadGuard } from "../lib/reload-guard.svelte";
   import { handleLink, router, viewHref } from "../lib/router.svelte";
   import { articleTranslationLabel, translationFailureText } from "../lib/translation";
-  import { xEmbedOrigin } from "../lib/x-embed";
   import { setXPostLoader, XPostLoader } from "../lib/x-post.svelte";
   import type { XPostSize } from "../lib/x-post-size";
   import ArticleBody from "./ArticleBody.svelte";
@@ -83,7 +83,7 @@
    * 本文の中の X の投稿を読み込む順番と時間（docs/decisions/embeds.md の 4）。隔離フレームの
    * オリジンが未設定なら、作らない（投稿は、元の引用と X で開くリンクだけ）
    */
-  const embedOrigin = xEmbedOrigin();
+  const embedOrigin = embedOriginFromPage();
   const xPosts = embedOrigin === null ? null : new XPostLoader(embedOrigin);
   setXPostLoader(xPosts);
   /**
