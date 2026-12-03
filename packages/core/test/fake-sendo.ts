@@ -385,6 +385,22 @@ export class FakeSendo {
   /** 集計をこの状態コードで断る（400 なら invalid_request）。null なら断らない */
   activitySummaryStatus: number | null = null;
   /**
+   * 利用者の健全性の指標（GET /health。sendo の docs/decisions/user-health.md の 6・7）に対応しているか。対応する
+   * 前の sendo のふりをするなら false（404）
+   */
+  userHealthSupported = true;
+  /** 指標をこの状態コードで断る（400 なら invalid_request）。null なら断らない */
+  userHealthStatus: number | null = null;
+  /**
+   * 返す指標の並び（応答の health。JSON の形のまま）。null なら、3 つの指標をどれも対象なしの ok で返す（判定した
+   * 時刻は now）
+   */
+  userHealth: unknown[] | null = null;
+  /** 応答の本文をこれに替える（形の違う応答を確かめる）。null なら替えない */
+  userHealthBody: unknown = null;
+  /** 指標の応答をこれが済むまで待たせる（読み込みの途中を確かめる） */
+  userHealthGate: Promise<void> | null = null;
+  /**
    * 記録を作ったときの記事とフィード（sendo の activity.md の 1。集計は、行を作ったときのフィードとその名前で
    * 数える）。鍵は views ／ links と同じ
    */
@@ -1342,6 +1358,44 @@ export class FakeSendo {
    * 数える。workspaceIds を渡すと、記録のフィードの今の有効な購読が、そのどれかに属する記録だけを数える。
    * 90 日より前を数えない決まりは、偽では見ない
    */
+  #userHealth(params: URLSearchParams): Response {
+    if (this.userHealthBody !== null) return json(200, this.userHealthBody);
+    let workspaceIds: Set<string> | null = null;
+    if (params.has("workspaceIds")) {
+      const values = params.getAll("workspaceIds");
+      if (values.length !== 1) return error(400, "invalid_request", "workspaceIds more than once");
+      const ids = (values[0] ?? "").split(",");
+      if (ids.length > 100 || ids.some((id) => id === "" || id.length > 64)) {
+        return error(400, "invalid_request", "workspaceIds");
+      }
+      workspaceIds = new Set(ids);
+    }
+    const judgedAt = new Date(this.now).toISOString();
+    const ok = (metric: string) => ({
+      metric,
+      state: "ok",
+      value: null,
+      unit: null,
+      judgedAt,
+      description: null,
+      targets: [],
+    });
+    return json(200, {
+      health: this.userHealth ?? [
+        ok("subscription-fetch-failure"),
+        ok("subscription-quiet"),
+        ok("bell-limited"),
+      ],
+      workspaces:
+        workspaceIds === null
+          ? null
+          : [...this.workspaces.values()]
+              .filter((row) => row.deletedAt === null && workspaceIds.has(row.id))
+              .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+              .map((row) => ({ id: row.id, name: row.name })),
+    });
+  }
+
   #activitySummary(params: URLSearchParams, user: FakeUser): Response {
     const invalid = (message: string) => error(400, "invalid_request", message);
     const since = Date.parse(params.get("since") ?? "");
@@ -1736,6 +1790,14 @@ export class FakeSendo {
         return error(this.activitySummaryStatus, "invalid_request", "injected");
       }
       return this.#activitySummary(url.searchParams, user);
+    }
+    if (request.method === "GET" && path === "/health") {
+      if (!this.userHealthSupported) return error(404, "not_found", "not found");
+      await this.userHealthGate;
+      if (this.userHealthStatus !== null) {
+        return error(this.userHealthStatus, "invalid_request", "injected");
+      }
+      return this.#userHealth(url.searchParams);
     }
     if (this.savedPagesSupported && (path === "/saved" || path.startsWith("/saved/"))) {
       const pages = this.#savedPages.get(user.id) ?? new Map<string, SavedPageRow>();

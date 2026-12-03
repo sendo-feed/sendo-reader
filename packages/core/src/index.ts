@@ -166,3 +166,10 @@ export {
 } from "./sync/scheduler";
 export type { WebSocketLike } from "./sync/updates";
 export { toSafeHttpUrl, toSameOriginUrl } from "./url";
+export {
+  MAX_HEALTH_WORKSPACES,
+  type UserHealth,
+  type UserHealthMetric,
+  type UserHealthQuery,
+  type UserHealthTarget,
+} from "./user-health";

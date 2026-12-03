@@ -1595,6 +1595,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 利用者が自分で対処すべき問題の今の判定
+         * @description 本人の購読とベルから、利用者の健全性の指標（docs/decisions/user-health.md）を求めのたびに判定して返す。workspaceIds を渡すと、今の有効な購読がそのワークスペースに属するものだけを数える（bell-limited は、送らなかった通知の記事のフィードについての購読の所属で絞る）。この API のない古い sendo は 404 を返す
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description 絞るワークスペースの ID をカンマで区切って並べる（1〜100 個、1 つ 1〜64 文字）。本人の有効なワークスペースでない ID は、誤りにせず何にも当たらない */
+                    workspaceIds?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 指標ごとの今の判定 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["UserHealth"];
+                    };
+                };
+                /** @description 入力が正しくない */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/folders": {
         parameters: {
             query?: never;
@@ -4388,6 +4439,46 @@ export interface components {
             }[] | null;
             /** @description 件数を超えた分があった（続きは取れない） */
             truncated: boolean;
+        };
+        UserHealth: {
+            /** @description すべての指標の今の判定（ok と unknown を含む）。subscription-fetch-failure、subscription-quiet、bell-limited の順。全体の結論は返さない */
+            health: components["schemas"]["UserHealthMetric"][];
+            /** @description 渡したワークスペースのうち本人の有効なものに当たったもの（名前の順）。当たったものがなければ空、workspaceIds を省いたときは null */
+            workspaces: {
+                id: string;
+                name: string;
+            }[] | null;
+        };
+        UserHealthMetric: {
+            /** @description 指標の名前（英語の固定の名前。subscription-fetch-failure、subscription-quiet、bell-limited など）。指標は今後増えるので、知らない値も文字のまま扱う */
+            metric: string;
+            /** @description 指標としてまとめた今の状態。ok、warning（注意）、critical（危険）、unknown（分からない。悪い状態ではなく、状態を決められなかったこと）。状態は今後増えうるので、知らない値も文字のまま扱う。状態の決まった対象のうちいちばん悪いもので、状態の決まった対象がなく unknown の対象だけなら unknown。対象が 1 つもなければ ok */
+            state: string;
+            /** @description 状態を決めた数（悪いほど大きい 0 以上の整数）。求められなければ null */
+            value: number | null;
+            /** @description 値の単位（英語の固定の名前。今は minutes と notifications）。値がなければ null。単位は今後増えうるので、知らない値も文字のまま扱う */
+            unit: string | null;
+            /**
+             * Format: date-time
+             * @description 判定した時刻（その求めで読み始めた時刻）。すべての指標で同じ
+             */
+            judgedAt: string;
+            /** @description 説明の文（日本語。docs/decisions/user-health.md の 9）。targets の先頭（いちばん悪い対象）の description と同じ。targets が空なら null */
+            description: string | null;
+            /** @description ok でない対象（critical、warning、unknown）を、悪い順（critical、warning、unknown）、値の大きい順、名前の順に並べたもの */
+            targets: components["schemas"]["UserHealthTarget"][];
+        };
+        UserHealthTarget: {
+            /** @description 指標の中の対象の名前。購読の指標では、その購読のフィード ID、ベルの指標では、ベルの ID。知らない形の値も文字のまま扱う */
+            target: string;
+            /** @description ok、warning（注意）、critical（危険）、unknown（分からない。悪い状態ではなく、状態を決められなかったこと）。状態は今後増えうるので、知らない値も文字のまま扱う */
+            state: string;
+            /** @description 状態を決めた数（悪いほど大きい 0 以上の整数）。求められなければ null */
+            value: number | null;
+            /** @description 値の単位（英語の固定の名前。今は minutes と notifications）。値がなければ null。単位は今後増えうるので、知らない値も文字のまま扱う */
+            unit: string | null;
+            /** @description 説明の文（日本語。docs/decisions/user-health.md の 9）。「何が起きているか。影響。」の形で、値とフィードの名前は入れない。状態が warning か critical のときだけ入れ、ok と unknown は null */
+            description: string | null;
         };
         Folder: {
             id: string;
