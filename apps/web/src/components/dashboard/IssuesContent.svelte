@@ -39,6 +39,18 @@
   const bellList = new BellList(reader.client);
   $effect(() => bellList.watch());
 
+  /**
+   * 手元の購読。ワークスペースの範囲で手元の一覧を読み直している間（reader.feeds が空になる）は、前に読めた一覧の
+   * ままにする（その間に、手元にある購読を「まだ手元にありません」と出さないため）
+   */
+  let feeds = $state.raw<readonly Feed[]>([]);
+  let feedsRead = $state(false);
+  $effect(() => {
+    if (reader.workspaceIds !== undefined && !reader.workspaceDataReady) return;
+    feeds = reader.feeds;
+    feedsRead = true;
+  });
+
   /** 記事が手元に 1 件でもあるフィード（記事のない購読の見分けに使う。4） */
   let withArticles = $state.raw<ReadonlySet<string> | null>(null);
   /** 記事のあるフィードを一度読み終えたか（読めなかったときも true） */
@@ -67,7 +79,7 @@
    * 手元の購読の記事とベルを読み終えるまでは、行とカードを出さない（読む前に「まだ手元にありません」や、記事のない
    * 購読を最後の記事からの長さで出さないため）
    */
-  const ready = $derived(bellList.loaded && articlesRead);
+  const ready = $derived(bellList.loaded && articlesRead && feedsRead);
   const metrics = $derived(health.health);
   const conclusion = $derived(metrics.length === 0 ? null : healthConclusion(metrics));
   const judgedAt = $derived(issuesJudgedAt(metrics));
@@ -77,14 +89,14 @@
   const bellMetrics = $derived(metrics.filter((item) => issueSection(item.metric) === "bells"));
 
   function feedOf(id: string): Feed | null {
-    return reader.feeds.find((feed) => feed.id === id) ?? null;
+    return feeds.find((feed) => feed.id === id) ?? null;
   }
 
   /** 対象の名前。手元にない対象は null */
   function targetName(metric: string, target: UserHealthTarget): string | null {
     if (issueSection(metric) === "bells") {
       const bell = bellList.bells.find((item) => item.id === target.target);
-      return bell === undefined ? null : bellContent(bell, reader.feeds);
+      return bell === undefined ? null : bellContent(bell, feeds);
     }
     if (issueSection(metric) === "subscriptions") {
       const feed = feedOf(target.target);

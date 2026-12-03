@@ -76,10 +76,14 @@
     untrack(() => router.setDashboardPeriod(null));
   });
 
-  // 焦点は、タブが DOM から消える前に確かめる
+  // 焦点は、タブとパネルが DOM から消える前に確かめる
   $effect.pre(() => {
     if (!issuesLoader.unavailable) return;
-    if (document.activeElement?.id !== "dashboard-tab-issues") return;
+    const focused = document.activeElement;
+    const inIssues =
+      focused?.id === "dashboard-tab-issues" ||
+      (focused !== null && document.getElementById("dashboard-panel-issues")?.contains(focused));
+    if (!inIssues) return;
     void tick().then(() => document.getElementById("dashboard-tab-reading")?.focus());
   });
 
