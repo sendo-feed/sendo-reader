@@ -136,7 +136,9 @@ test("サイトマップの方式のフィードは、購読詳細に基準を�
   await page.getByRole("button", { name: "Feed options: Block", exact: true }).click();
   await expect(dialog.getByText(confirmed, { exact: true })).toBeVisible();
   await expect(dialog.getByText("Sitemap baseline", { exact: true })).toBeVisible();
-  await expect(dialog.locator("time").nth(2)).toHaveAttribute("datetime", baselineAt);
+  await expect(
+    dialog.locator("dt", { hasText: "Sitemap baseline" }).locator("+ dd time"),
+  ).toHaveAttribute("datetime", baselineAt);
   await close.click();
 
   await page.getByRole("button", { name: "Feed options: Runway", exact: true }).click();
