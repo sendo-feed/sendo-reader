@@ -80,7 +80,7 @@
 - **CSP を厳しくする。** 本番（reader のコンテナのサーバー）と、手元の Vite の dev サーバー・preview で、画面のすべての応答に付ける。
   - `default-src 'none'`、`script-src 'self' 'wasm-unsafe-eval'`（wasm のため）、`worker-src 'self'`、`connect-src 'self'`、`img-src 'self' data:`、`style-src 'self'`、`manifest-src 'self'`、`base-uri 'none'`、`form-action 'none'`、`frame-ancestors 'none'`、`object-src 'none'`。記事の中の埋め込みの隔離フレームのオリジンが設定してあるときだけ、`frame-src <隔離フレームのオリジン>` を足す
   - インラインのスクリプトと `eval` を許さない。ほかのオリジンへの通信を許さないので、手元のデータを `fetch` で外に送れない
-  - 例外は、記事の中の埋め込み（X の投稿、YouTube の動画）の隔離フレームのオリジン 1 つだけを、`frame-src` で iframe に許すこと（[記事の中の埋め込み](embeds.md)の 2）。埋め込みのサービスが増えても、許すのはこの 1 つのままにし、サービスのオリジンは reader の CSP に足さない。X のスクリプトと YouTube のプレイヤーは隔離フレームの中で動き、reader のオリジンでは動かない。隔離フレームに渡すのは、X は投稿の ID とテーマ、YouTube は動画の ID だけにする
+  - 例外は、記事の中の埋め込み（X の投稿、YouTube の動画、Speaker Deck のスライド）の隔離フレームのオリジン 1 つだけを、`frame-src` で iframe に許すこと（[記事の中の埋め込み](embeds.md)の 2）。埋め込みのサービスが増えても、許すのはこの 1 つのままにし、サービスのオリジンは reader の CSP に足さない。X のスクリプトと、YouTube と Speaker Deck のプレイヤーは隔離フレームの中で動き、reader のオリジンでは動かない。隔離フレームに渡すのは、X は投稿の ID とテーマ、YouTube は動画の ID、Speaker Deck はスライドの ID だけにする
   - 通知の WebSocket（同期の通知と、System の画面の状態の通知。[System の画面](system.md)の 3）は、同じオリジンの `wss:`（手元は `ws:`）につなぐ。CSP Level 3 では、`connect-src 'self'` が同じホストとポートの `ws:` ／ `wss:` も許すので、CSP は緩めない。本番の CSP のまま、Playwright（Chromium）でつながることを確かめる。`'self'` を `wss:` に当てないブラウザでは接続が止められ、定期同期（System の画面は 15 秒ごとの読み直し）だけで動く
   - 記事の PDF を描く PDF.js のためにも緩めない。PDF.js のワーカーは、下の Trusted Types のワーカーのポリシーで画面の側が作り、PDF の中のスクリプトと XFA は使わない（[記事の PDF](pdf.md)の 4）
   - 記事のサムネイルやフィードのアイコンのために、`img-src` は緩めない。画像は sendo が中継し、同じオリジン（`/api/v1/images`）から読む（[画像](images.md)）
