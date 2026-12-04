@@ -122,7 +122,7 @@
           bind:value={form.name}
           autocomplete="off"
           placeholder="例：Go"
-          disabled={form.creating}
+          readonly={form.creating}
         >
       </div>
       <div class="field">
@@ -131,7 +131,7 @@
           id="tag-description"
           bind:value={form.description}
           autocomplete="off"
-          disabled={form.creating}
+          readonly={form.creating}
           placeholder="例：プログラミング言語の Go（なくてもよい）"
         >
       </div>
