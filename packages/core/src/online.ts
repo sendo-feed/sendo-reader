@@ -11,7 +11,8 @@ import { toSameOriginUrl } from "./url";
 
 /**
  * sendo に問い合わせないとできない操作（フィードの取得時刻、候補探し、購読する前のプレビュー、購読、
- * OPML の取り込み、タグの候補の一覧・却下・タグを作る（候補からも、名前と説明を打っても））。
+ * OPML の取り込み、タグの候補の一覧・却下・タグを作る（候補からも、名前と説明を打っても）・タグを消して候補に
+ * 戻す）。
  *
  * 購読は、sendo がフィードを取得して確かめるので、手元だけでは決められない。画面では
  * 「通信が要る操作」として、待っている間の表示を出す。結果は、次の同期で手元にも揃う。
@@ -393,9 +394,13 @@ export interface TagCandidateAction {
  */
 export const ACCOUNT_CHANGED = "account_changed";
 
-/** 候補への操作の 1 件ごとの結果。失敗は、画面に出す文を作れるよう、ApiError の中身を写す */
+/**
+ * 候補への操作の 1 件ごとの結果。失敗は、画面に出す文を作れるよう、ApiError の中身を写す。タグにする操作
+ * （promote）が成功したら、応答のタグの ID を tagId に付ける（新しく作ったタグでも、同じ名前の既存のタグでも。
+ * 画面はそのタグを候補に戻したときに、候補の鍵を出さない集まりから外す。docs/decisions/tags.md の 4）
+ */
 export type TagCandidateResult =
-  | { ok: true }
+  | { ok: true; tagId?: string }
   | { ok: false; kind: ApiErrorKind; code?: string; message: string };
 
 /** 候補を除外する（POST /tags/rejections）。却下済みでも成功する */
@@ -433,4 +438,15 @@ export async function createTag(
   const { data, error, response } = await api.client(signal).POST("/tags", { body });
   if (data === undefined) throw errorFromBody(response.status, error);
   return { tag: toTag(data.tag), created: response.status === 201 };
+}
+
+/**
+ * タグを消して候補に戻す（DELETE /tags/{id}。docs/decisions/tags.md の 4）。sendo は、すでに消したタグにも 204 を
+ * 返す。404（本人のタグがもうない。消した印の行が回収されたあとなど）も、戻したものとして扱う
+ */
+export async function deleteTag(api: SendoApi, id: string, signal: AbortSignal): Promise<void> {
+  const { error, response } = await api.client(signal).DELETE("/tags/{id}", {
+    params: { path: { id } },
+  });
+  if (!response.ok && response.status !== 404) throw errorFromBody(response.status, error);
 }

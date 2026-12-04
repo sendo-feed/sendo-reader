@@ -27,7 +27,7 @@ test("候補を除外し、タグにすると、候補から消えてタグに�
   await expect(page).toHaveURL(/\/manage\/tags$/);
   const main = page.locator("main.manage-tags");
   await expect(main.getByRole("heading", { level: 1 })).toHaveText("Manage semantic tags");
-  const tags = main.locator(".tag-list li");
+  const tags = main.locator(".tag-list li .tag-name");
   await expect(tags).toHaveText(["セキュリティ"]);
   const candidates = main.locator(".candidates li .label");
   await expect(candidates).toHaveText(["Share", "NVIDIA", "Rust"]);
@@ -155,7 +155,7 @@ test("押した候補は答えを待たずに消え、送っている間もほ�
   expect([...server.tags.values()].map((tag) => tag.name)).toEqual(["NVIDIA"]);
   await expect(candidates).toHaveText(["Rust"]);
   // 作ったタグは、同期で今あるタグに出る
-  await expect(main.locator(".tag-list li")).toHaveText(["NVIDIA"]);
+  await expect(main.locator(".tag-list li .tag-name")).toHaveText(["NVIDIA"]);
 });
 
 test("送っている間に Manage semantic tags を離れても、送り終えるまで送る", async ({
@@ -213,6 +213,10 @@ test("届かなかった候補だけを一覧に戻し、ほかの候補は送�
   await expect(row.getByRole("alert")).toHaveText("sendo に届きません。通信を確かめてください。");
   await expect(main.locator(".candidates li .label")).toHaveText(["NVIDIA"]);
   await expect.poll(() => [...server.tagRejections]).toEqual(["share"]);
+  // 同期では候補の一覧を読み直さないので、理由は残る（読み直すか、もう一度押すと消える）
+  await page.getByRole("button", { name: "Sync now" }).click();
+  await expect(page.getByRole("button", { name: "Sync now" })).toBeEnabled();
+  await expect(row.getByRole("alert")).toHaveText("sendo に届きません。通信を確かめてください。");
 });
 
 test("候補を読み直している間は、除外とタグにするを押せない", async ({ page, context }) => {
@@ -450,5 +454,221 @@ test.describe("名前と説明を打ってタグを作る", () => {
     await expect(page.getByRole("button", { name: "Sync now" })).toBeEnabled();
     expect(server.tags.size).toBe(0);
     await expect(main.locator(".tag-list li")).toHaveCount(0);
+  });
+});
+
+test.describe("タグを消して候補に戻す", () => {
+  test("確かめてから戻すと、一覧からその場で消えて知らせを出し、同期でサイドバーと記事の画面から消え、Reload で候補にまた出る", async ({
+    page,
+    context,
+  }) => {
+    const server = new FakeSendo();
+    const feed = server.subscribe({ url: "https://blog.example/feed.xml", title: "Blog" });
+    const article = server.deliver(feed.id, { title: "Kubernetes 入門", publishedAt: Date.now() });
+    // 未読のないタグもサイドバーに出す
+    server.putSetting("desktop", "reader.hideReadTags", false);
+    server.tagCandidates = [
+      { key: "kubernetes", label: "Kubernetes", count: 8 },
+      { key: "rust", label: "Rust", count: 3 },
+    ];
+    await routeFakeSendo(context, server);
+    // 候補に戻す答えを止めておく
+    let release = () => {};
+    let holding = true;
+    await context.route("**/api/v1/tags/*", async (route) => {
+      if (route.request().method() === "DELETE" && holding) {
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
+      }
+      await route.fallback();
+    });
+    await page.goto("/");
+    await signIn(page);
+    await page.getByRole("link", { name: "Manage semantic tags" }).click();
+    const main = page.locator("main.manage-tags");
+    const candidates = main.locator(".candidates li .label");
+    const tagNames = main.locator(".tag-list li .tag-name");
+
+    // この画面で Kubernetes を Add as tag し、記事に手で付けた
+    await main.getByRole("button", { name: "Add as tag: Kubernetes" }).click();
+    await expect(tagNames).toHaveText(["Kubernetes"]);
+    await expect(candidates).toHaveText(["Rust"]);
+    const k8s = [...server.tags.values()].find((tag) => tag.name === "Kubernetes");
+    if (k8s === undefined) throw new Error("タグができていない");
+    server.setArticleTag(article.id, k8s.id, { kind: "manual", on: true });
+    await page.getByRole("button", { name: "Sync now" }).click();
+    await expect(page.getByRole("button", { name: "Sync now" })).toBeEnabled();
+    const sidebar = page.getByRole("navigation", { name: "Feeds" });
+    await expect(sidebar.locator(`a[href="/tags/${k8s.id}"]`)).toBeVisible();
+
+    // 押すと確かめの窓が出る。取りやめると何も送らない
+    const deletes = () => server.requests.filter((r) => r.startsWith("DELETE /tags/"));
+    await main.getByRole("button", { name: "Return to candidates: Kubernetes" }).click();
+    const dialog = page.getByRole("dialog", { name: "Return to candidates" });
+    await expect(dialog).toContainText(
+      "「Kubernetes」を候補に戻します。このタグで手で付け外しした記録は消え、作り直しても戻りません。",
+    );
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(dialog).toBeHidden();
+    expect(deletes()).toEqual([]);
+    await expect(tagNames).toHaveText(["Kubernetes"]);
+
+    // 戻すと窓を閉じ、送っている間はそのタグに表示を出して押せなくする
+    await main.getByRole("button", { name: "Return to candidates: Kubernetes" }).click();
+    await dialog.getByRole("button", { name: "Return to candidates" }).click();
+    await expect(dialog).toBeHidden();
+    await expect(main.locator(".tag-list li .tag-status")).toHaveText("戻しています…");
+    await expect(
+      main.getByRole("button", { name: "Return to candidates: Kubernetes" }),
+    ).toBeDisabled();
+    holding = false;
+    release();
+
+    // 一覧からその場で消え、候補の一覧に出るまで 1 分ほどかかることを出す
+    await expect(tagNames).toHaveCount(0);
+    await expect(main.locator(".returned")).toHaveText(
+      "「Kubernetes」を候補に戻しました。直近 30 日の記事に多く出る語なら、1 分ほどたってから Reload すると候補の一覧に出ます。",
+    );
+    expect(deletes()).toEqual([`DELETE /tags/${k8s.id}`]);
+    // 同期のあと、サイドバーからも消える
+    await expect(sidebar.locator(`a[href="/tags/${k8s.id}"]`)).toHaveCount(0);
+    // Reload を押すまでは、ほかの候補を押しても、戻す前に読んだ一覧から Kubernetes を出さない
+    await main.getByRole("button", { name: "Exclude: Rust" }).click();
+    await expect.poll(() => [...server.tagRejections]).toEqual(["rust"]);
+    await expect(main.locator(".candidates li")).toHaveCount(0);
+
+    // 同じ画面を開いたまま Reload すると、また出る（偽の sendo は集計を使い回さない）。知らせは消える
+    await main.getByRole("button", { name: "Reload" }).click();
+    await expect(candidates).toHaveText(["Kubernetes"]);
+    await expect(main.locator(".returned")).toHaveText("");
+
+    // また出た Kubernetes を Add as tag すると、新しいタグになり、前に手で付けた記録は戻らない
+    await main.getByRole("button", { name: "Add as tag: Kubernetes" }).click();
+    await expect(tagNames).toHaveText(["Kubernetes"]);
+    const again = [...server.tags.values()].find(
+      (tag) => tag.name === "Kubernetes" && !tag.deleted,
+    );
+    expect(again?.id).not.toBe(k8s.id);
+
+    // 記事の画面のタグからも消えている
+    await page.getByRole("link", { name: "All" }).first().click();
+    await page.locator(".article-list .row .item").first().click();
+    await expect(
+      page.locator(".article-view").getByRole("list", { name: "Tags" }).getByRole("listitem"),
+    ).toHaveCount(0);
+  });
+
+  test("Return to candidates は Manage semantic tags にだけあり、サイドバーと記事の画面にはない", async ({
+    page,
+    context,
+  }) => {
+    const server = new FakeSendo();
+    const feed = server.subscribe({ url: "https://blog.example/feed.xml", title: "Blog" });
+    const article = server.deliver(feed.id, { title: "記事", publishedAt: Date.now() });
+    const go = server.addTag("Go");
+    server.setArticleTag(article.id, go.id, { kind: "auto", on: true });
+    await routeFakeSendo(context, server);
+    await page.goto("/");
+    await signIn(page);
+    await page.locator(".article-list .row .item").first().click();
+    await expect(
+      page.locator(".article-view").getByRole("list", { name: "Tags" }).getByRole("listitem"),
+    ).toHaveText(["Go"]);
+    await expect(page.getByRole("button", { name: /Return to candidates/ })).toHaveCount(0);
+    await page.getByRole("link", { name: "Manage semantic tags" }).click();
+    await expect(page.getByRole("button", { name: "Return to candidates: Go" })).toBeVisible();
+  });
+
+  test("戻した知らせは、候補を Add as tag すると消え、Exclude では残る", async ({
+    page,
+    context,
+  }) => {
+    const server = new FakeSendo();
+    server.subscribe({ url: "https://blog.example/feed.xml", title: "Blog" });
+    server.addTag("Go");
+    server.tagCandidates = [
+      { key: "rust", label: "Rust", count: 3 },
+      { key: "share", label: "Share", count: 40 },
+    ];
+    await routeFakeSendo(context, server);
+    await page.goto("/");
+    await signIn(page);
+    await page.getByRole("link", { name: "Manage semantic tags" }).click();
+    const main = page.locator("main.manage-tags");
+    await main.getByRole("button", { name: "Return to candidates: Go" }).click();
+    await page
+      .getByRole("dialog", { name: "Return to candidates" })
+      .getByRole("button", { name: "Return to candidates" })
+      .click();
+    const notice = main.locator(".returned");
+    await expect(notice).toContainText("「Go」を候補に戻しました。");
+    await main.getByRole("button", { name: "Exclude: Share" }).click();
+    await expect.poll(() => [...server.tagRejections]).toEqual(["share"]);
+    await expect(notice).toContainText("「Go」を候補に戻しました。");
+    await main.getByRole("button", { name: "Add as tag: Rust" }).click();
+    await expect(notice).toHaveText("");
+  });
+
+  test("sendo に届かなければ消さずに理由を出し、タグは一覧に残り、つながっても勝手には消さない", async ({
+    page,
+    context,
+  }) => {
+    const server = new FakeSendo();
+    server.subscribe({ url: "https://blog.example/feed.xml", title: "Blog" });
+    const go = server.addTag("Go");
+    await routeFakeSendo(context, server);
+    let offline = true;
+    await context.route("**/api/v1/tags/*", async (route) => {
+      if (route.request().method() === "DELETE" && offline) await route.abort("failed");
+      else await route.fallback();
+    });
+    await page.goto("/");
+    await signIn(page);
+    await page.getByRole("link", { name: "Manage semantic tags" }).click();
+    const main = page.locator("main.manage-tags");
+    await main.getByRole("button", { name: "Return to candidates: Go" }).click();
+    await page
+      .getByRole("dialog", { name: "Return to candidates" })
+      .getByRole("button", { name: "Return to candidates" })
+      .click();
+    await expect(main.locator(".tag-list li").getByRole("alert")).toHaveText(
+      "候補に戻せませんでした。sendo に届きません。通信を確かめてください。",
+    );
+    await expect(main.locator(".tag-list li .tag-name")).toHaveText(["Go"]);
+    await expect(main.locator(".returned")).toHaveText("");
+
+    offline = false;
+    await page.getByRole("button", { name: "Sync now" }).click();
+    await expect(page.getByRole("button", { name: "Sync now" })).toBeEnabled();
+    expect(server.tags.get(go.id)?.deleted).toBe(false);
+    await expect(main.locator(".tag-list li .tag-name")).toHaveText(["Go"]);
+  });
+
+  test("別のタブでそのタグの一覧を開いているときに戻すと、同期のあと All に戻る", async ({
+    page,
+    context,
+  }) => {
+    const server = new FakeSendo();
+    const feed = server.subscribe({ url: "https://blog.example/feed.xml", title: "Blog" });
+    const article = server.deliver(feed.id, { title: "記事", publishedAt: Date.now() });
+    const go = server.addTag("Go");
+    server.setArticleTag(article.id, go.id, { kind: "auto", on: true });
+    await routeFakeSendo(context, server);
+    await page.goto("/");
+    await signIn(page);
+    await page.getByRole("link", { name: "Manage semantic tags" }).click();
+
+    const other = await context.newPage();
+    await other.goto(`/tags/${go.id}`);
+    await expect(other.locator(".article-list h2")).toContainText("Go");
+
+    await page.getByRole("button", { name: "Return to candidates: Go" }).click();
+    await page
+      .getByRole("dialog", { name: "Return to candidates" })
+      .getByRole("button", { name: "Return to candidates" })
+      .click();
+    await expect(page.locator(".tag-list li")).toHaveCount(0);
+    await expect(other).toHaveURL(/\/$/);
   });
 });

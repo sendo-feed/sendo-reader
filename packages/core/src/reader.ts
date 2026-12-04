@@ -120,6 +120,7 @@ import {
   ACCOUNT_CHANGED,
   type CreatedTag,
   createTag,
+  deleteTag,
   discoverFeeds,
   type FeedCandidate,
   fetchFeedTimes,
@@ -1779,9 +1780,13 @@ export class ReaderCore {
       try {
         await this.#confirmSameUser(session);
         if (this.#user?.id !== userId) throw sessionEnded();
-        if (action.kind === "promote") await createTag(this.#api, { name: action.label }, session);
-        else await rejectTagCandidate(this.#api, action.key, session);
-        results.push({ ok: true });
+        if (action.kind === "promote") {
+          const { tag } = await createTag(this.#api, { name: action.label }, session);
+          results.push({ ok: true, tagId: tag.id });
+        } else {
+          await rejectTagCandidate(this.#api, action.key, session);
+          results.push({ ok: true });
+        }
       } catch (error) {
         const failure = toCandidateFailure(
           session.aborted || this.#user?.id !== userId ? sessionEnded() : error,
@@ -1817,6 +1822,24 @@ export class ReaderCore {
       );
     }
     return this.#readForUser(userId, (session) => createTag(this.#api, input, session));
+  }
+
+  /**
+   * Manage semantic tags の Tags の一覧の Return to candidates で、タグを消して候補に戻す（docs/decisions/tags.md
+   * の 4。DELETE /tags/{id}）。答えを待って送り、操作キューには積まない（オフラインで押しても、あとで勝手には
+   * 消さない）。
+   *
+   * - userId は、画面が押したときの手元のユーザー。送る前に sendo のセッションのユーザーを確かめ
+   *   （docs/decisions/local-first.md の 6）、違えば送らずに手元を消してそのユーザーに替える。送る前か送って
+   *   いる途中に手元の DB を消した（ログアウト、ユーザーの切り替え）か、手元のユーザーが userId でなければ、
+   *   code が account_changed の ApiError（unauthorized）で投げる（画面は結果を捨てる）。送る前に消したら、
+   *   送らない（次のユーザーのタグを消さない）
+   * - 204 と 404（ほかの端末ですでに消した）は、戻したものとして返る
+   * - 手元には書かない。タグとそのタグの記事のタグは、同期で sendo の消した印を受けて消える（Web では、戻せたら
+   *   同期を 1 回頼む）
+   */
+  returnTagToCandidates(userId: string, tagId: string): Promise<void> {
+    return this.#readForUser(userId, (session) => deleteTag(this.#api, tagId, session));
   }
 
   /**

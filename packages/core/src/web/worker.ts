@@ -392,6 +392,8 @@ async function dispatch(
       // 名前と説明を打って作った（新しく作った 201 でも、同じ名前のタグが返った 200 でも）。作ったタグを
       // 取り込む（docs/decisions/tags.md の 4）
       if (method === "createNamedTag") leader.scheduler.requestNow();
+      // タグを消して候補に戻した。sendo の消した印を受けて、手元のタグと記事のタグを消す（tags.md の 4）
+      if (method === "returnTagToCandidates") leader.scheduler.requestNow();
     }
     return { ok: true, value };
   } catch (error) {
@@ -404,12 +406,14 @@ async function dispatch(
     ) {
       leader.scheduler.requestNow();
     }
-    // 読書の記録か利用者の指標を読む前か、名前からタグを作る前に、sendo のセッションが別のユーザーだと分かり、
-    // 手元を消してそのユーザーに替えた（docs/decisions/dashboard.md の 2、tags.md の 4）。そのユーザーで同期し、画面に新しいユーザーを知らせる
+    // 読書の記録か利用者の指標を読む前か、名前からタグを作る前か、タグを候補に戻す前に、sendo のセッションが
+    // 別のユーザーだと分かり、手元を消してそのユーザーに替えた（docs/decisions/dashboard.md の 2、tags.md の 4）。
+    // そのユーザーで同期し、画面に新しいユーザーを知らせる
     if (
       (method === "summarizeReading" ||
         method === "checkUserHealth" ||
-        method === "createNamedTag") &&
+        method === "createNamedTag" ||
+        method === "returnTagToCandidates") &&
       error instanceof ApiError &&
       error.code === ACCOUNT_CHANGED
     ) {

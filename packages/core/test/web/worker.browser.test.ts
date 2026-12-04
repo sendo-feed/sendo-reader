@@ -162,7 +162,10 @@ describe("1 つのタブ", () => {
         { kind: "promote", key: "ai", label: "AI" },
         { kind: "promote", key: "gpu", label: "GPU" },
       ]),
-    ).toEqual([{ ok: true }, { ok: true }]);
+    ).toEqual([
+      { ok: true, tagId: expect.any(String) },
+      { ok: true, tagId: expect.any(String) },
+    ]);
     await vi.waitFor(() => expect(syncs()).toBe(before + 1));
     const afterExclude = server.requests.indexOf("POST /tags/rejections");
     const lastPromote = server.requests.lastIndexOf("POST /tags");
@@ -210,6 +213,32 @@ describe("1 つのタブ", () => {
     // 同じ名前のタグが返ったときも頼む
     expect(await client.createNamedTag("user-1", "GO", "")).toMatchObject({ created: false });
     await vi.waitFor(() => expect(syncs()).toBe(before + 2));
+  });
+
+  test("タグを候補に戻したら、戻せたときだけ同期を頼み、同期で手元からタグが消える", async () => {
+    const { server, open, signIn } = world();
+    server.tagsSupported = true;
+    server.subscribe({ url: "https://example.com/feed.xml" });
+    const go = server.addTag("Go");
+    const { client } = open();
+    await signIn({ client } as Tab);
+    await client.syncNow();
+    expect((await client.listTags()).map((t) => t.id)).toEqual([go.id]);
+    const syncs = () => server.requests.filter((r) => r.startsWith("GET /sync")).length;
+
+    // 届かなければ頼まない
+    server.failNext(null, "network");
+    await expect(client.returnTagToCandidates("user-1", go.id)).rejects.toMatchObject({
+      kind: "network",
+    });
+    const before = syncs();
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(syncs()).toBe(before);
+    expect(server.tags.get(go.id)?.deleted).toBe(false);
+
+    await client.returnTagToCandidates("user-1", go.id);
+    await vi.waitFor(() => expect(syncs()).toBe(before + 1));
+    await vi.waitFor(async () => expect(await client.listTags()).toEqual([]));
   });
 
   test("失敗は、種類（kind）と理由（code）の付いた ApiError として届く", async () => {
@@ -400,6 +429,23 @@ describe("手元の DB を消したとき", () => {
     const error = await tab.client.createNamedTag("user-1", "Go", "").catch((e: unknown) => e);
     expect(error).toMatchObject({ kind: "unauthorized", code: "account_changed" });
     expect(server.requests.filter((r) => r === "POST /tags")).toEqual([]);
+    await vi.waitFor(() => expect(tab.statuses.at(-1)?.user?.id).toBe("user-2"));
+    expect(cleared.count).toBe(1);
+  });
+
+  test("タグを候補に戻す前に別のユーザーと分かったら、消さずに手元を消し、同期してそのユーザーを画面に知らせる", async () => {
+    const { server, open, signIn } = world();
+    server.tagsSupported = true;
+    const go = server.addTag("Go");
+    const tab = open();
+    await signIn(tab);
+    await tab.client.syncNow();
+    const cleared = countCleared(tab);
+
+    server.signInAs({ id: "user-2", email: "other@example.com" });
+    const error = await tab.client.returnTagToCandidates("user-1", go.id).catch((e: unknown) => e);
+    expect(error).toMatchObject({ kind: "unauthorized", code: "account_changed" });
+    expect(server.requests.filter((r) => r.startsWith("DELETE /tags/"))).toEqual([]);
     await vi.waitFor(() => expect(tab.statuses.at(-1)?.user?.id).toBe("user-2"));
     expect(cleared.count).toBe(1);
   });

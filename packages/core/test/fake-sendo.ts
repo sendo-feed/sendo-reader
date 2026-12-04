@@ -2904,7 +2904,7 @@ export class FakeSendo {
     });
   }
 
-  /** タグの候補の一覧、却下、タグを作る。ほかのパスなら null */
+  /** タグの候補の一覧、却下、タグを作る、タグを消す。ほかのパスなら null */
   async #tagRequest(request: Request, path: string): Promise<Response | null> {
     const active = () => [...this.tags.values()].filter((row) => !row.deleted);
     if (request.method === "GET" && path === "/tags/candidates") {
@@ -2957,6 +2957,15 @@ export class FakeSendo {
         ...(typeof body.id === "string" ? { id: body.id } : {}),
       });
       return json(201, { tag: tagJson(row) });
+    }
+    const deleting = /^\/tags\/([^/]+)$/.exec(path);
+    if (request.method === "DELETE" && deleting !== null) {
+      // 本人のタグがなければ 404。すでに消したタグにも 204（sendo の docs/decisions/tags.md の 6）
+      const id = decodeURIComponent(deleting[1] ?? "");
+      const row = this.tags.get(id);
+      if (row === undefined) return error(404, "not_found", "tag not found");
+      if (!row.deleted) this.deleteTag(id);
+      return new Response(null, { status: 204 });
     }
     return null;
   }

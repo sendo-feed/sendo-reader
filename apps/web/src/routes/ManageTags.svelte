@@ -1,16 +1,20 @@
 <script lang="ts">
   import type { Tag, TagCandidate } from "@sendo-reader/core";
+  import Dialog from "../components/Dialog.svelte";
   import { useReader } from "../lib/context";
   import { describeError } from "../lib/errors";
   import { tagCandidateQueue } from "../lib/tag-candidate-queue.svelte";
   import { TagCreateForm } from "../lib/tag-create-form.svelte";
+  import { returnConfirmText, returnedTags, TagReturn } from "../lib/tag-return.svelte";
 
   /**
    * Manage semantic tags（docs/decisions/tags.md の 4・8）。sendo の候補を記事の数の多い順に出し、
    * タグにする・除外するを選ぶ。候補は sendo にしかないので、開くたびに sendo に聞き、待っている間と
    * 失敗したとき（オフラインを含む）の表示を出す。押した候補は答えを待たずに一覧から消し、タブの
    * メモリーの並びから裏で送る（lib/tag-candidate-queue.svelte.ts）。今あるタグは手元から出す。
-   * Tags の一覧の上の欄で、名前と説明を打ってタグを作る（答えを待つ。lib/tag-create-form.svelte.ts）
+   * Tags の一覧の上の欄で、名前と説明を打ってタグを作る（答えを待つ。lib/tag-create-form.svelte.ts）。
+   * Tags の一覧のタグごとの Return to candidates で、確かめてからタグを消して候補に戻す（答えを待つ。
+   * lib/tag-return.svelte.ts）
    */
   const reader = useReader();
   const queue = tagCandidateQueue(reader.client);
@@ -21,6 +25,8 @@
   let tags = $state<Tag[]>([]);
   /** 候補の読み直しの番号（重なった読み直しの、古い答えで上書きしない） */
   let candidateRead = 0;
+  /** 手元のタグの読み直しの番号（重なった読み直しの、古い答えで上書きしない） */
+  let tagRead = 0;
 
   /** 送れずに戻した候補の理由（鍵ごと） */
   const reasons = $derived(
@@ -50,7 +56,10 @@
    */
   function press(kind: "promote" | "exclude", candidate: TagCandidate) {
     const userId = reader.user?.id;
-    if (userId !== undefined) queue.push(kind, candidate, userId);
+    if (userId === undefined) return;
+    // 候補からタグを作るのも「次に作る」なので、候補に戻した知らせを消す
+    if (kind === "promote") returner.clearNotice();
+    queue.push(kind, candidate, userId);
   }
 
   // 開いている間だけ、開いてから送り終えた候補を覚え、戻した候補の理由を持つ
@@ -61,10 +70,32 @@
   const form = new TagCreateForm(reader.client, () => void loadCandidates());
   $effect(() => () => form.dispose());
 
+  // 候補に戻したタグは、同期で手元から消えるまで Tags の一覧で隠す。この画面でタグにした候補のタグなら、
+  // その鍵を出さない集まりから外し、次の Reload で sendo が返せば出す
+  const returned = returnedTags(reader.client);
+  const returner = new TagReturn(reader.client, (tagId) => queue.tagReturned(tagId));
+  $effect(() => () => returner.dispose());
+
+  /** Tags の一覧に出すタグ（候補に戻したものを除く） */
+  const visibleTags = $derived(tags.filter((tag) => !returned.has(tag.id)));
+
   function create(event: SubmitEvent) {
     event.preventDefault();
     const userId = reader.user?.id;
-    if (userId !== undefined) void form.submit(userId);
+    if (userId === undefined || !form.canSubmit) return;
+    returner.clearNotice();
+    void form.submit(userId);
+  }
+
+  function confirmReturn() {
+    const userId = reader.user?.id;
+    if (userId !== undefined) void returner.confirm(userId);
+  }
+
+  /** Reload を押した。候補に戻した知らせを消して、候補の一覧を読み直す */
+  function reload() {
+    returner.clearNotice();
+    void loadCandidates();
   }
 
   async function loadCandidates() {
@@ -87,12 +118,27 @@
   }
 
   async function loadTags() {
-    tags = await reader.client.listTags().catch(() => tags);
+    const read = ++tagRead;
+    try {
+      const items = await reader.client.listTags();
+      if (read !== tagRead) return;
+      tags = items;
+      // 手元から消えた（同期で sendo の消した印を受けた）タグは、隠す覚えから外す
+      returned.tagsRead(tags);
+    } catch {
+      // 読めなければ、前の一覧のまま
+    }
   }
+
+  /**
+   * 手元のユーザーの ID。reader.user は同期の様子が届くたびに新しい値に替わるので、ID だけを見る（同期のたびに
+   * 候補を読み直すと、候補に戻した語を、利用者の Reload より前に出してしまう。docs/decisions/tags.md の 4）
+   */
+  const userId = $derived(reader.user?.id);
 
   // 開いたとき（とアカウントが替わったとき）に候補を読む
   $effect(() => {
-    void reader.user?.id;
+    void userId;
     void loadCandidates();
   });
 
@@ -148,17 +194,39 @@
         </p>
       {/if}
     </form>
-    {#if tags.length === 0}
+    <!-- 候補に戻した知らせ（1 つだけ。続けて戻したら置き換える） -->
+    <p class="info returned" role="status">{returner.notice ?? ""}</p>
+    {#if visibleTags.length === 0}
       <p class="empty">
         タグはまだありません。上で名前を打つか、下の候補から選んでタグにできます。
       </p>
     {:else}
       <ul class="tag-list">
-        {#each tags as tag (tag.id)}
+        {#each visibleTags as tag (tag.id)}
+          {@const returning = returner.returning.has(tag.id)}
+          {@const reason = returner.reasons.get(tag.id)}
           <li>
-            <span class="tag-name">{tag.name}</span>
-            {#if tag.description !== ""}
-              <span class="tag-description">{tag.description}</span>
+            <div class="tag-text">
+              <span class="tag-name">{tag.name}</span>
+              {#if tag.description !== ""}
+                <span class="tag-description">{tag.description}</span>
+              {/if}
+            </div>
+            <span class="tag-actions">
+              {#if returning}
+                <span class="tag-status" role="status">戻しています…</span>
+              {/if}
+              <button
+                type="button"
+                disabled={returning}
+                aria-label={`Return to candidates: ${tag.name}`}
+                onclick={() => returner.ask(tag)}
+              >
+                Return to candidates
+              </button>
+            </span>
+            {#if reason !== undefined}
+              <p class="error reason" role="alert">{reason}</p>
             {/if}
           </li>
         {/each}
@@ -169,7 +237,7 @@
   <section aria-labelledby="candidates-heading" aria-busy={loading}>
     <div class="section-header">
       <h2 id="candidates-heading">Candidates</h2>
-      <button type="button" class="link" disabled={loading} onclick={loadCandidates}>Reload</button>
+      <button type="button" class="link" disabled={loading} onclick={reload}>Reload</button>
     </div>
     {#if loadError !== null}
       <p class="error" role="alert">候補を読めませんでした。{loadError}</p>
@@ -215,6 +283,16 @@
       {queue.remaining > 0 ? `送っています（残り ${queue.remaining}）` : ""}
     </p>
   </section>
+
+  <Dialog bind:open={returner.confirmOpen} title="Return to candidates">
+    {#if returner.confirming !== null}
+      <p class="confirm">{returnConfirmText(returner.confirming)}</p>
+      <div class="confirm-actions">
+        <button type="button" onclick={() => (returner.confirmOpen = false)}>Cancel</button>
+        <button type="button" class="danger" onclick={confirmReturn}>Return to candidates</button>
+      </div>
+    {/if}
+  </Dialog>
 </main>
 
 <style>
@@ -321,11 +399,49 @@
   }
 
   .tag-list li {
-    display: grid;
-    gap: 0.125rem;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem 1rem;
     padding: 0.5rem 0;
     border-bottom: 1px solid var(--border);
     overflow-wrap: anywhere;
+  }
+
+  .tag-text {
+    display: grid;
+    flex: 1;
+    gap: 0.125rem;
+    min-width: 8rem;
+  }
+
+  .tag-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  .tag-status {
+    color: var(--muted);
+    font-size: 0.875rem;
+  }
+
+  .returned {
+    margin: 0;
+  }
+
+  .returned:empty {
+    display: none;
+  }
+
+  .confirm {
+    margin: 0 0 1rem;
+  }
+
+  .confirm-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 0.5rem;
   }
 
   .tag-name {
@@ -374,6 +490,10 @@
 
   .error {
     margin: 0;
+    color: var(--danger);
+  }
+
+  .danger {
     color: var(--danger);
   }
 
