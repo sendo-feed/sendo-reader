@@ -492,6 +492,8 @@ export class FakeSendo {
   tagCandidates: { key: string; label: string; count: number }[] = [];
   /** 却下した鍵 */
   readonly tagRejections = new Set<string>();
+  /** 受けた POST /tags の本文（順のまま） */
+  readonly tagCreateBodies: { name?: unknown; id?: unknown; description?: unknown }[] = [];
   /** 有効なタグの上限（sendo は 100） */
   maxTags = 100;
   /** 却下の上限（sendo は 1000） */
@@ -2925,15 +2927,35 @@ export class FakeSendo {
       return json(200, { created: true });
     }
     if (request.method === "POST" && path === "/tags") {
-      const body = (await request.json()) as { name?: unknown; id?: unknown };
+      const body = (await request.json()) as {
+        name?: unknown;
+        id?: unknown;
+        description?: unknown;
+      };
+      this.tagCreateBodies.push(body);
+      // sendo の src/db/tags.ts の parseTagInput と同じ決まり
+      const bad =
+        /[\p{Cc}]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/u;
       const name = typeof body.name === "string" ? body.name.trim() : "";
-      if (name === "" || [...name].length > 64) return error(400, "invalid_request", "bad name");
+      if (name === "" || [...name].length > 64 || bad.test(name)) {
+        return error(400, "invalid_request", "bad name");
+      }
+      if (body.description !== undefined && typeof body.description !== "string") {
+        return error(400, "invalid_request", "bad description");
+      }
+      const description = (body.description ?? "").trim();
+      if ([...description].length > 140 || bad.test(description)) {
+        return error(400, "invalid_request", "bad description");
+      }
       const same = active().find((row) => row.name.toLowerCase() === name.toLowerCase());
       if (same !== undefined) return json(200, { tag: tagJson(same) });
       if (active().length >= this.maxTags) {
         return error(409, "tag_limit_reached", "too many tags");
       }
-      const row = this.addTag(name, typeof body.id === "string" ? { id: body.id } : {});
+      const row = this.addTag(name, {
+        description,
+        ...(typeof body.id === "string" ? { id: body.id } : {}),
+      });
       return json(201, { tag: tagJson(row) });
     }
     return null;
