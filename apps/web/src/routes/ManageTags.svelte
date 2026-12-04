@@ -117,7 +117,13 @@
     <form class="create" onsubmit={create} aria-busy={form.creating}>
       <div class="field">
         <label for="tag-name">Name</label>
-        <input id="tag-name" bind:value={form.name} autocomplete="off" placeholder="例：Go">
+        <input
+          id="tag-name"
+          bind:value={form.name}
+          autocomplete="off"
+          placeholder="例：Go"
+          disabled={form.creating}
+        >
       </div>
       <div class="field">
         <label for="tag-description">Description</label>
@@ -125,6 +131,7 @@
           id="tag-description"
           bind:value={form.description}
           autocomplete="off"
+          disabled={form.creating}
           placeholder="例：プログラミング言語の Go（なくてもよい）"
         >
       </div>

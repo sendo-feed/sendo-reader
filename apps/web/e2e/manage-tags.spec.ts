@@ -296,6 +296,9 @@ test.describe("名前と説明を打ってタグを作る", () => {
     await create.click();
     await expect(main.locator(".create-status")).toHaveText("作っています…");
     await expect(create).toBeDisabled();
+    // 作っている間は欄も打てない（成功したら消すので、その間に打った文字を失わない）
+    await expect(name).toBeDisabled();
+    await expect(description).toBeDisabled();
     holding = false;
     release();
 

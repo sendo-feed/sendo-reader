@@ -248,6 +248,17 @@ describe("名前と説明を打ってタグを作る欄", () => {
     form.dispose();
   });
 
+  test("送っている間に外し、そのあと失敗しても、読み込み直しの印を付け直さない", async () => {
+    const { form, calls } = setup();
+    form.name = "Go";
+    const submitting = form.submit(ME);
+    form.dispose();
+    expect(reloadGuard.held).toBe(false);
+    calls[0]?.reply.reject(new ApiError("network", "fetch failed"));
+    await submitting;
+    expect(reloadGuard.held).toBe(false);
+  });
+
   test("外したら、知らせの受け取りと読み込み直しの印を外す", () => {
     const { form, listeners } = setup();
     form.name = "Go";

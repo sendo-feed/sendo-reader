@@ -41,6 +41,8 @@ export class TagCreateForm {
   /** ログアウトとユーザーの切り替えで上げる。上がったら、待っていた結果を捨てる */
   #generation = 0;
   #release: (() => void) | null = null;
+  /** 部品を外した */
+  #disposed = false;
   readonly #stopListening: () => void;
 
   constructor(client: ReaderClient, onCreated: () => void) {
@@ -120,8 +122,12 @@ export class TagCreateForm {
     }
   }
 
-  /** 部品を外した。知らせの受け取りと読み込み直しの印を外す */
+  /**
+   * 部品を外した（Manage semantic tags を離れた）。知らせの受け取りと読み込み直しの印を外す。外したあとに
+   * 送っていた分の答えが届いても、欄はもう画面にないので、印を付け直さない
+   */
   dispose(): void {
+    this.#disposed = true;
     this.#stopListening();
     this.#release?.();
     this.#release = null;
@@ -129,7 +135,8 @@ export class TagCreateForm {
 
   /** 欄に文字があるか作っている間だけ、読み込み直しの印を付ける */
   #guard(): void {
-    const holding = this.creating || this.#name !== "" || this.#description !== "";
+    const holding =
+      !this.#disposed && (this.creating || this.#name !== "" || this.#description !== "");
     if (holding) this.#release ??= reloadGuard.hold();
     else {
       this.#release?.();
