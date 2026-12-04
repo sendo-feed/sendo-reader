@@ -36,9 +36,13 @@ function repositoryWith(agents: string, files: Record<string, string> = {}): str
   return root;
 }
 
-function run(file: string, root?: string) {
+// 一時ディレクトリの外の git のリポジトリを見ないよう、git が上へ探すのを一時ディレクトリの親で止める。
+// git の文は英語にそろえる
+function run(file: string, root?: string, env: NodeJS.ProcessEnv = {}) {
+  const { GIT_DIR: _dir, GIT_WORK_TREE: _tree, ...rest } = process.env;
   const result = spawnSync(process.execPath, [file, ...(root ? ["--root", root] : [])], {
     encoding: "utf8",
+    env: { ...rest, GIT_CEILING_DIRECTORIES: tmpdir(), LC_ALL: "C", ...env },
   });
   return { status: result.status, stderr: result.stderr };
 }
@@ -122,9 +126,13 @@ describe("AGENTS.md の検査", () => {
     writeFileSync(join(notGit, "AGENTS.md"), agents(["- 項目"]));
     const result = check(notGit);
     expect(result.status).toBe(1);
-    expect(result.stderr).toBe(
-      `${notGit}: git の追うファイルを読めない（git のリポジトリでないか、git がない）\n`,
-    );
+    expect(result.stderr).toContain(`${notGit}: git の追うファイルを読めない（`);
+    expect(result.stderr).toContain("not a git repository");
+
+    // git がない（PATH に git がない）
+    const noGit = run(script, repositoryWith(agents(["- 項目"])), { PATH: "" });
+    expect(noGit.status).toBe(1);
+    expect(noGit.stderr).toContain("git の追うファイルを読めない（git がない）");
   });
 
   it("全体は 26,000 バイトちょうどなら通り、26,001 バイトなら落ちる", () => {

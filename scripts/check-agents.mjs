@@ -48,7 +48,7 @@ function trackedPaths(root) {
   const output = execFileSync("git", ["-c", "core.quotePath=false", "ls-files", "-z"], {
     cwd: root,
     encoding: "utf8",
-    stdio: ["ignore", "pipe", "ignore"],
+    stdio: ["ignore", "pipe", "pipe"],
     maxBuffer: 64 * 1024 * 1024,
   });
   const paths = new Set();
@@ -134,10 +134,11 @@ function main() {
     let paths;
     try {
       paths = trackedPaths(options.root);
-    } catch {
-      console.error(
-        `${options.root}: git の追うファイルを読めない（git のリポジトリでないか、git がない）`,
-      );
+    } catch (error) {
+      // git がないときと、git が失敗したとき（リポジトリでない、持ち主が違うなど）を分け、git の文をそのまま出す
+      const detail =
+        error.code === "ENOENT" ? "git がない" : String(error.stderr ?? "").trim() || error.message;
+      console.error(`${options.root}: git の追うファイルを読めない（${detail}）`);
       process.exitCode = 1;
       return;
     }
