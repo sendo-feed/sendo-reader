@@ -34,7 +34,7 @@ Sendo の公式リーダー。`packages/core`（同期エンジン）と `apps/w
 - `packages/core/`：同期エンジンとローカル DB（UI に依存しない）。窓口は `packages/core/src/reader.ts` の `ReaderCore`、テストは `packages/core/test/`（偽の sendo が相手）
   - `packages/core/src/api/`：sendo の API。`/sync` の応答の形を扱うのは `sync-contract.ts` だけ
   - `packages/core/src/db/`：手元の DB（スキーマは足すだけ）。`packages/core/src/sync/`：差分同期と操作キュー
-  - `packages/core/src/web/`：Web の実装（ワーカー、タブの間のやり取り）。やり取りの形（`protocol.ts`）の形か意味を変えたら `PROTOCOL_VERSION` を上げる（docs/decisions/local-first.md の 5）
+  - `packages/core/src/web/`：Web の実装（ワーカー、タブの間のやり取り）。頼める処理・引数・答え・知らせの形か意味を変えたら `PROTOCOL_VERSION` を上げる（docs/decisions/local-first.md の 5）
   - `packages/core/src/content/`：記事の本文（信頼できない HTML を木にする、手元に置く量、書き出し）
   - `packages/core/src/online.ts`：sendo に届かないとできない操作（購読、タグの候補など）
   - `packages/core/src/bell-words.ts` と `packages/core/src/tag-input.ts` は sendo と同じ決まりにする。sendo が変えたら、ここと同じ値のテストを直す

@@ -1,6 +1,8 @@
 /**
  * ReaderCore：ログイン、同期、手元の DB の読み出し、変更の通知をまとめる core の窓口。画面（Web では
  * ワーカーの中の窓口、src/web/）は、これを通して読み書きし、DB や sendo の API に直接触れない。
+ * 例外は、sendo にしかないものを扱う画面（アカウント、System など）で、core の API の窓口（createAccountApi、
+ * createAdminApi）で sendo に聞く。
  */
 import { disconnectDiscord, getDiscord, unsubscribeDiscord } from "./account";
 import { type LinkKind, linkEventId, normalizeLinkUrl } from "./activity-links";
