@@ -219,6 +219,24 @@ describe("決定の参照の検査", () => {
     expect(result.stderr).toContain("api:fetch と api:generate で作り直す");
   });
 
+  it("生成したファイルの作り直し方は、生成したファイルで落ちたときだけ出す", () => {
+    const handWritten = repositoryWith(
+      { "AGENTS.md": `${sendoPrefix}${ref("translation", "18")}\n` },
+      { copyDecisions: false },
+    );
+    const result = check(["--root", handWritten, "--sendo", sendoWith(17)]);
+    expect(result.status).toBe(1);
+    expect(result.stderr).not.toContain("api:fetch");
+
+    const generated = repositoryWith(
+      { "packages/core/src/api/schema.gen.ts": `/** ${ref("translation", "18")} */\n` },
+      { copyDecisions: false },
+    );
+    const generatedResult = check(["--root", generated, "--sendo", sendoWith(17)]);
+    expect(generatedResult.status).toBe(1);
+    expect(generatedResult.stderr).toContain("api:fetch と api:generate で作り直す");
+  });
+
   it("sendo-reader の と書いた参照は、sendo-reader の決定で確かめる", () => {
     const root = repositoryWith({
       "AGENTS.md": `${readerPrefix}${ref("translation", "18")}\n`,

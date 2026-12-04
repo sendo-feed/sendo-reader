@@ -110,7 +110,7 @@ Conventional Commits を土台にする。全文は https://github.com/sendo-fee
 - 経緯を聞かれたら `git log -p -- docs/decisions/<テーマ>.md` を読んで答える
 - 決定を変えるときは、その決定を参照する文書も検索して読み、影響する記述を現行の決定にそろえる
 - 決定ファイルを足す・消す・改名する場合や、状態・概要が変わる場合は、`docs/decisions/README.md` の一覧も直す
-- 決定を指すときは `docs/decisions/<テーマ>.md の N` と書く。sendo の決定は、同じ行のすぐ前に「sendo の 」を書くか、`https://github.com/sendo-feed/sendo/blob/main/` から始まる URL で書く（行をまたがない）。そう書かない参照は sendo-reader の決定として確かめる（`scripts/check-decision-refs.mjs`。sendo の決定で確かめるのは `node scripts/check-decision-refs.mjs --sendo <sendo のパス>`）
+- 決定を指すときは `docs/decisions/<テーマ>.md の N` と書く。sendo の決定は、同じ行のすぐ前に「sendo の 」を書くか、`https://github.com/sendo-feed/sendo/blob/main/` から始まる URL で書く（行をまたがない。リンクで書くときは URL にする）。sendo の OpenAPI から作ったファイルの中は、すべて sendo の決定として、それ以外でそう書かない参照は sendo-reader の決定として確かめる（`scripts/check-decision-refs.mjs`。sendo の決定で確かめるのは `node scripts/check-decision-refs.mjs --sendo <sendo のパス>`）
 
 ## 守る規約
 

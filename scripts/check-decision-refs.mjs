@@ -200,7 +200,7 @@ function main() {
     // 生成したファイルは手で直さない。sendo の今の OpenAPI から作り直す
     if (errors.some((error) => [...sendoFiles].some((file) => error.startsWith(`${file}:`)))) {
       console.error(
-        "sendo の OpenAPI から作ったファイルは、pnpm --filter @sendo-reader/core api:fetch と api:generate で作り直す",
+        "sendo の OpenAPI から作ったファイルは、pnpm --filter @sendo-reader/core api:fetch と api:generate で作り直す（SENDO_OPENAPI で sendo の spec/openapi.json を指せる）",
       );
     }
     process.exitCode = 1;
