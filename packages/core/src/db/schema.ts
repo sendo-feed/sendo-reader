@@ -6,7 +6,7 @@ import type { Database } from "./database";
  * マイグレーションは足すだけにし、出したものは書き換えない（手元の DB はユーザーの端末にあり、
  * 作り直せない）。版は PRAGMA user_version に持つ。時刻はミリ秒の整数。
  *
- * 同期で届いた行（docs/decisions/sync.md）は、sendo の表と次のように対応する。
+ * 同期で届いた行（sendo の docs/decisions/sync.md）は、sendo の表と次のように対応する。
  * - folders：ユーザーのフォルダ
  * - feeds：ユーザーが購読しているフィード（id は REST API の /feeds/{id} の id）
  * - articles：ユーザーの受信箱の記事（記事の本体と、既読・スター）

@@ -1,6 +1,6 @@
 /**
  * 差分同期（GET /api/v1/sync）の応答を確かめて、core の中の形（SyncPage、sync/page.ts）にする。
- * 決まりは sendo の差分同期の決定（docs/decisions/sync.md）と、OpenAPI の /sync の説明が正。
+ * 決まりは差分同期の決定（sendo の docs/decisions/sync.md）と、OpenAPI の /sync の説明が正。
  *
  * - カーソルの中身は解釈しない。受け取ったものをそのまま次に送る
  * - カーソルなしで呼ぶと、最初の同期（未読、スター、直近 30 日に受信箱に入った記事）

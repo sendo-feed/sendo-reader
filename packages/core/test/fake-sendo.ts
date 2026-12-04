@@ -333,7 +333,7 @@ export class FakeSendo {
   readonly oauthClients = new Map<string, FakeOAuthClient>();
   /** sendo で OAuth を使う設定があるか。なければ許可の画面の API は 404（oauth_disabled） */
   oauthEnabled = true;
-  /** 管理者のメール（sendo の ADMIN_EMAILS。docs/decisions/system-status.md の 5） */
+  /** 管理者のメール（sendo の ADMIN_EMAILS。sendo の docs/decisions/system-status.md の 5） */
   readonly adminEmails = new Set<string>();
   /**
    * 管理者の API に対応しているか。対応する前の sendo のふりをするなら false（/me に isAdmin がなく、

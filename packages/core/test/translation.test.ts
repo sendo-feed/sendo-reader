@@ -7,8 +7,8 @@ import { FakeSendo } from "./fake-sendo";
 import { openMemoryDb, setup } from "./helpers";
 
 /*
- * 記事の翻訳を、差分同期で受けて手元に置く（docs/decisions/translation.md、sendo の
- * docs/decisions/sync.md の 10）
+ * 記事の翻訳を、差分同期で受けて手元に置く（docs/decisions/translation.md、
+ * sendo の docs/decisions/sync.md の 10）
  */
 
 const TRANSLATED_AT = "2026-11-22T05:00:00.000Z";

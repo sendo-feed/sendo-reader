@@ -55,6 +55,11 @@ jobs:
       - name: Check decision docs
         run: node scripts/check-decisions.mjs
 
+      # sendo-reader の決定への参照が、実在する決定ファイルと項を指しているか。
+      # sendo の決定への参照は、sendo の main を取る別のワークフロー（decision-refs.yml）で確かめる
+      - name: Check decision refs
+        run: node scripts/check-decision-refs.mjs
+
   static:
     name: Lint and unit tests
     needs: changes

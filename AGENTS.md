@@ -18,7 +18,7 @@ Sendo の公式リーダー。`packages/core`（同期エンジン）と `apps/w
 ## 開発コマンド
 
 - `pnpm install`：依存を入れる
-- `pnpm check`：型チェック、lint、テストをまとめて実行する。変更したら、コミットの前に必ず通す
+- `pnpm check`：型チェック、lint、決定の参照の検査（`scripts/check-decision-refs.mjs`。sendo の決定への参照は、sendo の main を取る別のワークフロー `decision-refs.yml` で確かめる）、テストをまとめて実行する。変更したら、コミットの前に必ず通す
 - `pnpm format`：整形して、直せる lint の指摘を直す（Biome。`.svelte` も対象）
 - `pnpm dev`：画面の dev サーバー（http://localhost:5173）。sendo のパス（`apps/web/sendo-paths.ts` の一覧。本番と同じ。WebSocket の通知も）は、手元の sendo（sendo の `pnpm dev`、http://localhost:8787）に中継する。sendo は sendo の README のとおりに別に動かす
 - `pnpm build`：画面をビルドし、コンテナのサーバーを `apps/web/dist-server/server.mjs` にバンドルする
