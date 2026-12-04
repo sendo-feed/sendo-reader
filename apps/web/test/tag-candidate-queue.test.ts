@@ -309,3 +309,48 @@ describe("Manage semantic tags の並び", () => {
     expect(reloadGuard.held).toBe(false);
   });
 });
+
+describe("この画面でタグにした候補を、候補に戻したとき", () => {
+  test("タグの ID で覚えた鍵を、送り終えた候補の集まりから外し、ほかの鍵は外さない", async () => {
+    const { fake, calls } = client();
+    const queue = new TagCandidateQueue(fake);
+    const close = queue.open();
+    queue.push("promote", candidate("kubernetes"), ME);
+    calls[0]?.reply.resolve([{ ok: true, tagId: "tag-k8s" }]);
+    await flush();
+    queue.push("promote", candidate("rust"), ME);
+    queue.push("exclude", candidate("share"), ME);
+    calls[1]?.reply.resolve([{ ok: true, tagId: "tag-rust" }, OK]);
+    await flush();
+    expect(["kubernetes", "rust", "share"].every((key) => queue.hides(key))).toBe(true);
+
+    // この画面で作っていないタグを戻しても、何も外さない
+    queue.tagReturned("tag-other");
+    expect(["kubernetes", "rust", "share"].every((key) => queue.hides(key))).toBe(true);
+    queue.tagReturned("tag-k8s");
+    expect(queue.hides("kubernetes")).toBe(false);
+    expect(queue.hides("rust")).toBe(true);
+    expect(queue.hides("share")).toBe(true);
+    close();
+  });
+
+  test("開き直すか、ログアウトとユーザーの切り替えで、覚えを捨てる", async () => {
+    const { fake, calls, clear } = client();
+    const queue = new TagCandidateQueue(fake);
+    let close = queue.open();
+    queue.push("promote", candidate("kubernetes"), ME);
+    calls[0]?.reply.resolve([{ ok: true, tagId: "tag-k8s" }]);
+    await flush();
+    close();
+    close = queue.open();
+    queue.push("promote", candidate("rust"), ME);
+    calls[1]?.reply.resolve([{ ok: true, tagId: "tag-rust" }]);
+    await flush();
+    // 前に開いていたときの覚えは使わない
+    queue.tagReturned("tag-k8s");
+    expect(queue.hides("rust")).toBe(true);
+    clear();
+    expect(queue.hides("rust")).toBe(false);
+    close();
+  });
+});

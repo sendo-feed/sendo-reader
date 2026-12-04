@@ -46,6 +46,11 @@ export class TagCandidateQueue {
   readonly #client: ReaderClient;
   /** Manage semantic tags を開いてから送り終えた候補の鍵（古い読み直しの答えで出さない） */
   #sent = new Set<string>();
+  /**
+   * そのうちタグにした候補の、応答のタグの ID → 候補の鍵（docs/decisions/tags.md の 4）。そのタグをこの画面で
+   * 候補に戻したら、鍵を #sent から外す
+   */
+  #promoted = new Map<string, string>();
   /** 開いている Manage semantic tags の数 */
   #open = 0;
   /** ログアウトとユーザーの切り替えで上げる。上がったら、待っていた結果を捨てる */
@@ -95,6 +100,7 @@ export class TagCandidateQueue {
   open(): () => void {
     this.#open += 1;
     this.#sent = new Set();
+    this.#promoted = new Map();
     let closed = false;
     return () => {
       if (closed) return;
@@ -112,6 +118,17 @@ export class TagCandidateQueue {
   candidatesRead(): void {
     this.returned = [];
     this.#stopped = null;
+  }
+
+  /**
+   * タグを候補に戻した。この画面でタグにした候補のタグなら、その鍵を開いてから送り終えた候補の集まりから外し、
+   * 次の読み直しで sendo が返せば出す（docs/decisions/tags.md の 4）
+   */
+  tagReturned(tagId: string): void {
+    const key = this.#promoted.get(tagId);
+    if (key === undefined) return;
+    this.#promoted.delete(tagId);
+    this.#sent.delete(key);
   }
 
   async #drain(): Promise<void> {
@@ -139,8 +156,12 @@ export class TagCandidateQueue {
         const failed: { item: QueuedCandidate; reason: string }[] = [];
         batch.forEach((item, i) => {
           const result = results[i];
-          if (result?.ok === true) this.#sent.add(item.candidate.key);
-          else failed.push({ item, reason: describeFailure(result) });
+          if (result?.ok === true) {
+            this.#sent.add(item.candidate.key);
+            if (item.kind === "promote" && result.tagId !== undefined) {
+              this.#promoted.set(result.tagId, item.candidate.key);
+            }
+          } else failed.push({ item, reason: describeFailure(result) });
         });
         this.sending = [];
         for (const { item, reason } of failed) this.#giveBack([item], reason);
@@ -198,6 +219,7 @@ export class TagCandidateQueue {
     this.sending = [];
     this.returned = [];
     this.#sent = new Set();
+    this.#promoted = new Map();
     this.#release?.();
     this.#release = null;
   }
