@@ -16,6 +16,7 @@
   } from "../lib/article-view-tracker";
   import { useReader } from "../lib/context";
   import { embedOriginFromPage } from "../lib/embed-origin";
+  import { EmbedPlayers, setEmbedPlayers } from "../lib/embed-players.svelte";
   import {
     describeTranslationError,
     RETRANSLATION_FAILED,
@@ -31,7 +32,6 @@
   import { articleTranslationLabel, translationFailureText } from "../lib/translation";
   import { setXPostLoader, XPostLoader } from "../lib/x-post.svelte";
   import type { XPostSize } from "../lib/x-post-size";
-  import { setYouTubePlayers, YouTubePlayers } from "../lib/youtube.svelte";
   import ArticleBody from "./ArticleBody.svelte";
   import Dialog from "./Dialog.svelte";
   import Icon from "./Icon.svelte";
@@ -103,14 +103,15 @@
   $effect(() => xPosts?.connect());
 
   /**
-   * 本文の中の YouTube の動画を、押してから再生する（docs/decisions/embeds.md の 8〜11）。隔離フレームの
-   * オリジンが未設定でも作る（動画は、サムネイルと YouTube で開くリンクを出す。再生のボタンは出さない）。
-   * X の投稿の読者の設定（reader.xPosts）は、YouTube には効かない
+   * 本文の中の YouTube の動画と Speaker Deck のスライドを、押してから出す（docs/decisions/embeds.md の
+   * 8〜11、13〜16）。同時に出すプレイヤーは、合わせて 1 つ。隔離フレームのオリジンが未設定でも作る
+   * （サムネイルや表紙と、サービスで開くリンクを出す。押すボタンは出さない）。X の投稿の読者の設定
+   * （reader.xPosts）は、YouTube にも Speaker Deck にも効かない
    */
-  const youtube = new YouTubePlayers(embedOrigin);
-  setYouTubePlayers(youtube);
+  const embeds = new EmbedPlayers(embedOrigin);
+  setEmbedPlayers(embeds);
 
-  $effect(() => youtube.connect());
+  $effect(() => embeds.connect());
 
   /**
    * X のウィジェットの中を押すと、フォーカスが iframe に移り、キーボードの操作（j ／ k ／ Esc など）が
@@ -126,8 +127,8 @@
     const onBlur = () => {
       const active = document.activeElement;
       if (!(active instanceof HTMLIFrameElement)) return;
-      // YouTube のプレイヤーも同じ（embeds.md の 11）
-      if (!(loader?.contains(active) ?? false) && !youtube.contains(active)) return;
+      // YouTube と Speaker Deck のプレイヤーも同じ（embeds.md の 11、16）
+      if (!(loader?.contains(active) ?? false) && !embeds.contains(active)) return;
       setTimeout(() => contentElement?.focus({ preventScroll: true }), 0);
     };
     window.addEventListener("blur", onBlur);
@@ -931,7 +932,7 @@
   }
 
   /**
-   * 見出しのリンク（元の記事）と本文の中のリンク（X の投稿と YouTube の動画を開くリンクを含む）を開いたことを
+   * 見出しのリンク（元の記事）と本文の中のリンク（X の投稿、YouTube の動画、Speaker Deck のスライドを開くリンクを含む）を開いたことを
    * 積む（docs/decisions/activity.md の 6）。主ボタンと修飾キー付きのクリック、キーボードで開く操作は
    * click、中ボタンは auxclick で拾う。右クリックのメニューから開いたときは分からないので積まない
    */

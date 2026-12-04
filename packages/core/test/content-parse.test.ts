@@ -26,7 +26,7 @@ const tags = (html: string) => elements(parseContent(html)).map((element) => ele
 /** 画面に渡す木の、要素の項目として出てよい名前 */
 const ELEMENT_KEYS = new Set([
   ...["tag", "children", "href", "src", "alt", "width", "height", "colspan", "rowspan", "start"],
-  ...["xPost", "youtube"],
+  ...["xPost", "youtube", "speakerdeck"],
 ]);
 
 describe("sendo が配る形の本文", () => {
@@ -273,7 +273,7 @@ describe("YouTube の動画の印（a の data-embed）", () => {
     ["使えない文字", "youtube:abcdefghij!"],
     ["空白", "youtube: abcdefghijk"],
     ["後ろの空白", "youtube:abcdefghijk "],
-    ["知らないサービス", "speakerdeck:abcdefghijk"],
+    ["知らないサービス", "vimeo:abcdefghijk"],
     ["サービスの大文字", "YouTube:abcdefghijk"],
     ["サービスだけ", "youtube:"],
     ["ID だけ", "abcdefghijk"],
@@ -323,6 +323,84 @@ describe("YouTube の動画の印（a の data-embed）", () => {
       hasVisibleContent(parseContent(`<p><a href="${WATCH}" data-embed="youtube:${ID}"></a></p>`)),
     ).toBe(true);
     expect(hasVisibleContent(parseContent(`<p><a href="${WATCH}"></a></p>`))).toBe(false);
+  });
+});
+
+describe("Speaker Deck のスライドの印（a の data-embed）", () => {
+  // sendo の test/jobs/speakerdeck-cover.test.ts と同じ形（24 文字と 32 文字の小文字の 16 進）
+  const ID_24 = "0123456789abcdef01234567";
+  const ID_32 = "0123456789abcdef0123456789abcdef";
+  const PLAYER = (id: string) => `https://speakerdeck.com/player/${id}`;
+
+  test("印の付いたリンクは、スライドの ID と、リンクの中の表紙の画像を持つ", () => {
+    // sendo が全文に足す形（印のリンクの中の先頭に、表紙の画像）
+    expect(
+      parseContent(
+        `<p>前 <a href="${PLAYER(ID_32)}" rel="noopener noreferrer nofollow" data-embed="speakerdeck:${ID_32}"><img src="${IMAGE}">${PLAYER(ID_32)}</a> 後</p>`,
+      ),
+    ).toEqual([
+      {
+        tag: "p",
+        children: [
+          "前 ",
+          {
+            tag: "a",
+            href: PLAYER(ID_32),
+            speakerdeck: ID_32,
+            children: [{ tag: "img", children: [], src: IMAGE, alt: "" }, PLAYER(ID_32)],
+          },
+          " 後",
+        ],
+      },
+    ]);
+  });
+
+  test("ID は、小文字の 16 進のちょうど 24 文字か 32 文字", () => {
+    for (const id of [ID_24, ID_32, "f".repeat(24), "0".repeat(32)]) {
+      expect(parseContent(`<a href="${PLAYER(id)}" data-embed="speakerdeck:${id}">a</a>`)).toEqual([
+        { tag: "a", href: PLAYER(id), speakerdeck: id, children: ["a"] },
+      ]);
+    }
+  });
+
+  test.each([
+    ["23 文字", `speakerdeck:${ID_24.slice(1)}`],
+    ["25 文字", `speakerdeck:${ID_24}0`],
+    ["28 文字", `speakerdeck:${ID_32.slice(4)}`],
+    ["31 文字", `speakerdeck:${ID_32.slice(1)}`],
+    ["33 文字", `speakerdeck:${ID_32}0`],
+    ["大文字", `speakerdeck:${ID_24.toUpperCase()}`],
+    ["16 進でない文字", `speakerdeck:${ID_24.slice(1)}g`],
+    ["後ろの空白", `speakerdeck:${ID_24} `],
+    ["サービスの大文字", `SpeakerDeck:${ID_24}`],
+    ["サービスだけ", "speakerdeck:"],
+    ["ID だけ", ID_24],
+    ["YouTube の ID の形", "speakerdeck:dQw4w9WgXcQ"],
+  ])("値の形が違う（%s）ときは、印がないものとして、ふつうのリンクにする", (_, value) => {
+    expect(parseContent(`<a href="${PLAYER(ID_24)}" data-embed="${value}">a</a>`)).toEqual([
+      { tag: "a", href: PLAYER(ID_24), children: ["a"] },
+    ]);
+  });
+
+  test("a でない要素の印は、通さない", () => {
+    expect(
+      parseContent(
+        `<p data-embed="speakerdeck:${ID_24}">a</p><div data-embed="speakerdeck:${ID_24}">b</div>` +
+          `<img src="${IMAGE}" alt="" data-embed="speakerdeck:${ID_24}">`,
+      ),
+    ).toEqual([
+      { tag: "p", children: ["a"] },
+      { tag: "div", children: ["b"] },
+      { tag: "img", children: [], src: IMAGE, alt: "" },
+    ]);
+  });
+
+  test("リンクの文字が空でも、出すものがあると数える（Open on Speaker Deck を出すため）", () => {
+    expect(
+      hasVisibleContent(
+        parseContent(`<p><a href="${PLAYER(ID_24)}" data-embed="speakerdeck:${ID_24}"></a></p>`),
+      ),
+    ).toBe(true);
   });
 });
 

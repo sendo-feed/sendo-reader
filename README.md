@@ -103,7 +103,7 @@ sendo-reader/
 │   └── web/                  # PWA（Svelte 5 ＋ Vite）
 │       ├── src/              # 画面
 │       ├── server/           # コンテナのサーバー（静的なファイル ＋ Sendo のパスの中継）
-│       ├── x-embed/          # 記事の中の埋め込み（X の投稿、YouTube の動画）の隔離フレームのページ（EMBED_ORIGIN のホスト名で配る）
+│       ├── x-embed/          # 記事の中の埋め込み（X の投稿、YouTube の動画、Speaker Deck のスライド）の隔離フレームのページ（EMBED_ORIGIN のホスト名で配る）
 │       ├── sendo-paths.ts    # Sendo に中継するパス
 │       └── security-headers.ts  # CSP などのヘッダー
 ├── scripts/                  # 手元と CI で動かす道具

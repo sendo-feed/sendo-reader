@@ -114,11 +114,34 @@ export function youtubeEmbedPageHeaders(): Record<string, string> {
 }
 
 /**
+ * Speaker Deck のスライドの隔離フレームのページ（x-embed/ の speakerdeck.html と speakerdeck.js）の応答の
+ * ヘッダー（docs/decisions/embeds.md の 15）。speakerdeck.com のプレイヤーの iframe だけを許し、Speaker Deck
+ * のスクリプトはこのページでは動かさない。
+ *
+ * - Trusted Types を入れる（ページのスクリプトは、文字の HTML もスクリプトの URL も扱わない）
+ * - Referrer-Policy は no-referrer（プレイヤーは Referer がなくても返る。隔離フレームのオリジンも
+ *   送らない。embeds.md の 17）
+ * - frame-ancestors は付けない（embeds.md の 3）
+ */
+export function speakerdeckEmbedPageHeaders(): Record<string, string> {
+  return {
+    "Content-Security-Policy":
+      "default-src 'none'; script-src 'self'; frame-src https://speakerdeck.com; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'; trusted-types 'none'",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+    "Permissions-Policy": securityHeaders("production")["Permissions-Policy"] ?? "",
+  };
+}
+
+/**
  * 隔離フレームのページのパスごとの、応答のヘッダー（ページごとに CSP を分ける。embeds.md の 2）。
  * 隔離フレームのページでないパスは null
  */
 export function embedPageHeaders(pathname: string): Record<string, string> | null {
   if (pathname === "/" || pathname === "/embed.js") return xEmbedPageHeaders();
   if (pathname === "/youtube" || pathname === "/youtube.js") return youtubeEmbedPageHeaders();
+  if (pathname === "/speakerdeck" || pathname === "/speakerdeck.js") {
+    return speakerdeckEmbedPageHeaders();
+  }
   return null;
 }

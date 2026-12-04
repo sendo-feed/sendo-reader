@@ -25,12 +25,14 @@ const EMBED_PAGES = new Map([
   ["/embed.js", { file: "embed.js", type: "text/javascript; charset=utf-8" }],
   ["/youtube", { file: "youtube.html", type: "text/html; charset=utf-8" }],
   ["/youtube.js", { file: "youtube.js", type: "text/javascript; charset=utf-8" }],
+  ["/speakerdeck", { file: "speakerdeck.html", type: "text/html; charset=utf-8" }],
+  ["/speakerdeck.js", { file: "speakerdeck.js", type: "text/javascript; charset=utf-8" }],
 ]);
 const X_EMBED_DIR = fileURLToPath(new URL("./x-embed/", import.meta.url));
 
 /**
  * 隔離フレームのホスト名への要求は、隔離フレームのページ（X の / と /embed.js、YouTube の /youtube と
- * /youtube.js）だけを、ページごとのヘッダーで返し、sendo にも画面にも回さない（本番の server/app.ts と同じ）
+ * /youtube.js、Speaker Deck の /speakerdeck と /speakerdeck.js）だけを、ページごとのヘッダーで返し、sendo にも画面にも回さない（本番の server/app.ts と同じ）
  */
 function xEmbedHostMiddleware(headers: Record<string, string>): Middleware {
   return (req, res, next) => {

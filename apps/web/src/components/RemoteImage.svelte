@@ -14,6 +14,8 @@
    *   記事のタイトルやフィードの名前が文字で出ている）
    * - 本文の中の画像（inline）は、幅に収め、縦横比を保つ。width と height があれば、読み込む前に
    *   場所を取る（読み込みで本文が動かないように）。alt は、本文に書いてあったものを出す
+   * - 読み込めたときと失敗したときに、囲む側に知らせる（onloaded ／ onfailed。Speaker Deck のスライドの
+   *   枠を表紙の縦横比にするのに使う。docs/decisions/embeds.md の 13）
    */
   let {
     src,
@@ -22,6 +24,8 @@
     width,
     height,
     inline = false,
+    onloaded,
+    onfailed,
   }: {
     src: string | null;
     fallback?: Snippet;
@@ -29,6 +33,8 @@
     width?: number | undefined;
     height?: number | undefined;
     inline?: boolean;
+    onloaded?: (image: HTMLImageElement) => void;
+    onfailed?: () => void;
   } = $props();
 
   /** 読み込みに失敗した URL。src が替わったら、もう一度試す */
@@ -44,7 +50,13 @@
     class:inline
     loading="lazy"
     decoding="async"
-    onerror={() => (failed = src)}
+    onload={(event) => {
+      if (event.currentTarget instanceof HTMLImageElement) onloaded?.(event.currentTarget);
+    }}
+    onerror={() => {
+      failed = src;
+      onfailed?.();
+    }}
   >
 {:else}
   {@render fallback?.()}

@@ -1,14 +1,15 @@
 <script lang="ts">
   import type { ContentNode } from "@sendo-reader/core";
   import {
-    elementsWithYouTube,
-    isYouTubeLink,
-    needsYouTubeSplit,
-    splitAtYouTube,
-  } from "../lib/youtube-split";
+    type EmbedLink,
+    elementsWithEmbeds,
+    isEmbedLink,
+    needsEmbedSplit,
+    splitAtEmbeds,
+  } from "../lib/embed-split";
+  import EmbedFrame, { SPEAKERDECK, YOUTUBE } from "./EmbedFrame.svelte";
   import RemoteImage from "./RemoteImage.svelte";
   import XPost from "./XPost.svelte";
-  import YouTubeVideo from "./YouTubeVideo.svelte";
 
   /**
    * 記事の本文を出す（sendo の docs/decisions/content.md の 6）。本文を出すところは、この部品だけ。
@@ -21,18 +22,29 @@
    *   ここで付ける
    * - 画像は RemoteImage で出す（見えた分だけ取る。読めなければ出さない）
    * - X の投稿の印のある引用は、XPost で出す（docs/decisions/embeds.md）
-   * - YouTube の動画の印のあるリンクは、YouTubeVideo で出す（embeds.md の 8）。段落など、文だけを
-   *   持てる要素の中にあれば、そこで要素を分けて、リンクの前の文、動画、あとの文の順に出す
-   *   （lib/youtube-split.ts。core の木は変えない）。分けたものは 1 つの div に入れ、閲覧の記録の
-   *   1 つのかたまりにする（activity.md の 3）
+   * - YouTube の動画と Speaker Deck のスライドの印のあるリンクは、EmbedFrame で出す（embeds.md の 8、
+   *   13）。段落など、文だけを持てる要素の中にあれば、そこで要素を分けて、リンクの前の文、動画か
+   *   スライド、あとの文の順に出す（lib/embed-split.ts。core の木は変えない）。分けたものは 1 つの div に
+   *   入れ、閲覧の記録の 1 つのかたまりにする（activity.md の 3）
    * - 見た目は、ここの CSS だけで決まる（本文は class も style も持たない）。表とコードは、
    *   横にあふれたら、その中で動かす
    */
   let { nodes }: { nodes: readonly ContentNode[] } = $props();
 
-  /** 動画の印のリンクを中に持つ要素（分けて出すかを、要素ごとに木をたどり直さずに決める） */
-  const withYouTube = $derived(elementsWithYouTube(nodes));
+  /** 埋め込みの印のリンクを中に持つ要素（分けて出すかを、要素ごとに木をたどり直さずに決める） */
+  const withEmbeds = $derived(elementsWithEmbeds(nodes));
 </script>
+
+{#snippet embed(link: EmbedLink)}
+  <!-- 本文が替わったら（フィードの本文から全文へ、など）、同じ位置のものでも作り直す（プレイヤーも外れる） -->
+  {#key link}
+    {#if link.youtube !== undefined}
+      <EmbedFrame {link} id={link.youtube} service={YOUTUBE} />
+    {:else if link.speakerdeck !== undefined}
+      <EmbedFrame {link} id={link.speakerdeck} service={SPEAKERDECK} />
+    {/if}
+  {/key}
+{/snippet}
 
 {#snippet render(children: readonly ContentNode[])}
   {#each children as node, index (index)}
@@ -50,18 +62,13 @@
         height={node.height}
         inline
       />
-    {:else if isYouTubeLink(node)}
-      <!-- 本文が替わったら（フィードの本文から全文へ、など）、同じ位置の動画でも作り直す（プレイヤーも外れる） -->
-      {#key node}
-        <YouTubeVideo link={node} />
-      {/key}
-    {:else if needsYouTubeSplit(node, withYouTube)}
-      <div class="youtube-split">
-        {#each splitAtYouTube(node) as piece, pieceIndex (pieceIndex)}
-          {#if piece.kind === "youtube"}
-            {#key piece.node}
-              <YouTubeVideo link={piece.node} />
-            {/key}
+    {:else if isEmbedLink(node)}
+      {@render embed(node)}
+    {:else if needsEmbedSplit(node, withEmbeds)}
+      <div class="embed-split">
+        {#each splitAtEmbeds(node) as piece, pieceIndex (pieceIndex)}
+          {#if piece.kind === "embed"}
+            {@render embed(piece.node)}
           {:else}
             {@render render([piece.node])}
           {/if}

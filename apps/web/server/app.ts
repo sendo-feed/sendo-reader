@@ -4,7 +4,7 @@
  *
  * 記事の中の埋め込みの隔離フレームのオリジンが設定してあるときは、そのホスト名への要求を、sendo にも画面にも
  * 回さない（docs/decisions/embeds.md の 3）。返すのは、隔離フレームのページ（X の / と /embed.js、YouTube の
- * /youtube と /youtube.js）だけで、ページごとのヘッダーを付ける。ほかのパスは 404 にする。
+ * /youtube と /youtube.js、Speaker Deck の /speakerdeck と /speakerdeck.js）だけで、ページごとのヘッダーを付ける。ほかのパスは 404 にする。
  */
 import { Hono } from "hono";
 import { isEmbedHost } from "../embed-origin";
@@ -19,7 +19,10 @@ export type ReaderServerOptions = {
   sendoOrigin: string;
   /** 記事の中の埋め込みの隔離フレームのオリジン（config.ts で確かめたもの）。未設定なら null */
   embedOrigin?: string | null;
-  /** 隔離フレームのページ（assets.ts の embedPageAssets）。/、/embed.js、/youtube、/youtube.js */
+  /**
+   * 隔離フレームのページ（assets.ts の embedPageAssets）。/、/embed.js、/youtube、/youtube.js、
+   * /speakerdeck、/speakerdeck.js
+   */
   embedPages?: Assets | undefined;
 };
 
