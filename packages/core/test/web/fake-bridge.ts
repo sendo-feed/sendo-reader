@@ -3,6 +3,10 @@ import type { FakeSendo } from "../fake-sendo";
 /**
  * ワーカーの中から、テストのページにある偽の sendo に話すための橋渡し。どのタブ（ワーカー）から
  * 話しても、同じ 1 つの偽の sendo が答える（タブを引き継いでも、サーバーの状態は続く）。
+ *
+ * Web の実装のテスト（test/web/*.browser.test.ts）は、Vitest のブラウザーモードで Chromium の中で動く
+ * （初回は pnpm --filter @sendo-reader/core exec playwright install chromium）。ワーカーからは、
+ * ページの偽の sendo に、この橋渡し（BroadcastChannel）で話す。
  */
 
 type BridgeRequest = {

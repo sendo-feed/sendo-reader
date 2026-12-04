@@ -23,6 +23,10 @@ import { toYouTubeVideoId } from "./youtube";
  *   （sendo の中継。受け取ったまま使う）。そうでないリンクは中身だけ残し、画像は落とす
  * - ブラウザの HTML の読み方（閉じ忘れの補い方など）は真似ない。sendo は、開いたタグを必ず
  *   閉じた HTML を返す
+ *
+ * 通すものを変えるときは、ここと test/content-parse.test.ts を直す。手元の置き場所は db/content.ts。
+ * 本文は差分同期に載らず、記事ごとに取る（ReaderCore の getArticleContent は手元だけ、
+ * fetchArticleContent は、なければ sendo から取る）。
  */
 
 /** 中身を持たない要素 */

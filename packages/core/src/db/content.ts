@@ -12,7 +12,10 @@ function contentTable(source: ContentSource): string {
  *
  * 置くのは、sendo から受け取った HTML（信頼できない）と、出どころ。一度受け取った本文は
  * 変わらないので、置いたら取り直さない。記事を手元から消すと、一緒に消える
- * （スキーマのトリガー）。
+ * （スキーマのトリガー）。フィードの本文は article_contents の表に置く。
+ *
+ * 手元に置く量の上限（content/storage.ts）を超えたら、既読の分から消す。本文の大きさは、トリガーで
+ * article_content_sizes の表に写す。
  */
 
 export interface StoredContent {

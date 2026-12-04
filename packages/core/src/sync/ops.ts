@@ -20,6 +20,9 @@ import { MAX_SETTINGS_PER_REQUEST } from "../settings";
  *
  * どの操作も、何度送っても同じ結果になる（冪等）ようにする。送ったかどうか分からないまま
  * やり直しても壊れない。
+ *
+ * このファイルは、操作ごとの「手元への反映・送り方・戻し方」を持つ。積む・まとめる・送るのは queue.ts、
+ * 差分同期（取り込み）は pull.ts。
  */
 export type Operation =
   | { kind: "setArticleState"; articleId: string; read?: boolean; starred?: boolean; at: number }

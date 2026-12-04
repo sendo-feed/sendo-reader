@@ -1,3 +1,10 @@
+/**
+ * reader の外へページごと移る前（ReaderState の leave。Google のログイン、Discord の連携）と、ページが
+ * bfcache に入るときに DB のワーカーを止め、bfcache から戻ったら読み込み直す。Safari はワーカーごと
+ * ページを止めて残すので、代表のロックを持ったまま、次に開いたページを待たせる（下の
+ * watchBackForwardCache）。reader の外へ移る操作を足したら leave を使う。
+ */
+
 /** ページの出入り（pagehide ／ pageshow）を聞ける相手。本番は window */
 export interface PageTransitionTarget {
   addEventListener(

@@ -11,6 +11,12 @@ import { AccountChangedError } from "./account";
  * 決める。許可を求めるのはロックの外。
  *
  * 使うものだけを、形で受ける（テストでは、にせものを渡す。本物は push-device.ts）。
+ *
+ * 操作は、許可を求める、登録を作って sendo に送る、起動したときに送り直す、受けない・ログアウト・
+ * ユーザーの切り替えで外す。許可を求めるのは、押したその場で呼ぶ。ログアウトとユーザーの切り替えは、
+ * ワーカーの知らせ（ReaderClient の onCleared。main.ts）で知る。Settings の画面は
+ * components/settings/Notifications.svelte、ベルを付けたときの勧めは lib/notification-suggestion.svelte.ts と
+ * components/NotificationSuggestion.svelte（App.svelte で新しい版の知らせのあとに置く）。
  */
 
 /**

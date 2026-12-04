@@ -1,3 +1,6 @@
+/**
+ * 失敗（ApiError の code ／ kind）を、画面に出す文にする。
+ */
 import { ApiError, type SyncStatus } from "@sendo-reader/core";
 import { ProtocolMismatchError } from "@sendo-reader/core/web";
 import { AccountChangedError } from "./account";

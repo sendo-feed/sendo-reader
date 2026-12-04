@@ -4,7 +4,8 @@ import { isContentTag } from "./parse";
 import { xPostUrl } from "./x-post";
 
 /**
- * 記事の本文（core が作った木）を、1 つのファイル（HTML か Markdown）に書き出す。
+ * 記事の本文（core が作った木）を、1 つのファイル（HTML か Markdown）に書き出す。書き出すのは取得した
+ * 全文（訳文を出していれば訳した本文）。入口は @sendo-reader/core/export で、画面は使うときだけ読み込む。
  *
  * 入力は parse.ts で通したタグと属性だけの木で、記事の HTML の文字列は使わない。書き出した
  * ファイルは、画面には出さず、利用者がダウンロードして開く。それでも本文は信頼できないので、

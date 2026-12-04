@@ -11,7 +11,12 @@ import { toSafeHttpUrl } from "./url";
  *
  * 応答は外から来たデータとして、ここで形を確かめる。記事のタイトルと URL、フィードとワークスペースの名前は
  * 信頼できないデータで、画面はプレーンテキストで出す。URL は http ／ https のものだけを残す。知らない項目は
- * 無視する。時刻はミリ秒の数にする。
+ * 無視する。時刻はミリ秒の数にする。workspaces の項目がなければ、ワークスペースの指定を知らない sendo。
+ *
+ * 切り口ごとの 3 回を 1 つの読み込みにし、失敗が混ざったら 401、404、400、届かないの順で 1 つを返す。
+ * 画面は ReaderCore の summarizeReading で読み、読む前に /me で同じユーザーかを確かめる（違えば手元を消して
+ * そのユーザーに替え、code が account_changed の失敗にする。ワーカーはそのあと同期を頼む）。購読の所属を
+ * 変える操作（moveFeedToWorkspace、unsubscribe）が操作キューに残っているかは hasPendingScopeChanges。
  */
 
 /** 読む範囲。since・until は、それぞれの時点の UTC からのずれを付けた ISO 8601（[since, until)） */

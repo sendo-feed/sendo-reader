@@ -2,6 +2,11 @@
  * コンテナ版の reader のサーバーの入口（docs/decisions/container.md）。設定を読んで組み立てるだけにし、
  * 処理の中身は app.ts に置く。HTTP だけを受け、TLS は手前のリバースプロキシで終える。
  *
+ * 画面を配る唯一の形（Cloudflare では動かさない）。Node で動き、apps/web の中ではここ（server/）だけ node:* を
+ * 使ってよい。assets.ts が画面のビルドを起動するときにメモリーに読み、static.ts が決まった応答（ヘッダー、ETag、
+ * 圧縮、SPA）で返し、proxy.ts が sendo のパスを書き換えずに中継する（WebSocket の Upgrade は websocket.ts）。
+ * 依存ごと esbuild で 1 つのファイルにまとめる（イメージに node_modules を入れない）。
+ *
  * 設定（環境変数）
  * - SENDO_URL：中継の先の sendo のオリジン。既定は http://sendo:8787（compose の中の名前）
  * - PORT：受けるポート。既定は 8080

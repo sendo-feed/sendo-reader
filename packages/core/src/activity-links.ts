@@ -1,5 +1,9 @@
 /**
  * 元の記事を開いたことと、本文のリンクを押したこと（docs/decisions/activity.md の 6）。
+ *
+ * ここには URL の整え方と、閲覧の中のリンクのイベント ID（閲覧のイベント ID と URL の SHA-256 から作る
+ * UUID の版 8）を置く。積むのは ReaderCore の recordLinkOpen（操作キューでは、同じイベント ID のリンクは
+ * 最初のものを残す）。
  */
 
 /** 積む URL の長さの上限（文字。sendo の activityLinkUrlChars と同じ） */

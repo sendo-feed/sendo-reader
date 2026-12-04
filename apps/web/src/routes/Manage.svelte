@@ -10,6 +10,11 @@
   import Workspaces from "../components/manage/Workspaces.svelte";
   import { useReader } from "../lib/context";
 
+  /**
+   * 購読の管理の画面（追加、フォルダ、ワークスペース、OPML の取り込み）。部品は components/manage/ に置く。
+   * 最初の画面に要らないので、開いたときに読み込む（components/LazyPage.svelte）
+   */
+
   const reader = useReader();
   let query = $state("");
   let sort = $state<"folders" | "oldest">("folders");

@@ -6,6 +6,9 @@
  * 文だけを持てる要素（段落、見出し、強調など）の中にあれば、そこで要素を分け、リンクの前の文、枠、
  * リンクのあとの文の順に並べる。分けるのは画面に出すときだけで、core の本文の木は変えない（ここで
  * 作るのは、元の要素の写しで、元の木には触れない）。
+ *
+ * 分けたものは、閲覧の記録の 1 つのかたまりにし、文字数は元のリンクの文字で数える
+ * （lib/article-view-tracker.ts の depthLength）。
  */
 import type { ContentElement, ContentNode } from "@sendo-reader/core";
 

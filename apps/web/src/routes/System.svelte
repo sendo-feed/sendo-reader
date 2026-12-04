@@ -21,6 +21,15 @@
    * なら、中身を出さず、読み直しも止める（6）。
    *
    * 仕組みの名前と仕事の種類は sendo から来た文字なので、プレーンテキストのまま出す。
+   *
+   * 入口はサイドバーの Dashboard の下（components/Sidebar.svelte。管理者にだけ、Admin のラベル付きで出す。管理者かを
+   * 聞くのは lib/admin-entry.svelte.ts）。
+   *
+   * - 画面の上の Health（全体の結論と、指標ごとの今の判定）は components/system/Health.svelte
+   * - 今の状態と Recent issues の読み直しと、いつ状態の通知につなぐか・閉じるかは lib/system-status.svelte.ts、
+   *   API の窓口は lib/admin.ts
+   * - 時間の変化のグラフは components/system/History.svelte（期間の端は、この画面で 1 回だけ決める）、実行の記録は
+   *   components/system/JobRuns.svelte
    */
   const poller = new StatusPoller((signal) => admin.status(signal), document, STATUS_INTERVAL_MS, {
     onResumed: () => connection.resumed(),

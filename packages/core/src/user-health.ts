@@ -13,6 +13,8 @@ import { ApiError, errorFromBody, type SendoApi } from "./api/client";
  * 応答は外から来たデータとして、ここで形を確かめる。指標の名前、状態、単位、対象の名前は、知らない値も文字のまま
  * 受ける。説明の文は、System の画面の今の判定と同じに受ける（500 文字で切り、空や空白だけ、ほかの型は null）。
  * 時刻はミリ秒の数にする。知らない項目は無視する
+ *
+ * 画面は ReaderCore の checkUserHealth で読み、読む前の /me の確かめは summarizeReading と同じ。
  */
 
 /** 読む範囲 */

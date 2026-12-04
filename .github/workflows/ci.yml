@@ -60,6 +60,11 @@ jobs:
       - name: Check decision refs
         run: node scripts/check-decision-refs.mjs
 
+      # AGENTS.md の全体と「ディレクトリ」の節の 1 項目が上限以下か、地図のパスが実在するか。
+      # AGENTS.md だけを変える PR は Markdown だけの PR なので、ここ（いつも動くジョブ）で確かめる
+      - name: Check AGENTS.md
+        run: node scripts/check-agents.mjs
+
   static:
     name: Lint and unit tests
     needs: changes

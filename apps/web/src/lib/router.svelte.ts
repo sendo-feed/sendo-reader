@@ -27,6 +27,10 @@ import { parseXPostSizes, type XPostSize } from "./x-post-size";
  * 読み込み直しても、戻る・進むでも残るので、同じ画面の同じ位置に戻れる。
  * 一覧の表示の設定（未読だけ、並び順）は、一覧ごとの設定として手元の DB に持つ（prefs.svelte.ts）。
  * docs/decisions/ui.md の 1
+ *
+ * 通知から記事を開くとき（openNotified）は、記事を出していれば、その履歴の項目を置き換える。通知の URL で
+ * 読み込んだ文書は、1 つ前の履歴の項目を覚え（Navigation API の鍵を sessionStorage に置く）、「戻る」で
+ * そこに来たときに記事を出していれば、閉じて一覧にする（docs/decisions/push-receive.md の 3）
  */
 export type View =
   | { kind: "all" }
