@@ -216,6 +216,7 @@ describe("決定の参照の検査", () => {
     ]) {
       expect(result.stderr).toContain(`${where} sendo の translation.md に 18 はない`);
     }
+    expect(result.stderr).toContain("api:fetch と api:generate で作り直す");
   });
 
   it("sendo-reader の と書いた参照は、sendo-reader の決定で確かめる", () => {
@@ -225,6 +226,7 @@ describe("決定の参照の検査", () => {
     const result = check(["--root", root]);
     expect(result.status).toBe(1);
     expect(result.stderr).toContain("AGENTS.md:1: translation.md に 18 はない");
+    expect(result.stderr).not.toContain("api:fetch");
     // sendo の検査では数えない
     const readerOnly = repositoryWith(
       { "AGENTS.md": `${readerPrefix}${ref("translation", "18")}\n` },

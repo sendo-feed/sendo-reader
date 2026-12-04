@@ -197,6 +197,12 @@ function main() {
 
   if (errors.length > 0) {
     for (const error of errors) console.error(error);
+    // 生成したファイルは手で直さない。sendo の今の OpenAPI から作り直す
+    if (errors.some((error) => [...sendoFiles].some((file) => error.startsWith(`${file}:`)))) {
+      console.error(
+        "sendo の OpenAPI から作ったファイルは、pnpm --filter @sendo-reader/core api:fetch と api:generate で作り直す",
+      );
+    }
     process.exitCode = 1;
   } else {
     const other = options.sendo === undefined ? "sendo" : "sendo-reader";
