@@ -245,9 +245,14 @@ describe("EmbedPlayers", () => {
     vi.advanceTimersByTime(EMBED_READY_TIMEOUT_MS);
     expect(slide.failed).toBe(true);
     expect(slide.src).toBeNull();
-    // 動画を押すと、スライドの読み込めなかった文も消える。スライドを出していれば、外す
+    // 押し直さずに動画を押しても、スライドの読み込めなかった文は消える
+    playAndLoad(video);
+    expect(slide.failed).toBe(false);
+    expect(video.src).toBe(`${ORIGIN}/youtube#id=aaaaaaaaaaa`);
+    // スライドを出していれば、動画を押すと外す
     const again = playAndLoad(slide);
     message(ORIGIN, again, { type: "sendo:embed:ready" });
+    expect(video.src).toBeNull();
     playAndLoad(video);
     expect(slide.src).toBeNull();
     expect(slide.failed).toBe(false);
