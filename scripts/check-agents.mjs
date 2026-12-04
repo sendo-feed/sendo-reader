@@ -19,7 +19,7 @@ import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const MAX_TOTAL_BYTES = 26_000;
+const MAX_TOTAL_BYTES = 21_000;
 const MAX_ITEM_BYTES = 400;
 const PATH_PREFIXES = [".claude/", ".github/", "apps/", "docs/", "packages/", "scripts/"];
 // ビルドやテストのあとにできるディレクトリ（git は追わない）

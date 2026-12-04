@@ -18,16 +18,18 @@ Sendo の公式リーダー。`packages/core`（同期エンジン）と `apps/w
 
 ## 開発コマンド
 
+詳しくは README の「コマンド」と、各スクリプトや設定の先頭のコメント。
+
 - `pnpm install`：依存を入れる
-- `pnpm check`：型チェック、lint、決定の参照の検査（`scripts/check-decision-refs.mjs`。sendo の決定への参照は、sendo の main を取る別のワークフロー `decision-refs.yml` で確かめる）、テストをまとめて実行する。変更したら、コミットの前に必ず通す
-- `pnpm format`：整形して、直せる lint の指摘を直す（Biome。`.svelte` も対象）
-- `pnpm dev`：画面の dev サーバー（http://localhost:5173）。sendo のパス（`apps/web/sendo-paths.ts` の一覧。本番と同じ。WebSocket の通知も）は、手元の sendo（sendo の `pnpm dev`、http://localhost:8787）に中継する。sendo は sendo の README のとおりに別に動かす
-- `pnpm build`：画面をビルドし、コンテナのサーバーを `apps/web/dist-server/server.mjs` にバンドルする
-- `pnpm --filter @sendo-reader/web start:server`：コンテナのサーバーを手元の Node で動かす（`pnpm build` のあとに。`SENDO_URL` で中継の先を、`PORT` で受けるポートを変える）。イメージは `docker build -t sendo-reader .`
-- `pnpm size`：ビルドのあとに、画面のスレッドの JS（gzip 後 100KB）と、DB のワーカーの JS と wasm（550KB）が予算に収まるか確かめる
-- `pnpm e2e`：画面を通したテスト（Playwright）。`pnpm build` のあとに動かす。本番のビルドを `vite preview` で開き、`/api` には `packages/core/test/fake-sendo.ts` の偽の sendo が答える。通知（WebSocket）はワーカーから開くので Playwright では横取りできず、`vite preview` の中継を通して `e2e/fake-updates.ts` の偽の通知のサーバー（ポート 8798）につなぐ。速さの予算（キャッシュ済みの起動から記事まで 1 秒、操作の反応 100ms）も、CPU を 4 倍遅くして確かめる
-- `pnpm --filter @sendo-reader/web lighthouse`：初回の読み込みを Lighthouse で測り、`apps/web/.lighthouseci/` に残す（上限はまだ決めていない）。手元では `CHROME_PATH` に Chromium の場所を渡す
-- sendo の API が変わったら、`pnpm --filter @sendo-reader/core api:fetch`（sendo の OpenAPI を `packages/core/src/api/openapi.json` に写す。既定は手元の sendo の `/api/v1/openapi.json`。`SENDO_OPENAPI` で、sendo の `spec/openapi.json` などの別のファイルか URL を指せる）と `pnpm --filter @sendo-reader/core api:generate`（`schema.gen.ts` を作る）を実行し、両方をコミットする。生成したファイルは手で直さない（CI で食い違いを検査している）
+- `pnpm check`：検査とテストをまとめて実行する。コミットの前に必ず通す
+- `pnpm format`：整形し、直せる lint の指摘を直す
+- `pnpm dev`：画面の dev サーバー。sendo のパスは手元の sendo に中継する
+- `pnpm build`：画面とコンテナのサーバーをビルドする
+- `pnpm --filter @sendo-reader/web start:server`：コンテナのサーバーを手元で動かす
+- `pnpm size`：ビルドの大きさが予算に収まるか確かめる
+- `pnpm e2e`：画面を通したテスト（`pnpm build` のあとに）
+- `pnpm --filter @sendo-reader/web lighthouse`：初回の読み込みを測る
+- `pnpm --filter @sendo-reader/core api:fetch` と `api:generate`：sendo の API が変わったら、OpenAPI を写して型を作り、両方をコミットする
 
 ## ディレクトリ
 
@@ -86,7 +88,13 @@ Conventional Commits を土台にする。全文は https://github.com/sendo-fee
 
 - 同期とローカル DB のロジックはすべて `packages/core` に入れる。`packages/core` は UI のフレームワーク（`svelte`）と `apps/` に依存しない（Biome の `noRestrictedImports` で検査している）
 - `packages/core`、`apps/web/src` では `node:*` を使わない（ブラウザで動くため。Biome で検査している）。コンテナのサーバー（`apps/web/server`）は Node で動くので使ってよい
-- 画面はネットワークを待たない。読み書きはローカル DB に対して行い、サーバーとは同期で揃える。例外は、sendo にしかないものを扱うアカウントの画面（設定、OAuth の許可の画面。`docs/decisions/account.md`）で、手元の DB に置かず、core の API の窓口（`createAccountApi`）で sendo に聞く。記事の翻訳を頼む操作も、sendo に届かないとできない（`docs/decisions/translation.md` の 6）。PDF の記事の PDF も、開いたときに sendo から取るので、届かないと出せない（取れなければ、抜いた文字の全文を出す。`docs/decisions/pdf.md` の 1・3）。この端末で通知を受ける操作（Settings と、ベルを付けたときの勧め）も、sendo とプッシュサービスに届かないとできない（`docs/decisions/notifications.md` の 1・3）。タグの候補の一覧、候補の却下、候補からタグを作ること、名前と説明を打ってタグを作ること、タグを消して候補に戻すこと（Manage semantic tags）も、sendo に届かないとできない（`docs/decisions/tags.md` の 4）。sendo の管理者が裏の仕事の実行状況を見る System の画面も、sendo に届かないと見られない（`docs/decisions/system.md` の 2）。読んだ記事と時間をふり返り、対処の要る問題を見る Dashboard の画面も、sendo に届かないと見られない（`docs/decisions/dashboard.md` の 2、`docs/decisions/dashboard-issues.md` の 8）。サイドバーの Dashboard の入口の印は、起動したときなどに裏で sendo に聞くが、画面は答えを待たず、届かなければ印を出さない（`docs/decisions/dashboard-issues.md` の 7）
+- 画面はネットワークを待たない。読み書きはローカル DB に対して行い、サーバーとは同期で揃える。例外は、sendo に届かないとできない次のもの（`docs/decisions/local-first.md` の 1。レビューの観点 2 も、これを除く）
+  - アカウントの画面（設定、OAuth の許可）。手元の DB に置かず、`createAccountApi` で聞く
+  - 記事の翻訳を頼む操作。PDF の記事の PDF（取れなければ抜いた文字の全文を出す）
+  - この端末で通知を受ける操作（Settings と、ベルを付けたときの勧め）
+  - Manage semantic tags の候補の一覧と却下、タグを作ること（候補からも、名前と説明を打っても）、消して候補に戻すこと
+  - System の画面。Dashboard の画面と、Issues の候補を購読する操作（`docs/decisions/dashboard-issues.md` の 6）
+  - サイドバーの Dashboard の入口の印は、裏で聞いて待たず、届かなければ出さない
 - OpenAPI から生成したファイルは手で直さない。sendo の OpenAPI を直して生成し直す
 - 記事のデータ（タイトル、要約、本文）は信頼できないデータとして扱う
   - `{@html}` を使わない（Biome の `noSvelteAtHtmlTags` で検査している）。本文の HTML は、sendo がサニタイズしてあっても信頼しない。core で、通すタグと属性だけの木にしてから（`src/content/parse.ts`）、専用の部品（`ArticleBody.svelte`）で出す。HTML の文字列を、画面に渡さない（`innerHTML` や `DOMParser` に入れない）
@@ -110,21 +118,13 @@ Conventional Commits を土台にする。全文は https://github.com/sendo-fee
 
 ## 変更の進め方
 
-流れの全体（段階、人間が判断する場所、止まる条件）は、sendo の[開発の流れ](https://github.com/sendo-feed/sendo/blob/main/docs/development-flow.md)に図にしてある。下の決まりとスキル（`.claude/skills/` の `create-issue`、`resolve-issue`、`review-loop`）、CONTRIBUTING.md が正本で、図はそこへの案内。この節、スキル、CONTRIBUTING.md の流れ（段階、人間が判断する場所、止まる条件）を変えたら、図も直す。図は sendo にあるので、sendo に図を直す PR を別に出す
+流れは sendo の[開発の流れ](https://github.com/sendo-feed/sendo/blob/main/docs/development-flow.md)の図にある。正本はこの節、スキル、CONTRIBUTING.md で、流れを変えたら sendo に図を直す PR を別に出す。スキルを使わないときも次を守る。ほかの決まり（セキュリティ指摘、マージ前の確認、打ち切りなど）は CONTRIBUTING.md の「始める前に」から後と、`.claude/skills/` のスキルにある
 
-- 作業の前に Issue を用意する。Issue が要るのは feat ／ fix ／ perf ／ 振る舞いが変わる refactor ／ decision。docs ／ ci ／ build ／ chore ／ test ／ 振る舞いを変えない refactor ／ Dependabot の PR には要らない
-- 1 Issue ＝ 1 PR。1 本の PR に収まらない作業は、親 Issue（やりたいこと、やらないこと、サブ Issue の一覧と順番）とサブ Issue（PR と 1 対 1）に分ける。決定の変更は、それだけで 1 つの Issue（またはサブ Issue）にする
-- 着手の判定：始める前に Issue を読み、「やりたいこと」「やらないこと」「受け入れ条件（確かめる入力と期待する結果、対象外）」が書かれていて、1 本の PR に収まることを確かめる。足りないときは始めず、足りない情報を人間に聞いて Issue に書き足す。ラベルや人間の了承は要らない。Issue はエージェントが書いてよい（テンプレートと同じ見出しで書く）。ただし、エージェントが Issue を作るときは、下書きを人間に見せて了承をもらってから作る（着手の了承や、やり直す前の Issue の見直しとは別で、新しく Issue を作るところだけ。Claude Code では `/create-issue` スキル）
+- 作業の前に Issue を用意する。エージェントが作るときは、下書きを人間に見せて了承をもらう
+- すべての変更は下書きの PR で出す
+- 出す前に、差分と関係する決定だけを見て自己レビューする（`/review-loop` の手順 1）
+- マージは、人間に指示されたときだけ行う
 - 単位の分け方：新しく持つ状態（手元の表、印、設定など）が 2 つ以上増え、片方の変化がもう片方に効く変更は、1 本の PR に収まりそうでも、着手の判定でサブ Issue に分ける。切るときは、受け入れ条件を書ける振る舞いごとに 1 本にし、使う側のない状態だけの PR は作らない。作り始めてから気づいたら、先に Issue を分ける。状態どうしの関わりが不具合になりやすく、1 本にまとめるとレビューで見つけきれないため
-- 途中で受け入れ条件や範囲を変えたくなったら、先に Issue を直し、理由を添える。PR の説明だけを変えない
-- すべての変更は下書きの PR で出す。`main` へは直接 push できない。Issue が要る変更の PR は、説明に `Closes #番号` を 1 つだけ書き、受け入れ条件を Issue から写す（正本は Issue）
-- Codex に出す前に（下書きの PR を作る前に）自己レビューし、見つけたものを直してから出す。書いた側の考えを持ち込まないよう、差分と関係する決定だけを見て見直す。見る観点と終わり方は `.claude/skills/review-loop/SKILL.md` の手順 1。自己レビューはラウンドに数えない
-- 自己レビューのあとで下書きの PR を作り、レビュー待ちに切り替えて自動レビューを始める。修正後はレビュー待ちのまま push する。Claude Code では `/review-loop` スキルが、自己レビューも含めてこれを回す
-- セキュリティ指摘は報告元を問わず全件判定し、PR が持ち込むか悪化させる有効な問題をマージ前に解消する。セキュリティ対応だけの push で自動起動した Code Review は、通常のラウンド数に加えない
-- マージ前には最新 HEAD のレビューと CI を確認する。Security Review が対象なら、その完了と対象 SHA も確認する。手順は `/review-loop` を参照
-- マージは、人間にマージを指示されたときだけ行う。自分の判断ではマージしない。人間の「#N を resolve して」もマージの指示で、及ぶ範囲とマージの条件は CONTRIBUTING.md の「渡された Issue をエージェントが最後まで進める」に従う。Claude Code では `/resolve-issue` スキルがこれを回す
-- 通常のコードレビューは 3 回で打ち切る。打ち切るときは修正を push する前に下書きに戻す。打ち切った PR では通常のループを再開せず、セキュリティ対応を続ける。人間が「そのまま受け入れる」か「捨ててやり直す」を選ぶ。やり直すときは、コードを引き継がず、PR を閉じて Issue に戻り、やりたいこと、受け入れ条件、単位を、この順に見直して直し、着手の判定をやり直してから `main` から作る
-- Issue の決まりの全文は CONTRIBUTING.md の「始める前に」、終了の条件、打ち切りのあとの扱い、優先度の定義、指摘の扱いの全文は「レビューの進め方」にある。単位の分け方と自己レビューの詳しい方法は、このリポジトリで定めている
 
 ## Code Review Rules
 
@@ -149,7 +149,7 @@ PR の説明に `Closes #番号` があるときは、その Issue を読む。�
 レビューは日本語で書く。いまは2人で試作を繰り返している段階なので、捨てる前提の試作の完成度や、書き方の好みは指摘しなくてよい（整形と lint は Biome に任せる）。次の観点を優先する。
 
 1. **core と画面の境界**：`packages/core` が UI のフレームワークや `apps/` に依存していないか。同期やデータのロジックが `apps/` に漏れていないか
-2. **ローカルファースト**：画面の操作がネットワークの応答を待っていないか（アカウントの画面と、翻訳を頼む操作、PDF の記事の PDF を取ること（取れなければ抜いた文字の全文に落とすこと）、この端末で通知を受ける操作、タグの候補・却下・タグを作る操作（候補からも、名前と説明を打っても）、タグを消して候補に戻す操作、Dashboard の画面（Reading と Issues のタブ、Issues の候補を購読する操作）、System の画面を除く。サイドバーの Dashboard の入口の印は裏で読み、待たないこと）。オフラインで操作したときに、操作キューと楽観的更新で正しく戻せるか
+2. **ローカルファースト**：画面の操作がネットワークの応答を待っていないか（守る規約の「画面はネットワークを待たない」の例外を除く）。オフラインで操作したときに、操作キューと楽観的更新で正しく戻せるか
 3. **速さの予算**：JS が gzip 後 100KB を超えそうな依存の追加や、操作の反応が 100ms を超えそうな処理がないか
 4. **セキュリティ**：記事のデータの HTML の出し方（XSS）、URL のスキームの確かめ漏れ、CSP や Trusted Types を緩める変更、秘密（発行したトークンなど）の置き場所、ログへの秘密情報の出力、状態を変えるリクエストを同じオリジンから送っているか
 5. **生成物**：OpenAPI から生成したファイルを手で直していないか

@@ -3,9 +3,12 @@ import { FAKE_UPDATES_PORT } from "./e2e/fake-updates";
 
 /**
  * 画面を通したテスト（docs/decisions/performance.md の関所を含む）。本番のビルド（pnpm build）を
- * vite preview（本番と同じヘッダー）で開く。sendo の API は、テストの中で偽の sendo が答える。
+ * vite preview（本番と同じヘッダー）で開く。sendo の API（/api）は、テストの中で偽の sendo
+ * （e2e/fake-sendo.ts。packages/core のテストと同じ packages/core/test/fake-sendo.ts）が答える。
  * 通知（WebSocket）は、ワーカーから開くので Playwright では横取りできない。vite preview の中継の先を
- * 偽の通知のサーバー（e2e/fake-updates.ts）に向ける
+ * 偽の通知のサーバー（e2e/fake-updates.ts。ポート 8798）に向ける。
+ * 速さの予算（キャッシュ済みの起動から記事まで 1 秒、操作の反応 100ms）も、CPU を 4 倍遅くして確かめる
+ * （e2e/performance.spec.ts）
  */
 export default defineConfig({
   testDir: "e2e",
