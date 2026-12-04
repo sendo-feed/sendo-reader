@@ -48,6 +48,7 @@ function trackedPaths(root) {
   const output = execFileSync("git", ["-c", "core.quotePath=false", "ls-files", "-z"], {
     cwd: root,
     encoding: "utf8",
+    stdio: ["ignore", "pipe", "ignore"],
     maxBuffer: 64 * 1024 * 1024,
   });
   const paths = new Set();
@@ -99,7 +100,14 @@ function checksPath(text, match) {
 function main() {
   const options = parseArgs(process.argv.slice(2));
   const file = "AGENTS.md";
-  const content = readFileSync(join(options.root, file));
+  let content;
+  try {
+    content = readFileSync(join(options.root, file));
+  } catch (error) {
+    console.error(`${file}: 読めない（${error.code ?? error.message}）`);
+    process.exitCode = 1;
+    return;
+  }
   const errors = [];
 
   if (content.length > MAX_TOTAL_BYTES) {
@@ -123,7 +131,16 @@ function main() {
       }
     }
 
-    const paths = trackedPaths(options.root);
+    let paths;
+    try {
+      paths = trackedPaths(options.root);
+    } catch {
+      console.error(
+        `${options.root}: git の追うファイルを読めない（git のリポジトリでないか、git がない）`,
+      );
+      process.exitCode = 1;
+      return;
+    }
     for (const line of section) {
       for (const match of line.text.matchAll(/`([^`\s]+)`/g)) {
         if (!checksPath(line.text, match)) continue;

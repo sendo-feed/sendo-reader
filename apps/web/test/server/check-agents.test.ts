@@ -110,6 +110,23 @@ describe("AGENTS.md の検査", () => {
     expect(result.stderr).toContain("「## ディレクトリ」の節がない");
   });
 
+  it("AGENTS.md がないときと、git のリポジトリでないときは、何が足りないかを出して落ちる", () => {
+    const missing = mkdtempSync(join(tmpdir(), "check-agents-"));
+    directories.push(missing);
+    const noFile = check(missing);
+    expect(noFile.status).toBe(1);
+    expect(noFile.stderr).toBe("AGENTS.md: 読めない（ENOENT）\n");
+
+    const notGit = mkdtempSync(join(tmpdir(), "check-agents-"));
+    directories.push(notGit);
+    writeFileSync(join(notGit, "AGENTS.md"), agents(["- 項目"]));
+    const result = check(notGit);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toBe(
+      `${notGit}: git の追うファイルを読めない（git のリポジトリでないか、git がない）\n`,
+    );
+  });
+
   it("全体は 26,000 バイトちょうどなら通り、26,001 バイトなら落ちる", () => {
     const passing = agents(["- 項目"], 26_000);
     expect(Buffer.byteLength(passing)).toBe(26_000);
