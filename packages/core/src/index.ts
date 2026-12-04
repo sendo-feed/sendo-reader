@@ -132,6 +132,7 @@ export type {
 } from "./models";
 export { feedName } from "./models";
 export type {
+  CreatedTag,
   FeedCandidate,
   OpmlImportResult,
   PreviewArticle,
@@ -168,6 +169,14 @@ export {
   type SyncStatus,
 } from "./sync/scheduler";
 export type { WebSocketLike } from "./sync/updates";
+export {
+  isTagInputProblem,
+  MAX_TAG_DESCRIPTION_LENGTH,
+  MAX_TAG_NAME_LENGTH,
+  parseTagInput,
+  type TagInput,
+  type TagInputProblem,
+} from "./tag-input";
 export { toSafeHttpUrl, toSameOriginUrl } from "./url";
 export type {
   UserHealth,

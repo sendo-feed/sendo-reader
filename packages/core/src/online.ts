@@ -11,7 +11,7 @@ import { toSameOriginUrl } from "./url";
 
 /**
  * sendo に問い合わせないとできない操作（フィードの取得時刻、候補探し、購読する前のプレビュー、購読、
- * OPML の取り込み）。
+ * OPML の取り込み、タグの候補の一覧・却下・タグを作る（候補からも、名前と説明を打っても））。
  *
  * 購読は、sendo がフィードを取得して確かめるので、手元だけでは決められない。画面では
  * 「通信が要る操作」として、待っている間の表示を出す。結果は、次の同期で手元にも揃う。
@@ -410,12 +410,27 @@ export async function rejectTagCandidate(
   if (data === undefined) throw errorFromBody(response.status, error);
 }
 
+/** タグを作った結果。created は新しく作ったか（201）。false なら同じ照合用の名前の既存のタグ（200） */
+export interface CreatedTag {
+  tag: Tag;
+  created: boolean;
+}
+
 /**
- * 候補の見出しでタグを作る（POST /tags）。同じ照合用の名前の有効なタグがあれば、そのタグが返る
- * （sendo の docs/decisions/tags.md の 6）
+ * タグを作る（POST /tags）。候補の見出しで作るときも、名前と説明を打って作るときも同じ。説明が空なら
+ * 送らない（説明なしで作る）。同じ照合用の名前の有効なタグがあれば、送った説明によらずそのタグが 200 で
+ * 返る（sendo の docs/decisions/tags.md の 6）
  */
-export async function createTag(api: SendoApi, name: string, signal: AbortSignal): Promise<Tag> {
-  const { data, error, response } = await api.client(signal).POST("/tags", { body: { name } });
+export async function createTag(
+  api: SendoApi,
+  input: { name: string; description?: string },
+  signal: AbortSignal,
+): Promise<CreatedTag> {
+  const body =
+    input.description === undefined || input.description === ""
+      ? { name: input.name }
+      : { name: input.name, description: input.description };
+  const { data, error, response } = await api.client(signal).POST("/tags", { body });
   if (data === undefined) throw errorFromBody(response.status, error);
-  return toTag(data.tag);
+  return { tag: toTag(data.tag), created: response.status === 201 };
 }

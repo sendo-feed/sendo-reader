@@ -118,6 +118,7 @@ import {
 } from "./models";
 import {
   ACCOUNT_CHANGED,
+  type CreatedTag,
   createTag,
   discoverFeeds,
   type FeedCandidate,
@@ -167,6 +168,7 @@ import {
   push,
   type RejectedOperation,
 } from "./sync/queue";
+import { isTagInputProblem, parseTagInput } from "./tag-input";
 import { TranslationRequests } from "./translation-requests";
 import { readUserHealth, type UserHealth, type UserHealthQuery } from "./user-health";
 
@@ -1777,7 +1779,7 @@ export class ReaderCore {
       try {
         await this.#confirmSameUser(session);
         if (this.#user?.id !== userId) throw sessionEnded();
-        if (action.kind === "promote") await createTag(this.#api, action.label, session);
+        if (action.kind === "promote") await createTag(this.#api, { name: action.label }, session);
         else await rejectTagCandidate(this.#api, action.key, session);
         results.push({ ok: true });
       } catch (error) {
@@ -1789,6 +1791,32 @@ export class ReaderCore {
       }
     }
     return results;
+  }
+
+  /**
+   * Manage semantic tags の作る欄で打った名前と説明で、タグを作る（docs/decisions/tags.md の 4。POST /tags）。
+   * 答えを待って 1 件ずつ送り、操作キューには積まない（オフラインで押しても、あとで勝手には作らない）。
+   * 候補の並び（applyTagCandidates）とは別に送るので、並びを送っている間に呼んでも、どちらも送る。
+   *
+   * - 送る前に、名前と説明を手元でも確かめる（画面が確かめてから呼ぶので、念のため）。外れていれば
+   *   ApiError（invalid）で投げ、送らない
+   * - userId は、画面が押したときの手元のユーザー。送る前に sendo のセッションのユーザーを確かめ
+   *   （docs/decisions/local-first.md の 6）、違えば送らずに手元を消してそのユーザーに替える。送る前か送って
+   *   いる途中に手元の DB を消した（ログアウト、ユーザーの切り替え）か、手元のユーザーが userId でなければ、
+   *   code が account_changed の ApiError（unauthorized）で投げる（画面は結果も入力も捨てる）
+   * - 手元には書かない。作ったタグは同期で手元に入る（Web では、作れたら同期を 1 回頼む）
+   */
+  createNamedTag(userId: string, name: string, description: string): Promise<CreatedTag> {
+    const input = parseTagInput(name, description);
+    if (isTagInputProblem(input)) {
+      return Promise.reject(
+        new ApiError(
+          "invalid",
+          `タグの${input.field === "name" ? "名前" : "説明"}が決まりに合わない`,
+        ),
+      );
+    }
+    return this.#readForUser(userId, (session) => createTag(this.#api, input, session));
   }
 
   /**

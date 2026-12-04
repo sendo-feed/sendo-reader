@@ -177,6 +177,41 @@ describe("1 つのタブ", () => {
     expect(syncs()).toBe(before + 1);
   });
 
+  test("名前と説明を打ってタグを作ったら、作れたときだけ（201 でも 200 でも）同期を頼む", async () => {
+    const { server, open, signIn } = world();
+    server.tagsSupported = true;
+    server.subscribe({ url: "https://example.com/feed.xml" });
+    const { client } = open();
+    await signIn({ client } as Tab);
+    await client.syncNow();
+    const syncs = () => server.requests.filter((r) => r.startsWith("GET /sync")).length;
+
+    // 断られたら頼まない
+    server.maxTags = 0;
+    await expect(client.createNamedTag("user-1", "Go", "")).rejects.toMatchObject({
+      kind: "conflict",
+      code: "tag_limit_reached",
+    });
+    const before = syncs();
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(syncs()).toBe(before);
+
+    server.maxTags = 100;
+    expect(await client.createNamedTag("user-1", "Go", "プログラミング言語の Go")).toMatchObject({
+      created: true,
+      tag: { name: "Go", description: "プログラミング言語の Go" },
+    });
+    await vi.waitFor(() => expect(syncs()).toBe(before + 1));
+    await vi.waitFor(async () =>
+      expect(await client.listTags()).toEqual([
+        expect.objectContaining({ name: "Go", description: "プログラミング言語の Go" }),
+      ]),
+    );
+    // 同じ名前のタグが返ったときも頼む
+    expect(await client.createNamedTag("user-1", "GO", "")).toMatchObject({ created: false });
+    await vi.waitFor(() => expect(syncs()).toBe(before + 2));
+  });
+
   test("失敗は、種類（kind）と理由（code）の付いた ApiError として届く", async () => {
     const { server, open } = world();
     const { client } = open();
@@ -349,6 +384,22 @@ describe("手元の DB を消したとき", () => {
     const error = await tab.client.checkUserHealth("user-1", {}).catch((e: unknown) => e);
     expect(error).toMatchObject({ kind: "unauthorized", code: "account_changed" });
     expect(server.requests.filter((r) => r.startsWith("GET /health"))).toEqual([]);
+    await vi.waitFor(() => expect(tab.statuses.at(-1)?.user?.id).toBe("user-2"));
+    expect(cleared.count).toBe(1);
+  });
+
+  test("名前からタグを作る前に別のユーザーと分かったら、作らずに手元を消し、同期してそのユーザーを画面に知らせる", async () => {
+    const { server, open, signIn } = world();
+    server.tagsSupported = true;
+    const tab = open();
+    await signIn(tab);
+    await tab.client.syncNow();
+    const cleared = countCleared(tab);
+
+    server.signInAs({ id: "user-2", email: "other@example.com" });
+    const error = await tab.client.createNamedTag("user-1", "Go", "").catch((e: unknown) => e);
+    expect(error).toMatchObject({ kind: "unauthorized", code: "account_changed" });
+    expect(server.requests.filter((r) => r === "POST /tags")).toEqual([]);
     await vi.waitFor(() => expect(tab.statuses.at(-1)?.user?.id).toBe("user-2"));
     expect(cleared.count).toBe(1);
   });
