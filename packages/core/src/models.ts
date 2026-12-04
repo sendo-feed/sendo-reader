@@ -286,6 +286,11 @@ export interface ContentElement {
    * （ちょうど 11 文字の英数字・`_`・`-`。docs/decisions/embeds.md の 8）
    */
   youtube?: string;
+  /**
+   * a だけ。sendo が埋め込みの印（`data-embed="speakerdeck:<ID>"`）を付けた Speaker Deck のスライドの ID
+   * （小文字の 16 進のちょうど 24 文字か 32 文字。docs/decisions/embeds.md の 13）
+   */
+  speakerdeck?: string;
 }
 
 /** 文字（プレーンテキスト）か、要素 */

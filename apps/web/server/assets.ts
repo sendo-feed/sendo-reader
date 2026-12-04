@@ -107,12 +107,15 @@ export type EmbedPageFiles = {
   /** YouTube の動画のページ（youtube.html と youtube.js） */
   youtubeHtml: string;
   youtubeScript: string;
+  /** Speaker Deck のスライドのページ（speakerdeck.html と speakerdeck.js） */
+  speakerdeckHtml: string;
+  speakerdeckScript: string;
 };
 
 /**
  * 記事の中の埋め込みの隔離フレームのページ（apps/web/x-embed。docs/decisions/embeds.md の 2・3）。
- * 隔離フレームのホスト名の、X は / と /embed.js、YouTube は /youtube と /youtube.js で返す。画面のビルド
- * （dist）とは別に、サーバーのバンドルに取り込む（embed-pages.ts）ので、reader のホスト名では返さず、
+ * 隔離フレームのホスト名の、X は / と /embed.js、YouTube は /youtube と /youtube.js、Speaker Deck は
+ * /speakerdeck と /speakerdeck.js で返す。画面のビルド（dist）とは別に、サーバーのバンドルに取り込む（embed-pages.ts）ので、reader のホスト名では返さず、
  * Service Worker の precache にも入らない
  */
 export function embedPageAssets(files: EmbedPageFiles): Assets {
@@ -122,6 +125,8 @@ export function embedPageAssets(files: EmbedPageFiles): Assets {
     ["/embed.js", toAsset("embed.js", encoder.encode(files.xScript))],
     ["/youtube", toAsset("youtube.html", encoder.encode(files.youtubeHtml))],
     ["/youtube.js", toAsset("youtube.js", encoder.encode(files.youtubeScript))],
+    ["/speakerdeck", toAsset("speakerdeck.html", encoder.encode(files.speakerdeckHtml))],
+    ["/speakerdeck.js", toAsset("speakerdeck.js", encoder.encode(files.speakerdeckScript))],
   ]);
 }
 
@@ -133,6 +138,8 @@ export async function loadEmbedPages(directory: string): Promise<Assets> {
     xScript: await read("embed.js"),
     youtubeHtml: await read("youtube.html"),
     youtubeScript: await read("youtube.js"),
+    speakerdeckHtml: await read("speakerdeck.html"),
+    speakerdeckScript: await read("speakerdeck.js"),
   });
 }
 

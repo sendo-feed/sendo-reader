@@ -1,5 +1,6 @@
 import type { ContentElement, ContentNode } from "../models";
 import { toSafeHttpUrl, toSameOriginUrl } from "../url";
+import { toSpeakerDeckSlideId } from "./speakerdeck";
 import { toXPostId } from "./x-post";
 import { toYouTubeVideoId } from "./youtube";
 
@@ -14,7 +15,8 @@ import { toYouTubeVideoId } from "./youtube";
  * - 通すタグと属性は、sendo が配るものと同じ。知らないタグは、タグを落として中身だけ残す
  * - script ／ style ／ 埋め込みなどは、中身ごと落とす
  * - X の投稿の印（blockquote の data-x-post）は、投稿の ID の形のときだけ通す（x-post.ts）。
- *   YouTube の動画の印（a の data-embed="youtube:<ID>"）も、値の形が合うときだけ通す（youtube.ts）。
+ *   YouTube の動画の印（a の data-embed="youtube:<ID>"）と Speaker Deck のスライドの印（a の
+ *   data-embed="speakerdeck:<ID>"）も、値の形が合うときだけ通す（youtube.ts、speakerdeck.ts）。
  *   ほかの data-* 属性は通さない
  * - リンクは http ／ https の絶対の URL だけ（toSafeHttpUrl。記事の URL と同じ決まり。sendo は
  *   mailto も通すが、reader の決定（docs/decisions/ui.md）は http ／ https だけなので、通さない）。画像は同じオリジンを指す URL だけ
@@ -190,8 +192,11 @@ export function parseContent(html: string): ContentNode[] {
       // 行き先のないリンクは、タグを落として中身だけ残す
       if (href === null) continue;
       element.href = href;
-      const youtube = toYouTubeVideoId(read.get("data-embed"));
+      const embed = read.get("data-embed");
+      const youtube = toYouTubeVideoId(embed);
       if (youtube !== null) element.youtube = youtube;
+      const speakerdeck = toSpeakerDeckSlideId(embed);
+      if (speakerdeck !== null) element.speakerdeck = speakerdeck;
     } else if (name === "td" || name === "th") {
       const colspan = toCount(read.get("colspan"));
       const rowspan = toCount(read.get("rowspan"));
@@ -211,16 +216,17 @@ export function parseContent(html: string): ContentNode[] {
   return root;
 }
 
-/** 木の中に、出すもの（空白でない文字、画像、X の投稿、YouTube の動画）があるか */
+/** 木の中に、出すもの（空白でない文字、画像、X の投稿、YouTube の動画、Speaker Deck のスライド）があるか */
 export function hasVisibleContent(nodes: readonly ContentNode[]): boolean {
-  // 深さは MAX_CONTENT_DEPTH までなので、再帰で足りる。X の投稿と YouTube の動画は、中が空でも
-  // 開くリンクを出す
+  // 深さは MAX_CONTENT_DEPTH までなので、再帰で足りる。X の投稿、YouTube の動画、Speaker Deck の
+  // スライドは、中が空でも開くリンクを出す
   return nodes.some((node) =>
     typeof node === "string"
       ? node.trim() !== ""
       : node.tag === "img" ||
         node.xPost !== undefined ||
         node.youtube !== undefined ||
+        node.speakerdeck !== undefined ||
         hasVisibleContent(node.children),
   );
 }

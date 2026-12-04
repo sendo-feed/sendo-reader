@@ -361,8 +361,8 @@ export function depthBlocks<T extends DepthBlockElement>(root: T): T[] {
 }
 
 /**
- * かたまりの文字数を、文字とは別に決めた要素に付ける印（ArticleBody.svelte の YouTube の動画。リンクの
- * 文字は出さず「Open on YouTube」に替えるが、文字数は元のリンクの文字で数える。activity.md の 3）
+ * かたまりの文字数を、文字とは別に決めた要素に付ける印（ArticleBody.svelte の YouTube の動画と Speaker Deck の
+ * スライド。リンクの文字は出さず「Open on …」に替えるが、文字数は元のリンクの文字で数える。activity.md の 3）
  */
 export const DEPTH_LENGTH_ATTRIBUTE = "data-depth-length";
 

@@ -180,7 +180,7 @@ test("押す前は、16:9 の枠にサムネイル、再生のボタン、Open o
   await expect(page.locator(".article-view .body")).not.toContainText("作者の書いた文字");
   // 段落の文の中にあれば、そこで分ける（前の文、動画、後の文の順）
   const order = await page
-    .locator(".article-view .youtube-split > *")
+    .locator(".article-view .embed-split > *")
     .evaluateAll((nodes) =>
       nodes.map((node) => `${node.tagName.toLowerCase()}:${node.textContent?.trim()}`),
     );
@@ -486,7 +486,7 @@ test("段落を分けたものは、閲覧の記録の 1 つのかたまりで�
     context,
     (thumb) => `<p>前の文 ${marked(ID_1, thumb(1), "作者の書いた文字")} 後の文</p>`,
   );
-  const split = page.locator(".article-view .body > .youtube-split");
+  const split = page.locator(".article-view .body > .embed-split");
   await expect(split).toHaveCount(1);
   // 入れ物の印（data-depth-group）がないので、中に降りず 1 つのかたまりになる
   await expect(split).not.toHaveAttribute("data-depth-group");

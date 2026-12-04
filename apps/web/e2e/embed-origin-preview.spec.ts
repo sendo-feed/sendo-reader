@@ -3,7 +3,11 @@ import { createServer, request as httpRequest, type IncomingHttpHeaders } from "
 import type { AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "@playwright/test";
-import { xEmbedPageHeaders, youtubeEmbedPageHeaders } from "../security-headers";
+import {
+  speakerdeckEmbedPageHeaders,
+  xEmbedPageHeaders,
+  youtubeEmbedPageHeaders,
+} from "../security-headers";
 import { type RunningPreview, startPreview } from "./x-embed-preview";
 
 /**
@@ -127,6 +131,17 @@ test("preview も、EMBED_ORIGIN を、コンテナと同じ処理に通す", as
         youtubeEmbedPageHeaders()["Content-Security-Policy"],
       );
       expect(answer.headers["referrer-policy"]).toBe("strict-origin");
+    }
+    // Speaker Deck のページは、Speaker Deck のページのヘッダーで返す
+    const speakerdeckPage = await send(`127.0.0.1:${PORT}`, "/speakerdeck");
+    expect(speakerdeckPage.status).toBe(200);
+    expect(speakerdeckPage.body).toContain('<script src="/speakerdeck.js" defer></script>');
+    for (const answer of [speakerdeckPage, await send(`127.0.0.1:${PORT}`, "/speakerdeck.js")]) {
+      expect(answer.status).toBe(200);
+      expect(answer.headers["content-security-policy"]).toBe(
+        speakerdeckEmbedPageHeaders()["Content-Security-Policy"],
+      );
+      expect(answer.headers["referrer-policy"]).toBe("no-referrer");
     }
     for (const path of ["/index.html", "/api/v1/me", "/settings", "/sw.js"]) {
       const answer = await send(`127.0.0.1:${PORT}`, path);

@@ -6,7 +6,11 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, type Page, test } from "@playwright/test";
-import { xEmbedPageHeaders, youtubeEmbedPageHeaders } from "../security-headers";
+import {
+  speakerdeckEmbedPageHeaders,
+  xEmbedPageHeaders,
+  youtubeEmbedPageHeaders,
+} from "../security-headers";
 import { FakeSendo, routeFakeSendo } from "./fake-sendo";
 
 /**
@@ -276,9 +280,25 @@ test("コンテナは、バンドルに取り込んだ隔離フレームのペ�
   const youtubeJs = await send("embed.test", "/youtube.js");
   expect(youtubeJs.body).toBe(youtubeScript);
   expect(youtubeJs.csp).toBe(youtubeEmbedPageHeaders()["Content-Security-Policy"]);
+  const speakerdeckHtml = readFileSync(
+    fileURLToPath(new URL("../x-embed/speakerdeck.html", import.meta.url)),
+    "utf8",
+  );
+  const speakerdeckScript = readFileSync(
+    fileURLToPath(new URL("../x-embed/speakerdeck.js", import.meta.url)),
+    "utf8",
+  );
+  const speakerdeck = await send("embed.test", "/speakerdeck");
+  expect(speakerdeck.status).toBe(200);
+  expect(speakerdeck.body).toBe(speakerdeckHtml);
+  expect(speakerdeck.csp).toBe(speakerdeckEmbedPageHeaders()["Content-Security-Policy"]);
+  const speakerdeckJs = await send("embed.test", "/speakerdeck.js");
+  expect(speakerdeckJs.body).toBe(speakerdeckScript);
+  expect(speakerdeckJs.csp).toBe(speakerdeckEmbedPageHeaders()["Content-Security-Policy"]);
   // reader のホスト名では返さない
   expect((await send(`localhost:${PORT}`, "/embed.js")).body).not.toBe(script);
   expect((await send(`localhost:${PORT}`, "/youtube")).body).not.toBe(youtubeHtml);
+  expect((await send(`localhost:${PORT}`, "/speakerdeck")).body).not.toBe(speakerdeckHtml);
   await stopServer(running);
   running = null;
   await rm(directory, { recursive: true, force: true });
