@@ -529,10 +529,14 @@ test.describe("タグを消して候補に戻す", () => {
     expect(deletes()).toEqual([`DELETE /tags/${k8s.id}`]);
     // 同期のあと、サイドバーからも消える
     await expect(sidebar.locator(`a[href="/tags/${k8s.id}"]`)).toHaveCount(0);
+    // Reload を押すまでは、ほかの候補を押しても、戻す前に読んだ一覧から Kubernetes を出さない
+    await main.getByRole("button", { name: "Exclude: Rust" }).click();
+    await expect.poll(() => [...server.tagRejections]).toEqual(["rust"]);
+    await expect(main.locator(".candidates li")).toHaveCount(0);
 
     // 同じ画面を開いたまま Reload すると、また出る（偽の sendo は集計を使い回さない）。知らせは消える
     await main.getByRole("button", { name: "Reload" }).click();
-    await expect(candidates).toHaveText(["Kubernetes", "Rust"]);
+    await expect(candidates).toHaveText(["Kubernetes"]);
     await expect(main.locator(".returned")).toHaveText("");
 
     // また出た Kubernetes を Add as tag すると、新しいタグになり、前に手で付けた記録は戻らない

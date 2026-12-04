@@ -51,6 +51,11 @@ export class TagCandidateQueue {
    * 候補に戻したら、鍵を #sent から外す
    */
   #promoted = new Map<string, string>();
+  /**
+   * 候補に戻したタグの鍵。次に候補の一覧を読み直す（Reload）までは出さない（手元の一覧は戻す前に読んだもので、
+   * 自動では読み直さない。docs/decisions/tags.md の 4）
+   */
+  #awaitingReread = new Set<string>();
   /** 開いている Manage semantic tags の数 */
   #open = 0;
   /** ログアウトとユーザーの切り替えで上げる。上がったら、待っていた結果を捨てる */
@@ -74,6 +79,7 @@ export class TagCandidateQueue {
   hides(key: string): boolean {
     return (
       this.#sent.has(key) ||
+      this.#awaitingReread.has(key) ||
       this.queued.some((item) => item.candidate.key === key) ||
       this.sending.some((item) => item.candidate.key === key)
     );
@@ -101,6 +107,7 @@ export class TagCandidateQueue {
     this.#open += 1;
     this.#sent = new Set();
     this.#promoted = new Map();
+    this.#awaitingReread = new Set();
     let closed = false;
     return () => {
       if (closed) return;
@@ -116,19 +123,22 @@ export class TagCandidateQueue {
    * 直したとき。手元は消えないので onCleared は来ない）
    */
   candidatesRead(): void {
+    this.#awaitingReread = new Set();
     this.returned = [];
     this.#stopped = null;
   }
 
   /**
    * タグを候補に戻した。この画面でタグにした候補のタグなら、その鍵を開いてから送り終えた候補の集まりから外し、
-   * 次の読み直しで sendo が返せば出す（docs/decisions/tags.md の 4）
+   * 次の読み直し（Reload）で sendo が返せば出す。読み直すまでは、手元の古い一覧から出さない
+   * （docs/decisions/tags.md の 4）
    */
   tagReturned(tagId: string): void {
     const key = this.#promoted.get(tagId);
     if (key === undefined) return;
     this.#promoted.delete(tagId);
     this.#sent.delete(key);
+    this.#awaitingReread.add(key);
   }
 
   async #drain(): Promise<void> {
@@ -220,6 +230,7 @@ export class TagCandidateQueue {
     this.returned = [];
     this.#sent = new Set();
     this.#promoted = new Map();
+    this.#awaitingReread = new Set();
     this.#release?.();
     this.#release = null;
   }

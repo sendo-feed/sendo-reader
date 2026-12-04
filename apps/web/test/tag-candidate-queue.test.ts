@@ -328,6 +328,13 @@ describe("この画面でタグにした候補を、候補に戻したとき", (
     queue.tagReturned("tag-other");
     expect(["kubernetes", "rust", "share"].every((key) => queue.hides(key))).toBe(true);
     queue.tagReturned("tag-k8s");
+    // 読み直す（Reload）までは、手元の古い一覧から出さない。ほかの候補を押しても同じ
+    expect(queue.hides("kubernetes")).toBe(true);
+    queue.push("exclude", candidate("click"), ME);
+    calls[2]?.reply.resolve([OK]);
+    await flush();
+    expect(queue.hides("kubernetes")).toBe(true);
+    queue.candidatesRead();
     expect(queue.hides("kubernetes")).toBe(false);
     expect(queue.hides("rust")).toBe(true);
     expect(queue.hides("share")).toBe(true);

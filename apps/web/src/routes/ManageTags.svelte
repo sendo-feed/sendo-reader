@@ -25,6 +25,8 @@
   let tags = $state<Tag[]>([]);
   /** 候補の読み直しの番号（重なった読み直しの、古い答えで上書きしない） */
   let candidateRead = 0;
+  /** 手元のタグの読み直しの番号（重なった読み直しの、古い答えで上書きしない） */
+  let tagRead = 0;
 
   /** 送れずに戻した候補の理由（鍵ごと） */
   const reasons = $derived(
@@ -54,7 +56,10 @@
    */
   function press(kind: "promote" | "exclude", candidate: TagCandidate) {
     const userId = reader.user?.id;
-    if (userId !== undefined) queue.push(kind, candidate, userId);
+    if (userId === undefined) return;
+    // 候補からタグを作るのも「次に作る」なので、候補に戻した知らせを消す
+    if (kind === "promote") returner.clearNotice();
+    queue.push(kind, candidate, userId);
   }
 
   // 開いている間だけ、開いてから送り終えた候補を覚え、戻した候補の理由を持つ
@@ -113,8 +118,11 @@
   }
 
   async function loadTags() {
+    const read = ++tagRead;
     try {
-      tags = await reader.client.listTags();
+      const items = await reader.client.listTags();
+      if (read !== tagRead) return;
+      tags = items;
       // 手元から消えた（同期で sendo の消した印を受けた）タグは、隠す覚えから外す
       returned.tagsRead(tags);
     } catch {
@@ -122,9 +130,15 @@
     }
   }
 
+  /**
+   * 手元のユーザーの ID。reader.user は同期の様子が届くたびに新しい値に替わるので、ID だけを見る（同期のたびに
+   * 候補を読み直すと、候補に戻した語を、利用者の Reload より前に出してしまう。docs/decisions/tags.md の 4）
+   */
+  const userId = $derived(reader.user?.id);
+
   // 開いたとき（とアカウントが替わったとき）に候補を読む
   $effect(() => {
-    void reader.user?.id;
+    void userId;
     void loadCandidates();
   });
 
