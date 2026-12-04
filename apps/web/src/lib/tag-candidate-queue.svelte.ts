@@ -56,6 +56,11 @@ export class TagCandidateQueue {
    * 自動では読み直さない。docs/decisions/tags.md の 4）
    */
   #awaitingReread = new Set<string>();
+  /**
+   * 開いてから候補に戻したタグの ID。タグにした結果が届く前に（先に作れたタグが同期で一覧に出て）戻したときも、
+   * 結果が届いたら、その鍵を送り終えた候補の集まりに入れない
+   */
+  #returnedTags = new Set<string>();
   /** 開いている Manage semantic tags の数 */
   #open = 0;
   /** ログアウトとユーザーの切り替えで上げる。上がったら、待っていた結果を捨てる */
@@ -120,6 +125,7 @@ export class TagCandidateQueue {
     this.#sent = new Set();
     this.#promoted = new Map();
     this.#awaitingReread = new Set();
+    this.#returnedTags = new Set();
     let closed = false;
     return () => {
       if (closed) return;
@@ -146,6 +152,7 @@ export class TagCandidateQueue {
    * （docs/decisions/tags.md の 4）
    */
   tagReturned(tagId: string): void {
+    this.#returnedTags.add(tagId);
     const key = this.#promoted.get(tagId);
     if (key === undefined) return;
     this.#promoted.delete(tagId);
@@ -179,9 +186,13 @@ export class TagCandidateQueue {
         batch.forEach((item, i) => {
           const result = results[i];
           if (result?.ok === true) {
-            this.#sent.add(item.candidate.key);
-            if (item.kind === "promote" && result.tagId !== undefined) {
-              this.#promoted.set(result.tagId, item.candidate.key);
+            const tagId = item.kind === "promote" ? result.tagId : undefined;
+            if (tagId !== undefined && this.#returnedTags.has(tagId)) {
+              // 結果が届く前に、そのタグを候補に戻していた
+              this.#awaitingReread.add(item.candidate.key);
+            } else {
+              this.#sent.add(item.candidate.key);
+              if (tagId !== undefined) this.#promoted.set(tagId, item.candidate.key);
             }
           } else failed.push({ item, reason: describeFailure(result) });
         });
@@ -243,6 +254,7 @@ export class TagCandidateQueue {
     this.#sent = new Set();
     this.#promoted = new Map();
     this.#awaitingReread = new Set();
+    this.#returnedTags = new Set();
     this.#release?.();
     this.#release = null;
   }

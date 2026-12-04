@@ -362,6 +362,27 @@ describe("この画面でタグにした候補を、候補に戻したとき", (
     close();
   });
 
+  test("タグにした結果が届く前に、そのタグを戻していても、Reload で出す", async () => {
+    const { fake, calls } = client();
+    const queue = new TagCandidateQueue(fake);
+    const close = queue.open();
+    queue.push("promote", candidate("kubernetes"), ME);
+    queue.push("promote", candidate("rust"), ME);
+    // 先に作れた Kubernetes のタグが同期で一覧に出て、まとまりの結果が届く前に戻した
+    queue.tagReturned("tag-k8s");
+    calls[0]?.reply.resolve([
+      { ok: true, tagId: "tag-k8s" },
+      { ok: true, tagId: "tag-rust" },
+    ]);
+    await flush();
+    // 読み直すまでは出さず、読み直したら出す
+    expect(queue.hides("kubernetes")).toBe(true);
+    queue.candidatesRead();
+    expect(queue.hides("kubernetes")).toBe(false);
+    expect(queue.hides("rust")).toBe(true);
+    close();
+  });
+
   test("開き直すか、ログアウトとユーザーの切り替えで、覚えを捨てる", async () => {
     const { fake, calls, clear } = client();
     const queue = new TagCandidateQueue(fake);
