@@ -1,5 +1,6 @@
 import {
   ACCOUNT_CHANGED,
+  type SyncStatus,
   type TagCandidate,
   type TagCandidateAction,
   type TagCandidateResult,
@@ -41,6 +42,7 @@ interface Call {
 function client() {
   const calls: Call[] = [];
   const cleared = new Set<() => void>();
+  const statuses = new Set<(status: SyncStatus) => void>();
   const fake = {
     applyTagCandidates: (userId: string, actions: TagCandidateAction[]) => {
       const reply = deferred<TagCandidateResult[]>();
@@ -51,12 +53,20 @@ function client() {
       cleared.add(listener);
       return () => cleared.delete(listener);
     },
+    onStatus: (listener: (status: SyncStatus) => void) => {
+      statuses.add(listener);
+      return () => statuses.delete(listener);
+    },
   } as unknown as ReaderClient;
   return {
     fake,
     calls,
     clear() {
       for (const listener of cleared) listener();
+    },
+    /** 同期の様子が届いた */
+    status(status: Partial<SyncStatus>) {
+      for (const listener of statuses) listener({ ...BASE_STATUS, ...status });
     },
   };
 }
@@ -69,6 +79,17 @@ function candidate(key: string, count = 1): TagCandidate {
 async function flush() {
   for (let i = 0; i < 5; i += 1) await Promise.resolve();
 }
+
+const BASE_STATUS: SyncStatus = {
+  signedIn: true,
+  user: { id: ME, email: "me@example.com" },
+  syncing: false,
+  lastSyncedAt: null,
+  error: null,
+  pending: 0,
+  logoutPending: false,
+  savedPageError: null,
+};
 
 const OK: TagCandidateResult = { ok: true };
 const EXPIRED: TagCandidateResult = { ok: false, kind: "unauthorized", message: "401" };
@@ -358,6 +379,33 @@ describe("この画面でタグにした候補を、候補に戻したとき", (
     expect(queue.hides("rust")).toBe(true);
     clear();
     expect(queue.hides("rust")).toBe(false);
+    close();
+  });
+});
+
+describe("401 で止めた並びを解く", () => {
+  test("止めたあとに同期が通ったら解き、押した候補を送る。同期が 401 のままなら止めたまま", async () => {
+    const { fake, calls, status } = client();
+    const queue = new TagCandidateQueue(fake);
+    const close = queue.open();
+    status({ lastSyncedAt: 1 });
+    queue.push("promote", candidate("ai"), ME);
+    calls[0]?.reply.resolve([EXPIRED]);
+    await flush();
+    // 止めている間に押した分は、送らずに戻す
+    queue.push("exclude", candidate("share"), ME);
+    expect(calls).toHaveLength(1);
+    expect(queue.returned.map((item) => item.reason)).toEqual([EXPIRED_TEXT, EXPIRED_TEXT]);
+
+    // 同期がまた 401 で終わった（時刻は進まない）／ 様子だけが届いた
+    status({ lastSyncedAt: 1, error: "unauthorized" });
+    queue.push("exclude", candidate("share"), ME);
+    expect(calls).toHaveLength(1);
+
+    // 別のタブでログインし直し、同期が通った
+    status({ lastSyncedAt: 2 });
+    queue.push("exclude", candidate("share"), ME);
+    expect(calls).toHaveLength(2);
     close();
   });
 });

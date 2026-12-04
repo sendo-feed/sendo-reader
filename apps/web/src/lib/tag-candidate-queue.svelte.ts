@@ -65,9 +65,21 @@ export class TagCandidateQueue {
   #draining = false;
   #release: (() => void) | null = null;
 
+  /** 最後に同期できた時刻（同期の様子で知る） */
+  #lastSyncedAt: number | null = null;
+
   constructor(client: ReaderClient) {
     this.#client = client;
     client.onCleared(() => this.#clear());
+    client.onStatus((status) => {
+      // 同期が通ったのはセッションが有効だからなので、401 で止めていたら解く（別のタブで同じユーザーで
+      // ログインし直したとき。候補の一覧は同期では読み直さないので、ここで知る）
+      const synced = status.lastSyncedAt;
+      if (synced !== null && (this.#lastSyncedAt === null || synced > this.#lastSyncedAt)) {
+        if (this.#lastSyncedAt !== null && status.error === null) this.#stopped = null;
+        this.#lastSyncedAt = synced;
+      }
+    });
   }
 
   /** 送り終えていない数（並び ＋ 送っている分） */

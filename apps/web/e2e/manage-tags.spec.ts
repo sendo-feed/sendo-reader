@@ -213,6 +213,10 @@ test("届かなかった候補だけを一覧に戻し、ほかの候補は送�
   await expect(row.getByRole("alert")).toHaveText("sendo に届きません。通信を確かめてください。");
   await expect(main.locator(".candidates li .label")).toHaveText(["NVIDIA"]);
   await expect.poll(() => [...server.tagRejections]).toEqual(["share"]);
+  // 同期では候補の一覧を読み直さないので、理由は残る（読み直すか、もう一度押すと消える）
+  await page.getByRole("button", { name: "Sync now" }).click();
+  await expect(page.getByRole("button", { name: "Sync now" })).toBeEnabled();
+  await expect(row.getByRole("alert")).toHaveText("sendo に届きません。通信を確かめてください。");
 });
 
 test("候補を読み直している間は、除外とタグにするを押せない", async ({ page, context }) => {
@@ -574,6 +578,36 @@ test.describe("タグを消して候補に戻す", () => {
     await expect(page.getByRole("button", { name: /Return to candidates/ })).toHaveCount(0);
     await page.getByRole("link", { name: "Manage semantic tags" }).click();
     await expect(page.getByRole("button", { name: "Return to candidates: Go" })).toBeVisible();
+  });
+
+  test("戻した知らせは、候補を Add as tag すると消え、Exclude では残る", async ({
+    page,
+    context,
+  }) => {
+    const server = new FakeSendo();
+    server.subscribe({ url: "https://blog.example/feed.xml", title: "Blog" });
+    server.addTag("Go");
+    server.tagCandidates = [
+      { key: "rust", label: "Rust", count: 3 },
+      { key: "share", label: "Share", count: 40 },
+    ];
+    await routeFakeSendo(context, server);
+    await page.goto("/");
+    await signIn(page);
+    await page.getByRole("link", { name: "Manage semantic tags" }).click();
+    const main = page.locator("main.manage-tags");
+    await main.getByRole("button", { name: "Return to candidates: Go" }).click();
+    await page
+      .getByRole("dialog", { name: "Return to candidates" })
+      .getByRole("button", { name: "Return to candidates" })
+      .click();
+    const notice = main.locator(".returned");
+    await expect(notice).toContainText("「Go」を候補に戻しました。");
+    await main.getByRole("button", { name: "Exclude: Share" }).click();
+    await expect.poll(() => [...server.tagRejections]).toEqual(["share"]);
+    await expect(notice).toContainText("「Go」を候補に戻しました。");
+    await main.getByRole("button", { name: "Add as tag: Rust" }).click();
+    await expect(notice).toHaveText("");
   });
 
   test("sendo に届かなければ消さずに理由を出し、タグは一覧に残り、つながっても勝手には消さない", async ({
