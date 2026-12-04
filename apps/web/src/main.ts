@@ -1,3 +1,4 @@
+// 画面の入口。一番外の部品は App.svelte
 import { leaderLockName } from "@sendo-reader/core/web";
 import { trimImageCache } from "@sendo-reader/core/web/image-cache";
 import { mount } from "svelte";

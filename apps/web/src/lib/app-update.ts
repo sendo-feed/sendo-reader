@@ -10,6 +10,12 @@
  * - 新しい版に替わったら、画面が裏にある間か、次に前に出たときに、読み込み直す。
  *   読んでいる最中には、読み込み直さない
  * - 前に出ている間は、利用者がその場で切り替えられるように知らせる。取り込みに失敗したときも知らせる
+ *   （出す場所は docs/decisions/ui.md の 5。lib/update-notice.svelte.ts、components/UpdateReady.svelte）
+ *
+ * 読み込み直すと消えるものを出している間は、自動で読み込み直さず、知らせも出さない（パスは
+ * lib/reload-paths.ts の canReloadPage、パスで分からないものは lib/reload-guard.svelte.ts の印）。
+ * 自動で読み込み直す前に sessionStorage に印を置き（lib/notification-open.ts）、前に出たときは
+ * 読み込み直すかを先に決めてから、消えた通知を比べる（docs/decisions/push-receive.md の 4）。
  */
 
 /** 開いたままのときに、新しい版を確かめる間隔 */

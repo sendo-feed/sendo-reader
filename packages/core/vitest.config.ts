@@ -8,6 +8,7 @@ export default defineConfig({
   test: {
     projects: [
       {
+        // core のテスト（test/）は、ブラウザーのテストのほかは Node で動かす
         extends: true,
         test: {
           name: "node",

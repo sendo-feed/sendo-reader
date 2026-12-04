@@ -3,6 +3,11 @@ import type { Executor } from "./database";
 /**
  * 記事ごとの閲覧の覚え（docs/decisions/activity.md の 4）。閲覧を始めたときに作り、積むときと
  * 60 秒ごとに更新する。更新した時刻から 10 分以内に同じ記事を開いたら、同じイベント ID の続きにする
+ *
+ * 使うのは ReaderCore の beginArticleView（最後に開いた記事として覚え、10 分以内なら続きの覚えを返す）、
+ * touchArticleView（覚えだけ。値は大きいほう、更新した時刻は届いた値）、recordArticleView（覚えと操作
+ * キューの recordActivity）。積む頼みは始めたときのユーザーと比べ、違えば何もしない。操作キューでは、
+ * 同じイベント ID の閲覧を値の大きいほうでまとめる。
  */
 export interface ArticleViewMemo {
   articleId: string;

@@ -1,7 +1,7 @@
 /**
- * 名前と説明を打って作るタグの、入力の決まり（docs/decisions/tags.md の 4）。sendo の
- * docs/decisions/tags.md の 4（`src/db/tags.ts` の `parseTagInput`）と同じ決まりにする。sendo が変えたら、
- * ここと test/tag-input.test.ts を直す。
+ * 名前と説明を打って作るタグの、入力の決まり（docs/decisions/tags.md の 4）。
+ * sendo の docs/decisions/tags.md の 4（sendo の `src/db/tags.ts` の `parseTagInput`）と同じ決まりにする。
+ * sendo が変えたら、ここと test/tag-input.test.ts を直す。名前と説明は、送る前に画面と core の両方が確かめる。
  *
  * 前後の空白を除いてから測り、名前は 1〜64、説明は 0〜140 コードポイント。どちらも制御文字か対に
  * なっていないサロゲートを含まない。上限ちょうどは通す。

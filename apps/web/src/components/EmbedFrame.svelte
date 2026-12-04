@@ -68,6 +68,10 @@
    *   プレイヤーの iframe は Tab キーの順に入れない
    *
    * 閲覧の記録のかたまりの文字数は、リンクの文字で数える（data-depth-length。activity.md の 3）
+   *
+   * YouTube の動画（docs/decisions/embeds.md の 8〜12）と
+   * Speaker Deck のスライド（docs/decisions/embeds.md の 13〜17）の、サービスごとの違いは、このファイルの
+   * YOUTUBE と SPEAKERDECK に置く
    */
   let { link, id, service }: { link: EmbedLink; id: string; service: EmbedService } = $props();
 

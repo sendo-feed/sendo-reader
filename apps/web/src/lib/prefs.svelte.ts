@@ -17,6 +17,8 @@ import type { ReaderClient } from "@sendo-reader/core/web";
  *
  * localStorage には、起動してすぐ当てるための写しだけを置く（DB のワーカーを待たずに、テーマと
  * 文字の大きさを当てるため）。写しから DB には戻さない。
+ *
+ * 項目を足すときは、既定と同じ値を預けない、別々に変わるものは別の項目にする、を守る（toItems）。
  */
 export type Theme = "auto" | "light" | "dark";
 export type TextSize = "xsmall" | "small" | "medium" | "large" | "xlarge";

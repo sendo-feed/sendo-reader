@@ -14,6 +14,7 @@ Sendo の公式リーダー。`packages/core`（同期エンジン）と `apps/w
   - https://github.com/sendo-feed/sendo/blob/main/docs/inception-deck.md
   - https://github.com/sendo-feed/sendo/blob/main/docs/tech-deck.md
   - https://github.com/sendo-feed/sendo/blob/main/docs/development-flow.md（開発の流れの図。sendo と sendo-reader に共通）
+- モジュールの決まりは、そのファイルの先頭のコメントにある。触る前に読む
 
 ## 開発コマンド
 
@@ -30,64 +31,25 @@ Sendo の公式リーダー。`packages/core`（同期エンジン）と `apps/w
 
 ## ディレクトリ
 
-- `packages/core/`：同期エンジンとローカル DB（UI に依存しない）。`test/` にテスト（Vitest、Node で動く）
-  - `src/reader.ts`：`ReaderCore`。ログイン、同期、手元の DB の読み出し、変更の通知をまとめる窓口
-  - `src/api/`：sendo の API。`schema.gen.ts` は OpenAPI から生成したもの。`sync-contract.ts` は、`/sync` の応答の形を確かめて（外から来たデータなので）、core の中の形（`src/sync/page.ts` の `SyncPage`）に変える。応答の形を扱うのはこのファイルだけにし、同期のロジックは `SyncPage` だけを扱う
-  - `src/db/`：DB の窓口（`database.ts`）、スキーマとマイグレーション（`schema.ts`。足すだけにし、出したものは書き換えない）、画面のための読み出し（`queries.ts`）、sqlite-wasm の実装（`sqlite-wasm.ts`）
-  - `src/settings.ts`：sendo に預ける設定の、名前と値の決まり（`reader.` で始める、一覧ごとの設定の名前）。項目の中身（どんな項目があるか、既定は何か）は画面（`apps/web/src/lib/prefs.svelte.ts`）が決める。手元の置き場所は `src/db/synced-settings.ts`（端末の種類・名前・値。手元だけの値を置く `settings` の表とは別）
-  - `src/bell-words.ts`：ベルの言葉の区切り方と上限（sendo の `src/notify/words.ts` の `parseBellWords` と同じ決まり。sendo が変えたら、ここと、sendo と同じ値で確かめる `test/bell-words.test.ts` を直す）。ベルの付け外しで見えるベルをどう変えるか（購読と言葉の組で見分ける）は `src/bells.ts` で、core が操作を積むときと、画面が書き込みを待たずに見込みを出すときの両方が使う。手元の置き場所は `src/db/bells.ts`（届いたベルに、まだ送っていない `setBell` の操作を重ねて読む）
-  - `src/content/parse.ts`：記事の本文の HTML（信頼できない）を、通すタグと属性だけの木（`ContentNode`）にする。通すものを変えるときは、ここと `test/content-parse.test.ts` を直す。手元の置き場所は `src/db/content.ts`（`article_contents` の表。記事を消すと、トリガーで一緒に消える）。本文は差分同期に載らず、記事ごとに取る（`ReaderCore` の `getArticleContent` は手元だけ、`fetchArticleContent` は、なければ sendo から取る）
-  - `src/content/storage.ts`：手元に置く本文の量の上限（選べる値と既定。端末ごとの設定で、sendo に預けない）。同期のあとに未読の記事の全文（訳文のある記事は訳した本文）を先に取るのは `ReaderCore` の `prefetchArticleContents`（画面が `setOpenList` で知らせた、開いている一覧の、読んでいる位置のすぐ下から）、上限を超えたときに既読の分から消すのは `src/db/content.ts`（本文の大きさは、トリガーで `article_content_sizes` の表に写す）
-  - `src/content/export.ts`：取得した全文（訳文を出していれば訳した本文）を、1 つのファイル（HTML か Markdown）に書き出す（`@sendo-reader/core/export`。画面は使うときだけ読み込む）。入力は `ContentNode` の木で、HTML の文字列は使わない。画像は sendo の中継から取って data: URI で埋め込む。書き出したファイルは画面に出さず、ダウンロードさせるだけ
-  - `src/db/article-views.ts`：記事ごとの閲覧の覚え（`docs/decisions/activity.md` の 4）。`ReaderCore` の `beginArticleView`（最後に開いた記事として覚え、10 分以内なら続きの覚えを返す）、`touchArticleView`（覚えだけ。値は大きいほう、更新した時刻は届いた値）、`recordArticleView`（覚えと操作キューの `recordActivity`）が使う。積む頼みは始めたときのユーザーと比べ、違えば何もしない。操作キューでは、同じイベント ID の閲覧を値の大きいほうでまとめる
-  - `src/activity-links.ts`：元の記事を開いたことと、本文のリンクを押したこと（`docs/decisions/activity.md` の 6）。URL の整え方と、閲覧の中のリンクのイベント ID（閲覧のイベント ID と URL の SHA-256 から作る UUID の版 8）。積むのは `ReaderCore` の `recordLinkOpen`（操作キューでは、同じイベント ID のリンクは最初のものを残す）
-  - `src/online.ts`：sendo に問い合わせないとできない操作（フィードの候補探し、購読する前のプレビュー（フィードのないサイトを記事の一覧のページとして読んだ記事と、同じホストのカードがないサイトのサイトマップの区切りの候補。プレビューの API のない sendo では null）、購読（選んだ区切りを付けると、サイトマップの方式のフィード）、OPML の取り込み、タグの候補の一覧・却下・タグを作る（候補からも、名前と説明を打っても）・タグを消して候補に戻す）。手元にすぐ反映できないので、画面では待っている間の表示を出す。ただし、候補の却下と候補からタグを作る操作は、画面が押したら候補の一覧から消してタブのメモリーに並べ（`apps/web/src/lib/tag-candidate-queue.svelte.ts`）、まとめて core に渡す（`ReaderCore` の `applyTagCandidates`）。core は 1 件ごとに同じ人かを確かめてから順に送り、1 件ごとの結果を返す（`docs/decisions/tags.md` の 4）。名前と説明を打ってタグを作る操作は、並びとは別に答えを待って 1 件ずつ送る（`ReaderCore` の `createNamedTag`。画面は `apps/web/src/lib/tag-create-form.svelte.ts`）。名前と説明の決まり（sendo の `src/db/tags.ts` の `parseTagInput` と同じ）は `src/tag-input.ts` で、送る前に画面と core の両方が確かめる。タグを消して候補に戻す操作も、確かめの窓のあとに答えを待って送り（`ReaderCore` の `returnTagToCandidates`。画面は `apps/web/src/lib/tag-return.svelte.ts`）、戻したタグは同期で手元から消えるまで Tags の一覧で隠す
-  - `src/activity-summary.ts`：読書の記録の期間の集計（sendo の `GET /activity/summary`。Dashboard の画面、`docs/decisions/dashboard.md`）。切り口ごとの 3 回を 1 つの読み込みにし（失敗が混ざったら 401、404、400、届かないの順）、手元の DB に置かず、応答の形をここで確かめる（URL は http ／ https だけ。`workspaces` の項目がなければ、ワークスペースの指定を知らない sendo）。画面は `ReaderCore` の `summarizeReading` で読み、読む前に `/me` で同じユーザーかを確かめる（違えば手元を消してそのユーザーに替え、code が account_changed の失敗にする。ワーカーはそのあと同期を頼む）。購読の所属を変える操作（`moveFeedToWorkspace`、`unsubscribe`）が操作キューに残っているかは `hasPendingScopeChanges`
-  - `src/user-health.ts`：利用者の健全性の指標の今の判定（sendo の `GET /health`。Dashboard の Issues のタブ、`docs/decisions/dashboard-issues.md`）。手元の DB に置かず、応答の形をここで確かめる（指標の名前、状態、単位、対象の名前は、知らない値も文字のまま受ける。説明の文は System の今の判定と同じく 500 文字で切る）。画面は `ReaderCore` の `checkUserHealth` で読み、読む前の `/me` の確かめは `summarizeReading` と同じ
-  - `src/admin.ts`：sendo の管理者だけが読める API（`createAdminApi`。System の画面、`docs/decisions/system.md`）。手元の DB に置かず、応答の形をここで確かめる。仕組みの名前、仕事の種類、積み残しの遅れの状態は、知らない値も文字のまま受ける。前の版の sendo が返さない積み残しの値は null にする（遅れを測る起点だけは、いちばん古い待ちの時刻で代える）。管理者かどうかは、account の窓口の `isAdmin`（`GET /me`）
-  - `src/admin-status-updates.ts`：sendo の今の状態の通知（WebSocket の `/api/v1/admin/status/updates`。`docs/decisions/system.md` の 3）の接続と、閉じるコードごとの動き（つなぎ直しの間、`1008` のあとに確かめを頼み、その結果でやめるかつなぎ直すかを決める）。つなぐのは System の画面のページで、同期の通知（ワーカーの `src/sync/updates.ts`）とは別の接続にする
-  - `src/sync/`：差分同期（`pull.ts`）と操作キュー（`ops.ts` が操作ごとの「手元への反映・送り方・戻し方」、`queue.ts` が積む・まとめる・送る）。操作は手元への反映と同じトランザクションで積み、同期で届いた行の上に重ね直す。どの操作も冪等にする
-  - `src/sync/scheduler.ts`：いつ同期するか（起動時、書き込みのあと、一定の間隔、sendo の通知を受けたとき、届かなければ間隔を延ばしてやり直す）
-  - `src/sync/updates.ts`：sendo の通知（WebSocket の `/api/v1/sync/updates`）。代表のタブのワーカーだけがつなぎ、知らせを受けたら同期を頼む。閉じるコードごとの動きは sendo の `sync.md` の 9 と OpenAPI の説明に従う。つながらなくても定期同期で動く
-  - `src/web/`：Web の実装（UI には依存しない）。`worker.ts` はタブごとの Dedicated Worker で動き、Web Locks で決めた代表だけが DB（`database.ts`、opfs-sahpool）と同期を持ち、ほかのタブは BroadcastChannel で代表に頼む。`client.ts` は画面から使う窓口（`@sendo-reader/core/web`）。やり取りの形は `protocol.ts`。版の違うタブが混ざるので、頼める処理、引数、答え、知らせ（変わった表、同期の様子）の形か意味を変えたら、`PROTOCOL_VERSION` を上げる（`docs/decisions/local-first.md` の 5）
-  - `src/web/image-cache.ts`：画像のキャッシュ（Service Worker が入れる `sendo-images`）の名前と上限、消す・減らす処理。ログアウトとユーザーの切り替えで、手元の DB と一緒に消す
-  - opfs-sahpool は、開くのに失敗すると既定でデータを消す。`preserveOnInitFailure` を外さない
-  - `test/web/*.browser.test.ts`：Web の実装のテスト。Vitest のブラウザーモードで Chromium の中で動く（初回は `pnpm --filter @sendo-reader/core exec playwright install chromium`）。ワーカーからは、ページの偽の sendo に BroadcastChannel で話す（`test/web/fake-bridge.ts`）
-  - `test/fake-sendo.ts`：sendo の差分同期の決定に沿った偽のサーバー。core のテストはこれを相手にし、外へは通信しない。手元の DB は、本番と同じ sqlite-wasm を Node のメモリーで開く（`test/helpers.ts`）
-- `apps/web/`：PWA（Svelte 5 ＋ Vite の SPA）
-  - `src/`：画面。`main.ts` が入口、`App.svelte` が一番外の部品
-    - `db.worker.ts`：DB と同期を持つワーカーの入口（`@sendo-reader/core/web/worker` を動かすだけ）
-    - `lib/reader.ts`：ワーカーを起こす。`lib/trusted.ts` の Trusted Types の `sendo-worker` のポリシーで、自分のオリジンの URL だけを許す（Service Worker の登録も同じ）
-    - `lib/app-update.ts`：新しい版への切り替え（`docs/decisions/ui.md` の 5）。前に出たときと一定の間隔で新しい版を確かめ、替わったら、画面が裏にある間か次に前に出たときに読み込み直す。前に出ている間は、新しい版に替わったことを画面で知らせる（出す場所は `ui.md` の 5。`lib/update-notice.svelte.ts`、`components/UpdateReady.svelte`）。読み込み直すと消えるものを出す画面を足したら、パスなら `lib/reload-paths.ts` の `canReloadPage` に（Service Worker も、押された通知の記事を開かせる画面を選ぶのに使う）、パスで分からないもの（窓など）なら出している間 `lib/reload-guard.svelte.ts` の `reloadGuard.hold()` で印を付ける（自動の読み込み直しと知らせの両方が使う）。自動で読み込み直す前に `sessionStorage` に印を置き、前に出たときは読み込み直すかを先に決めてから、消えた通知を比べる（`docs/decisions/push-receive.md` の 4）
-    - `lib/push.ts`：この端末で通知を受ける操作（`docs/decisions/notifications.md` の 1〜4。許可を求める、登録を作って sendo に送る、起動したときに送り直す、受けない・ログアウト・ユーザーの切り替えで外す）。ブラウザーの本物は `lib/push-device.ts`、Settings の画面は `components/settings/Notifications.svelte`、ベルを付けたときの勧めは `lib/notification-suggestion.svelte.ts` と `components/NotificationSuggestion.svelte`（App.svelte で新しい版の知らせのあとに置く）。受けているかはブラウザーの登録と許可で決め、手元に印を持たない。登録の操作はタブどうしで `navigator.locks` のロックを取って 1 つずつにし、許可を求めるのはロックの外で、押したその場で呼ぶ。ログアウトとユーザーの切り替えは、ワーカーの知らせ（`ReaderClient` の `onCleared`）で知る
-    - `lib/bells.svelte.ts`：手元に見えるベル（Search の言葉のベル、manage feed の購読のベル、Settings の Bells）。押したら、書き込みを待たずに core の `src/bells.ts` で見込みを出し、書き込みが終わるまで読み直しで上書きしない
-    - `lib/notification-open.ts`：押された通知の記事を開く（`docs/decisions/push-receive.md` の 3・4）。Service Worker の知らせ（形は `lib/notification.ts`。変えるときは別の名前にする）を受けたら、読み込み直すと消えるものを出していなければ受けて、記事の URL へ移る。iPhone と iPad のホーム画面のアプリでは、前に出たときに通知センターから消えた tag で見分ける（`lib/app-update.ts` が読み込み直すかを決めてから）。手元にない記事は、記事の画面のまま同期を待つ（`components/ArticleView.svelte`。5）
-    - `lib/article-view-tracker.ts`：記事の閲覧の読んでいた時間とどこまで読んだかを測って積む（`docs/decisions/activity.md`）。DOM に触れるところ（操作の知らせ、見えているか、本文のかたまりが画面に入ったか）は `components/ArticleView.svelte` が渡す。操作のたびには時刻を覚えるだけにし、60 秒ごとと閲覧の終わりに core に書く。元の記事と本文のリンクを開いたこと（`linkOpened`）も、閲覧と同じ列で、閲覧のイベント ID を付けて core に頼む。一覧から元の記事を開いたときは、閲覧なしで `routes/Reader.svelte` が頼む
-    - `lib/back-forward-cache.ts`：reader の外へページごと移る前（`ReaderState` の `leave`。Google のログイン、Discord の連携）と、ページが bfcache に入るときに DB のワーカーを止め、bfcache から戻ったら読み込み直す。Safari はワーカーごとページを止めて残すので、代表のロックを持ったまま、次に開いたページを待たせる。reader の外へ移る操作を足したら `leave` を使う
-    - `e2e/`：画面を通したテスト（Playwright）
-    - `lib/state.svelte.ts`：画面の状態（フォルダ、フィード、未読の数、同期の様子）。手元の表が変わったら読み直す
-    - `lib/router.svelte.ts`：小さな自前のルーター（History API）。どの画面か（一覧、探す言葉、開いている記事、Dashboard の期間）は URL に、その画面のどこを見ていたか（一覧と記事の位置）は履歴の項目（`history.state`）に持ち、読み込み直しても、戻る・進むでも同じところに戻す。通知から記事を開くとき（`openNotified`）は、記事を出していればその項目を置き換える。通知の URL で読み込んだ文書は、1 つ前の履歴の項目を覚え（Navigation API の鍵を `sessionStorage` に置く）、「戻る」でそこに来たときに記事を出していれば閉じて一覧にする（`docs/decisions/push-receive.md` の 3）
-    - `lib/list.svelte.ts`：開いている記事の一覧（読み出し、続き、楽観的な更新、前後の記事）。一覧・記事・キーボードの操作が同じものを見る
-    - `lib/prefs.svelte.ts`：表示の好み（テーマ、文字の大きさ、一覧の形など）。正は手元の DB で、sendo に預けて同じ種類の端末（スマホ ／ それ以外）に引き継ぐ（`docs/decisions/settings.md`）。項目を足すときは、既定と同じ値を預けない、別々に変わるものは別の項目にする、を守る。localStorage には、起動してすぐ当てるための写しだけを置く
-    - キーボードの操作は `routes/Reader.svelte` に割り当て、一覧を `components/ShortcutHelp.svelte` に出す（足したら両方を直す）
-    - 色・余白・文字の大きさは `app.css` の変数を使う。アイコンは `components/Icon.svelte`（画像を足さない）
-    - sendo が中継した画像（サムネイル、フィードのアイコン、本文の中の画像）は、`components/RemoteImage.svelte` で出す（ほかの場所で `<img>` を書かない）
-    - 記事の本文は、`components/ArticleBody.svelte` で出す。core が作った木から要素を組み立て、HTML の文字列は扱わない。本文の見た目（CSS）もここで決める
-    - 記事の中の YouTube の動画（`docs/decisions/embeds.md` の 8〜12）と Speaker Deck のスライド（13〜17）は、`components/EmbedFrame.svelte` で出す（サービスごとの違いは、同じファイルの `YOUTUBE` と `SPEAKERDECK`。Speaker Deck の枠の縦横比は `lib/speakerdeck.ts`）。押してからのプレイヤー（サービスを合わせて同時に 1 つ、10 秒の待ち、オンラインかどうか）は `lib/embed-players.svelte.ts`（記事の画面が 1 つ作る）、段落の文の中の印のリンクで段落を分けるのは `lib/embed-split.ts`（core の木は変えない。分けたものは閲覧の記録の 1 つのかたまりで、文字数は元のリンクの文字で数える。`lib/article-view-tracker.ts` の `depthLength`）
-    - `routes/`：画面（ログイン、読む画面、購読の管理）、`components/`：部品（`components/manage/` は購読の管理の部品）
-    - 最初の画面に要らない画面（購読の管理、設定、Manage semantic tags、Dashboard、System）は、`components/LazyPage.svelte` で開いたときに読み込む（`docs/decisions/performance.md` の 1）。読み込めなかったときの表示は `components/LoadFailed.svelte`（出している間は `reloadGuard` の印を付ける。`docs/decisions/ui.md` の 5）。PDF の記事を開いたときに読み込む PDF.js は、これと分け、Service Worker の precache に入れず、読み込めなければ抜いた文字の全文に落とす（`docs/decisions/pdf.md` の 2）。開いたときや操作したときに読み込むもの（操作したときに読み込むのは、今は記事の書き出しだけ）を足すなら、先に決定を直す
-    - Dashboard の画面（`routes/Dashboard.svelte`。`docs/decisions/dashboard.md`）：入口はサイドバーの Manage semantic tags の下（`components/Sidebar.svelte`。すべての利用者に出す）。`Reading` と `Issues` のタブに分け、タブは URL の `?tab=`（Reading は付けない。`lib/router.svelte.ts` の `setDashboardTab`）。期間は URL の `?period=`（Today は付けない。`lib/router.svelte.ts` の `setDashboardPeriod`）で、期間の端（端末のタイムゾーンの暦の日）、範囲（タブの選択を手元のワークスペースの一覧で絞る）、数と時間の書き方、When のマスの濃さは `lib/dashboard.ts`。読む時機、前の表示を消すか残すか、失敗の出し分けは `lib/reading-summary.svelte.ts`（`ReadingLoader`）。Articles から開く手元の記事は、一覧を持たない記事の画面（`/dashboard?article=<id>`。`routes/Reader.svelte` が `ArticleView` を `standalone` で出し、前後の記事への移動はない）。Issues のタブ（`docs/decisions/dashboard-issues.md`）の中身は `components/dashboard/IssuesContent.svelte`、呼び名・数・行の書き方とタブの上の範囲の表示は `lib/issues.ts`、読む時機と失敗の出し分け（404 でタブごと消す）は `lib/issues-loader.svelte.ts`（`IssuesLoader`）。結論の行と状態のバッジは System の Health と同じ `lib/health-summary.ts` を使う
-    - System の画面（`routes/System.svelte`。`docs/decisions/system.md`）：入口はサイドバーの Dashboard の下（`components/Sidebar.svelte`。管理者にだけ、`Admin` のラベル付きで出す。管理者かを起動したときとユーザーが替わったときに聞き、聞けなければつながったときに聞き直すのは `lib/admin-entry.svelte.ts`）。画面の上の Health（全体の結論と、sendo が今の状態で返す健全性の指標ごとの今の判定。押すと詳しい区画へ移る）は `components/system/Health.svelte` で、結論・対象・移り先の書き方は `lib/health-summary.ts`。今の状態と Recent issues の読み直し（見えている間だけ、状態の通知で変わったと知らされたときと 15 秒ごと。読み直しの途中の知らせは終わったあとの 1 回にまとめる。403 と 404、`1008` のあとの確かめで受けた 401 で止める）と、いつ状態の通知につなぐか・閉じるか（System の画面を出していて、見えている間だけ）は `lib/system-status.svelte.ts`、API の窓口は `lib/admin.ts`。時間の変化のグラフは `components/system/History.svelte`（期間の端は `routes/System.svelte` で 1 回だけ決める）で、標本から線を作るのは `lib/system-charts.ts`（区切りで欠けを見分けて線を切る）、描くのは `components/system/LineChart.svelte`（依存を足さずに SVG で書く。色は CSS のクラスで付ける）。実行の記録は `components/system/JobRuns.svelte`（集計の表と失敗の一覧。retrying と gave_up の 2 本の一覧を混ぜるのは core の `FailedJobRuns`、同じ仕事の回を並べるのは `jobAttempts`）
-    - `lib/errors.ts`：失敗（`ApiError` の `code` ／ `kind`）を、画面に出す文にする
-    - 画面は `@sendo-reader/core/web` の窓口だけを使い、DB や sendo の API に直接触れない
-  - `sw/sw.ts`：Service Worker（vite-plugin-pwa の injectManifest。`docs/decisions/push-receive.md` の 1）。アプリの外枠と SQLite の wasm をキャッシュし、ネットワークがなくても起動する。画像のキャッシュ（`docs/decisions/images.md` の 3・4）と新しい版への切り替え（`docs/decisions/ui.md` の 5）、push を受けて通知を出す処理（`docs/decisions/push-receive.md` の 2）もここ。通知の中身の読み方と tag の読み方は画面と分け合う（`src/lib/notification.ts`）。押された通知の記事を開かせる画面を選び、選べなければ新しい窓で開く処理は `src/lib/notification-click.ts`。出した通知の tag と時刻だけを IndexedDB に覚える（`src/lib/notification-store.ts`）。push の中で `setAppBadge` を呼ばない。Trusted Types の都合で、`importScripts` を使わず、Workbox の部品も含めて 1 つの `sw.js`（iife）にまとめる。Service Worker の型（webworker）は画面の型（dom）と混ぜられないので、`sw/tsconfig.json` で別に調べる。precache の一覧は injectManifest が差し込む JSON の形のまま入れ、コンテナはその形の `index.html` の版の印を書き換える（`embed-origin.ts`）
-  - `server/`：reader のコンテナのサーバー（`docs/decisions/container.md`）。画面を配る唯一の形（Cloudflare では動かさない）。Node で動き、ここだけ `node:*` を使ってよい。`assets.ts` が画面のビルドを起動するときにメモリーに読み、`static.ts` が決まった応答（ヘッダー、ETag、圧縮、SPA）で返し、`proxy.ts` が sendo のパスを書き換えずに中継する（WebSocket の Upgrade は `websocket.ts`）。依存ごと esbuild で 1 つのファイルにまとめる（イメージに `node_modules` を入れない）
-  - `x-embed/`：記事の中の埋め込みの隔離フレームのページ（`docs/decisions/embeds.md`）。ページはサービスごとに分ける：X の投稿は `index.html` と `embed.js`、YouTube の動画は `youtube.html` と `youtube.js`、Speaker Deck のスライドは `speakerdeck.html` と `speakerdeck.js`。画面のビルド（`dist`）には入れず、サーバーのバンドルに文字として取り込み（`server/embed-pages.ts`）、コンテナのサーバー（と dev ／ preview）が、隔離フレームのオリジン（`EMBED_ORIGIN`。読み方は `embed-origin.ts` の `readEmbedOrigin`）のホスト名の、X は `/` と `/embed.js`、YouTube は `/youtube` と `/youtube.js`、Speaker Deck は `/speakerdeck` と `/speakerdeck.js` でだけ返す。CSP はページごとに分け、`security-headers.ts` の `embedPageHeaders`（X は `xEmbedPageHeaders`、YouTube は `youtubeEmbedPageHeaders`、Speaker Deck は `speakerdeckEmbedPageHeaders`）で付ける（style 属性は使えないので、見た目は CSSOM で付ける。X のページは Trusted Types も使えない）
-  - `sendo-paths.ts`：sendo に中継するパスの一覧。Service Worker が `index.html` を返す道から除く一覧と、手元の Vite の dev サーバーの中継も同じものを使う。sendo が外に出すパスを足したらここに足し、画面のルートはここと重ねない（`/oauth/authorize` は画面、`/oauth/token` は sendo）
-  - `security-headers.ts`：CSP などのヘッダー。dev サーバー・preview と、本番のコンテナのサーバーの両方に使う
-  - `test/`：ヘッダーと、新しい版への切り替えのテスト。`test/server/` はコンテナのサーバーのテストで、偽の sendo と reader のサーバーを本物の HTTP で動かして確かめる
+- `packages/core/`：同期エンジンとローカル DB（UI に依存しない）。窓口は `packages/core/src/reader.ts` の `ReaderCore`、テストは `packages/core/test/`（偽の sendo が相手）
+  - `packages/core/src/api/`：sendo の API。`/sync` の応答の形を扱うのは `sync-contract.ts` だけ
+  - `packages/core/src/db/`：手元の DB（スキーマは足すだけ）。`packages/core/src/sync/`：差分同期と操作キュー
+  - `packages/core/src/web/`：Web の実装（ワーカー、タブの間のやり取り）。頼める処理・引数・答え・知らせの形か意味を変えたら `PROTOCOL_VERSION` を上げる（docs/decisions/local-first.md の 5）
+  - `packages/core/src/content/`：記事の本文（信頼できない HTML を木にする、手元に置く量、書き出し）
+  - `packages/core/src/online.ts`：sendo に届かないとできない操作（購読、タグの候補など）
+  - `packages/core/src/bell-words.ts` と `packages/core/src/tag-input.ts` は sendo と同じ決まりにする。sendo が変えたら、ここと同じ値のテストを直す
+- `apps/web/`：PWA（Svelte 5 ＋ Vite の SPA）。画面は `apps/web/src/`（`@sendo-reader/core/web` の窓口だけを使う）、Service Worker は `apps/web/sw/`、コンテナのサーバーは `apps/web/server/`、画面を通したテストは `apps/web/e2e/`
+  - `apps/web/src/routes/`：画面、`apps/web/src/components/`：部品、`apps/web/src/lib/`：画面の状態と処理
+  - `apps/web/x-embed/`：記事の中の埋め込みの隔離フレームのページ（docs/decisions/embeds.md）
+  - `apps/web/security-headers.ts`：CSP などのヘッダー（dev・preview と本番の両方）
+  - 読み込み直すと消えるものを出す画面を足したら、パスなら `apps/web/src/lib/reload-paths.ts` の `canReloadPage` に、パスで分からないもの（窓など）なら出している間 `reloadGuard.hold()` で印を付ける
+  - reader の外へページごと移る操作を足したら、`ReaderState` の `leave` を使う（`apps/web/src/lib/back-forward-cache.ts`）
+  - キーボードの操作を足したら、`apps/web/src/routes/Reader.svelte` と `apps/web/src/components/ShortcutHelp.svelte` の両方を直す
+  - 開いたときや操作したときに読み込むものを足すなら、先に決定を直す（docs/decisions/performance.md の 1）
+  - sendo が外に出すパスを足したら `apps/web/sendo-paths.ts` に足す。画面のルートはここと重ねない
+  - 色・余白・文字の大きさは `app.css` の変数、アイコンは `Icon.svelte`、sendo が中継した画像は `RemoteImage.svelte`、記事の本文は `ArticleBody.svelte` を使う
 - `scripts/`：手元と CI で動かす道具（Node で動く。`node:*` を使ってよい）
-- `apps/mobile/`：Capacitor（あとで作る）
+- apps/mobile：Capacitor（あとで作る）
 
 ## 言語
 
@@ -111,6 +73,14 @@ Conventional Commits を土台にする。全文は https://github.com/sendo-fee
 - 決定を変えるときは、その決定を参照する文書も検索して読み、影響する記述を現行の決定にそろえる
 - 決定ファイルを足す・消す・改名する場合や、状態・概要が変わる場合は、`docs/decisions/README.md` の一覧も直す
 - 決定を指すときは `docs/decisions/<テーマ>.md の N` と書く。sendo の決定は、同じ行のすぐ前に「sendo の 」を書くか、`https://github.com/sendo-feed/sendo/blob/main/` から始まる URL で書く（行をまたがない。リンクで書くときは URL にする）。sendo の OpenAPI から作ったファイルの中は、すべて sendo の決定として、それ以外でそう書かない参照は sendo-reader の決定として確かめる（`scripts/check-decision-refs.mjs`。sendo の決定で確かめるのは `node scripts/check-decision-refs.mjs --sendo <sendo のパス>`）
+
+## AGENTS.md に書くもの
+
+- AGENTS.md に書くのは、地図（1 項目 1〜2 行）と、モジュールをまたぐ規約だけにする
+- モジュールの決まり（作り、守っていること、テストの道具）は、そのファイルの先頭のコメントに書く
+- 機能を足しても、地図の 1 行で足りれば AGENTS.md を直さない
+- モジュールの振る舞いを変えたら、そのファイルの先頭のコメントも直す
+- 上限（`scripts/check-agents.mjs` の定数）を上げるときは、PR の説明に理由を書く。決定が書くと決めた文の項目は、印のコメントで 1 項目の上限から外す
 
 ## 守る規約
 

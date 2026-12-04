@@ -2,7 +2,9 @@
  * ベルの言葉（sendo の docs/decisions/notifications.md の 6、7）。受けた文字列を NFKC にしてから
  * 空白で区切り、重なりを除いた形を保存する。決まりは sendo の src/notify/words.ts の parseBellWords
  * と同じにする（同じ値のテストで確かめる。test/bell-words.test.ts）。sendo に送る前に、ここで
- * 上限を確かめて画面で知らせる。
+ * 上限を確かめて画面で知らせる。sendo が決まりを変えたら、ここと test/bell-words.test.ts を直す。
+ *
+ * ベルの付け外しで見えるベルをどう変えるかは bells.ts、手元の置き場所は db/bells.ts。
  */
 
 /** 1 つのベルの言葉の数の上限 */

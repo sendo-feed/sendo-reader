@@ -1,6 +1,10 @@
 /**
  * 手元に置く本文の量の上限（docs/decisions/local-first.md の「記事の本文」）。端末ごとに選び、
- * sendo には預けない（docs/decisions/settings.md の 4）。
+ * sendo には預けない（docs/decisions/settings.md の 4）。ここには選べる値と既定を置く。
+ *
+ * 同期のあとに未読の記事の全文（訳文のある記事は訳した本文）を先に取るのは ReaderCore の
+ * prefetchArticleContents（画面が setOpenList で知らせた、開いている一覧の、読んでいる位置のすぐ下から）。
+ * 上限を超えたときに既読の分から消すのは db/content.ts。
  */
 
 const MB = 1024 * 1024;

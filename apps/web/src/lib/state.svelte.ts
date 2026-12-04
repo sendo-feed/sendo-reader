@@ -23,7 +23,8 @@ import {
 const emptyUnread = (): UnreadCounts => ({ total: 0, feeds: new Map(), folders: new Map() });
 
 /**
- * 画面の状態。手元の DB を読み、変わったら読み直す（ネットワークは待たない）。
+ * 画面の状態（フォルダ、フィード、未読の数、同期の様子）。手元の DB を読み、手元の表が変わったら読み直す
+ * （ネットワークは待たない）。
  * 記事の一覧は画面ごとに読むので、ここでは「記事が変わった」ことだけを数える。
  */
 export class ReaderState {

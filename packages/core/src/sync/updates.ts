@@ -5,6 +5,8 @@ import type { SyncStatus } from "./scheduler";
  * （docs/decisions/local-first.md の 3。決まりは sendo の docs/decisions/sync.md の 9 と、OpenAPI の
  * /sync/updates の説明が正）。
  *
+ * Web では、代表のタブのワーカーだけがつなぐ（web/worker.ts）。
+ *
  * - ログインしている間だけつなぐ。ログアウトしたときと、同期が 401 を返したときは閉じる
  * - 接続が開いたときと、{"type":"sync_required"} を受けたときに、同期を頼む（待ってまとめるのは
  *   スケジューラー）

@@ -10,6 +10,9 @@ import { ApiError, createSendoApi, errorFromBody, type SendoApiOptions } from ".
  *
  * 応答は外から来たデータとして、ここで形を確かめる。仕組みの名前、仕事の種類、積み残しの遅れの状態は sendo が
  * 足していくので、知っている値に限らず、文字のまま受ける（system.md の 2）。時刻はミリ秒の数にする。
+ * 前の版の sendo が返さない積み残しの値は null にする（遅れを測る起点だけは、いちばん古い待ちの時刻で代える）。
+ *
+ * 窓口は createAdminApi。管理者かどうかは、account の窓口の isAdmin（GET /me）で聞く。
  */
 
 /** 裏の仕組みの積み残し（sendo の system-status.md の 2） */

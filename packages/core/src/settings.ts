@@ -4,6 +4,10 @@ import type { SettingItem, SettingsChange } from "./models";
  * sendo に預ける設定の、名前と値の決まり（docs/decisions/settings.md、sendo の settings.md）。
  * 項目の中身（どんな項目があるか、既定は何か）は画面が決める。ここで扱うのは、sendo が受け付ける
  * 形と、core が自分で消す項目（購読をやめたフィードの一覧の設定）の名前だけ。
+ *
+ * 名前は reader. で始める。一覧ごとの設定は、一覧 1 つにつき 1 項目（listSettingName）。項目の中身は
+ * 画面（apps/web/src/lib/prefs.svelte.ts）が決める。手元の置き場所は db/synced-settings.ts（端末の
+ * 種類・名前・値。手元だけの値を置く settings の表とは別）。
  */
 
 /** 名前の形。reader. で始め、残りは空白を除く印字できる ASCII。128 文字まで */

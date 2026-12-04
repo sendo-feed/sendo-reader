@@ -36,6 +36,19 @@
    *
    * 記事のタイトルと URL、フィードとワークスペースの名前は、sendo から来た信頼できないデータなので、プレーンテキスト
    * のまま出す。URL は toSafeHttpUrl を通したものだけをリンクにする
+   *
+   * 入口はサイドバーの Manage semantic tags の下（components/Sidebar.svelte。すべての利用者に出す）。タブは URL の
+   * ?tab=（Reading は付けない。lib/router.svelte.ts の setDashboardTab）、期間は URL の ?period=（Today は付けない。
+   * lib/router.svelte.ts の setDashboardPeriod）に持つ。
+   *
+   * - 期間の端（端末のタイムゾーンの暦の日）、範囲（タブの選択を手元のワークスペースの一覧で絞る）、数と時間の
+   *   書き方、When のマスの濃さは lib/dashboard.ts
+   * - Reading の読む時機、前の表示を消すか残すか、失敗の出し分けは lib/reading-summary.svelte.ts（ReadingLoader）
+   * - Issues のタブの中身は components/dashboard/IssuesContent.svelte、呼び名・数・行の書き方とタブの上の範囲の
+   *   表示は lib/issues.ts、読む時機と失敗の出し分け（404 でタブごと消す）は lib/issues-loader.svelte.ts
+   *   （IssuesLoader）。結論の行と状態のバッジは System の Health と同じ lib/health-summary.ts を使う
+   * - Articles から開く手元の記事は、一覧を持たない記事の画面（/dashboard?article=<id>）。routes/Reader.svelte が
+   *   ArticleView を standalone で出し、前後の記事への移動はない
    */
   const reader = useReader();
   const loader = new ReadingLoader(

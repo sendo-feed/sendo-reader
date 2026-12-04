@@ -1,3 +1,7 @@
+/**
+ * コンテナのサーバーのテスト（test/server/）の道具。偽の sendo と reader のサーバーを本物の HTTP で動かして
+ * 確かめる。test/ の直下は、ヘッダーと、新しい版への切り替えなど画面の処理のテスト
+ */
 import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";

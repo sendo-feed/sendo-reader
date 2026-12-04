@@ -2,7 +2,16 @@
  * reader の Service Worker（docs/decisions/ui.md の 5、docs/decisions/push-receive.md の 1）。
  *
  * vite-plugin-pwa の injectManifest でビルドし、Workbox の部品も含めて 1 つのファイル（sw.js）にする。
- * 本番の CSP の下で動き、Trusted Types を強制しているので、importScripts は使わない。
+ * 本番の CSP の下で動き、Trusted Types を強制しているので、importScripts は使わない。ビルドの形は iife。
+ *
+ * - アプリの外枠と SQLite の wasm をキャッシュし、ネットワークがなくても起動する。precache の一覧は、injectManifest
+ *   が差し込む JSON の形のまま入れる。コンテナは、その形の index.html の版の印を書き換える（embed-origin.ts）
+ * - 画像のキャッシュ（docs/decisions/images.md の 3・4）と、新しい版への切り替えもここ
+ * - push を受けて通知を出す（docs/decisions/push-receive.md の 2）。通知の中身と tag の読み方は画面と分け合う
+ *   （src/lib/notification.ts）。押された通知の記事を開かせる画面を選び、選べなければ新しい窓で開く処理は
+ *   src/lib/notification-click.ts。出した通知の tag と時刻だけを IndexedDB に覚える（src/lib/notification-store.ts）。
+ *   push の中で setAppBadge を呼ばない
+ * - Service Worker の型（webworker）は画面の型（dom）と混ぜられないので、sw/tsconfig.json で別に調べる
  */
 import {
   IMAGE_CACHE_GENERATION,

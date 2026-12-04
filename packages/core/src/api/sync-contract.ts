@@ -14,6 +14,8 @@
  *
  * 応答は外から来たデータなので、使う項目の形を確かめてから、生成した型（SyncChanges）を基に
  * 組み立てる。sendo が使う項目の形を変えたら、ここが型チェックで止まる。
+ *
+ * /sync の応答の形を扱うのはこのファイルだけにし、同期のロジック（sync/）は SyncPage だけを扱う。
  */
 
 import { bellMatchKey } from "../bell-words";

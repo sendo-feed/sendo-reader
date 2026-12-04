@@ -16,7 +16,11 @@ import type { ShownTag } from "./notification-store";
  *   読み込み直すと消えるものを出していなければ受け、その記事へ移る
  * - iPhone と iPad のホーム画面のアプリで、裏で動いているときに押された通知は、どこにも届かない。
  *   前に出たときに、覚えた tag のうち通知センターから消えたものを見分け、1 件だけなら押されたと
- *   みなして開く。ほかの環境でも、消えた tag は覚えから外すが、開かない
+ *   みなして開く。ほかの環境でも、消えた tag は覚えから外すが、開かない。見分けるのは、lib/app-update.ts が
+ *   読み込み直すかを決めてから
+ * - Service Worker の知らせの形は lib/notification.ts。変えるときは別の名前にする
+ * - 手元にない記事は、記事の画面のまま同期を待つ（components/ArticleView.svelte。
+ *   docs/decisions/push-receive.md の 5）
  */
 
 const AUTO_RELOAD_MARK = "sendo-reader:auto-reload";

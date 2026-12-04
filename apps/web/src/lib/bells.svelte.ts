@@ -2,7 +2,8 @@ import { applyBellChange, type Bell, type BellChange } from "@sendo-reader/core"
 import type { ReaderClient } from "@sendo-reader/core/web";
 
 /**
- * 手元に見えるベル（core の listBells）を画面に持つ。bells の知らせで読み直す。
+ * 手元に見えるベル（core の listBells）を画面に持つ。bells の知らせで読み直す。Search の言葉のベル、
+ * manage feed の購読のベル、Settings の Bells が使う。
  *
  * 押したら、手元の DB への書き込みを待たずに、書き込んだあとの見込みを出す（docs/decisions/
  * performance.md の操作の反応 100ms）。見込みは core と同じ決まり（core の bells.ts）で作る。書き込み

@@ -16,6 +16,20 @@ import { toSameOriginUrl } from "./url";
  *
  * 購読は、sendo がフィードを取得して確かめるので、手元だけでは決められない。画面では
  * 「通信が要る操作」として、待っている間の表示を出す。結果は、次の同期で手元にも揃う。
+ *
+ * - 購読する前のプレビューは、フィードのないサイトを記事の一覧のページとして読んだ記事と、同じホストの
+ *   カードがないサイトのサイトマップの区切りの候補。プレビューの API のない sendo では null
+ * - 選んだ区切りを付けて購読すると、サイトマップの方式のフィードになる
+ * - 候補の却下と候補からタグを作る操作は、画面が押したら候補の一覧から消してタブのメモリーに並べ
+ *   （apps/web/src/lib/tag-candidate-queue.svelte.ts）、まとめて core に渡す（ReaderCore の
+ *   applyTagCandidates）。core は 1 件ごとに同じ人かを確かめてから順に送り、1 件ごとの結果を返す
+ *   （docs/decisions/tags.md の 4）
+ * - 名前と説明を打ってタグを作る操作は、並びとは別に答えを待って 1 件ずつ送る（ReaderCore の
+ *   createNamedTag。画面は apps/web/src/lib/tag-create-form.svelte.ts）。名前と説明の決まりは
+ *   tag-input.ts で、送る前に画面と core の両方が確かめる
+ * - タグを消して候補に戻す操作も、確かめの窓のあとに答えを待って送る（ReaderCore の
+ *   returnTagToCandidates。画面は apps/web/src/lib/tag-return.svelte.ts）。戻したタグは、同期で手元から
+ *   消えるまで Tags の一覧で隠す
  */
 
 export interface FeedCandidate {

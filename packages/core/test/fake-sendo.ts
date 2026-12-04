@@ -3,6 +3,8 @@ import { parseBellWords } from "../src/bell-words";
 /**
  * テスト用の偽の sendo。差分同期の決定（sendo の docs/decisions/sync.md）と、sendo の OpenAPI
  * （src/api/openapi.json の /sync と /articles/mark-read）に沿って、手元のメモリーで動く。
+ * core のテストはこれを相手にし、外へは通信しない。手元の DB は、本番と同じ sqlite-wasm を Node の
+ * メモリーで開く（test/helpers.ts の openMemoryDb）。
  *
  * - 人ごとの行（フォルダ、購読、受信箱）は、表ごとに書き込み順の変更番号（seq）を持つ
  * - カーソルは表ごとの番号をまとめたもの。中身はクライアントに見せない
