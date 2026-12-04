@@ -96,7 +96,7 @@ export function createSendoApi(options: SendoApiOptions) {
   return {
     client,
 
-    /** 差分を 1 ページ取る（docs/decisions/sync.md）。cursor が null なら最初の同期 */
+    /** 差分を 1 ページ取る（sendo の docs/decisions/sync.md）。cursor が null なら最初の同期 */
     async sync(cursor: string | null, signal?: AbortSignal): Promise<SyncPage> {
       const url = new URL(`${baseUrl}/sync`);
       if (cursor !== null) url.searchParams.set("cursor", cursor);

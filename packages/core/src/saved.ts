@@ -1,4 +1,4 @@
-/** sendo の保存 URL の決まり（docs/decisions/saved.md）と同じ形にする。 */
+/** 保存 URL の決まり（sendo の docs/decisions/saved.md）と同じ形にする。 */
 export function normalizeSavedUrl(raw: string): string | null {
   const text = raw.trim();
   if (text.length === 0 || text.length > 2048) return null;

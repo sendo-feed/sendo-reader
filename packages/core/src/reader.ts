@@ -1235,8 +1235,8 @@ export class ReaderCore {
   }
 
   /**
-   * 購読に自動のタグを付けるか（true）／付けないか（false）を切り替える（sendo の
-   * docs/decisions/auto-tagging.md の 9）。接続先の sendo が選べないときは ApiError（invalid、
+   * 購読に自動のタグを付けるか（true）／付けないか（false）を切り替える
+   * （sendo の docs/decisions/auto-tagging.md の 9）。接続先の sendo が選べないときは ApiError（invalid、
    * auto_tagging_unavailable）。記事のタグは手元では変えない（sendo が変え、同期で届く）
    */
   async setFeedAutoTagging(feedId: string, autoTagging: boolean): Promise<void> {

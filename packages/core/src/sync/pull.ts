@@ -67,7 +67,7 @@ export interface PullOptions {
 }
 
 /**
- * sendo から差分を取り、手元の DB に書き込む（docs/decisions/sync.md）。
+ * sendo から差分を取り、手元の DB に書き込む（sendo の docs/decisions/sync.md）。
  *
  * ページごとに、行の書き込みと新しいカーソルの保存を 1 つのトランザクションで行う。途中で
  * 失敗しても、書き込んだページまでのカーソルが残るので、次はその続きから取れる。
