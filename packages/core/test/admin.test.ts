@@ -12,7 +12,11 @@ import {
   jobAttempts,
   RECENT_HEALTH_EVENTS,
 } from "../src";
+import type { components } from "../src/api/schema.gen";
+import { breakResponseBody } from "./broken-response";
 import { FakeSendo, USER } from "./fake-sendo";
+
+type HealthEvent = components["schemas"]["AdminHealthEvent"];
 
 function setup({ admin = true }: { admin?: boolean } = {}) {
   const server = new FakeSendo();
@@ -96,7 +100,7 @@ describe("今の状態（GET /admin/status）", () => {
 
   test("知らない仕組みの名前と仕事の種類も、そのまま受ける", async () => {
     const { server, admin } = setup();
-    const body = server.defaultAdminStatus();
+    const body: Record<string, unknown> = server.defaultAdminStatus();
     body.backlogs = [
       { name: "new-mechanism", pending: 1, oldestPendingAt: null, lastProgressAt: null },
     ];
@@ -110,7 +114,7 @@ describe("今の状態（GET /admin/status）", () => {
         claimedDue: 1,
       },
     ];
-    server.adminStatus = body;
+    breakResponseBody(server, "GET /admin/status", () => body);
     const status = await admin.status();
     expect(status.backlogs.map((backlog) => backlog.name)).toEqual(["new-mechanism"]);
     expect(status.jobQueue.map((item) => item.type)).toEqual(["invalid"]);
@@ -118,7 +122,7 @@ describe("今の状態（GET /admin/status）", () => {
 
   test("知らない遅れの状態も、文字のまま受ける", async () => {
     const { server, admin } = setup();
-    const body = server.defaultAdminStatus();
+    const body: Record<string, unknown> = server.defaultAdminStatus();
     body.backlogs = [
       {
         name: "feed-fetch",
@@ -131,13 +135,13 @@ describe("今の状態（GET /admin/status）", () => {
         state: "paused",
       },
     ];
-    server.adminStatus = body;
+    breakResponseBody(server, "GET /admin/status", () => body);
     expect((await admin.status()).backlogs[0]?.state).toBe("paused");
   });
 
   test("前の版の sendo（1 回に拾える数、遅れとみなす長さ、起点、状態を返さない）では null にし、起点はいちばん古い待ちの時刻で代える", async () => {
     const { server, admin } = setup();
-    const body = server.defaultAdminStatus();
+    const body: Record<string, unknown> = server.defaultAdminStatus();
     body.backlogs = [
       {
         name: "feed-fetch",
@@ -147,7 +151,7 @@ describe("今の状態（GET /admin/status）", () => {
       },
       { name: "translation", pending: 0, oldestPendingAt: null, lastProgressAt: null },
     ];
-    server.adminStatus = body;
+    breakResponseBody(server, "GET /admin/status", () => body);
     expect((await admin.status()).backlogs).toEqual([
       {
         name: "feed-fetch",
@@ -212,7 +216,10 @@ describe("今の状態（GET /admin/status）", () => {
     ["何回目かが 0", { running: [{ type: "a", attempt: 0, startedAt: "2026-11-01T00:00:00Z" }] }],
   ])("形が違えば server（%s）", async (_, patch) => {
     const { server, admin } = setup();
-    server.adminStatus = { ...server.defaultAdminStatus(), ...patch };
+    breakResponseBody(server, "GET /admin/status", () => ({
+      ...server.defaultAdminStatus(),
+      ...patch,
+    }));
     const error = (await admin.status().catch((e: unknown) => e)) as ApiError;
     expect(error.kind).toBe("server");
   });
@@ -224,7 +231,7 @@ describe("今の状態（GET /admin/status）", () => {
     ["起点が読めない", { waitedSince: "yesterday" }],
   ])("積み残しの形が違えば server（%s）", async (_, field: Record<string, unknown>) => {
     const { server, admin } = setup();
-    server.adminStatus = {
+    breakResponseBody(server, "GET /admin/status", () => ({
       ...server.defaultAdminStatus(),
       backlogs: [
         {
@@ -239,7 +246,7 @@ describe("今の状態（GET /admin/status）", () => {
           ...field,
         },
       ],
-    };
+    }));
     const error = (await admin.status().catch((e: unknown) => e)) as ApiError;
     expect(error.kind).toBe("server");
   });
@@ -247,7 +254,7 @@ describe("今の状態（GET /admin/status）", () => {
   test("健全性の指標ごとの今の判定を、sendo の順のまま受ける（知らない指標・状態・単位・対象も文字のまま）", async () => {
     const { server, admin } = setup();
     const judgedAt = new Date(server.now - 60_000).toISOString();
-    server.adminStatus = {
+    breakResponseBody(server, "GET /admin/status", () => ({
       ...server.defaultAdminStatus(),
       health: [
         {
@@ -285,7 +292,7 @@ describe("今の状態（GET /admin/status）", () => {
           targets: [],
         },
       ],
-    };
+    }));
     expect((await admin.status()).health).toEqual([
       {
         metric: "backlog-delay",
@@ -329,7 +336,7 @@ describe("今の状態（GET /admin/status）", () => {
   test("今の判定を返さない前の版の sendo では health が null で、ほかはそのまま受ける", async () => {
     const { server, admin } = setup();
     const { health: _, ...old } = server.defaultAdminStatus();
-    server.adminStatus = old;
+    breakResponseBody(server, "GET /admin/status", () => old);
     const status = await admin.status();
     expect(status.health).toBeNull();
     expect(status.backlogs.length).toBeGreaterThan(0);
@@ -363,7 +370,7 @@ describe("今の状態（GET /admin/status）", () => {
       judgedAt: null,
       targets: [target],
     };
-    server.adminStatus = {
+    breakResponseBody(server, "GET /admin/status", () => ({
       ...server.defaultAdminStatus(),
       health: [
         {
@@ -372,7 +379,7 @@ describe("今の状態（GET /admin/status）", () => {
           targets: [{ ...target, ...(input !== undefined && { description: input }) }],
         },
       ],
-    };
+    }));
     const health = (await admin.status()).health;
     expect(health?.[0]?.description).toBe(expected);
     expect(health?.[0]?.targets[0]?.description).toBe(expected);
@@ -410,7 +417,10 @@ describe("今の状態（GET /admin/status）", () => {
     ],
   ])("今の判定の形が違えば server（%s）", async (_, patch) => {
     const { server, admin } = setup();
-    server.adminStatus = { ...server.defaultAdminStatus(), ...patch };
+    breakResponseBody(server, "GET /admin/status", () => ({
+      ...server.defaultAdminStatus(),
+      ...patch,
+    }));
     const error = (await admin.status().catch((e: unknown) => e)) as ApiError;
     expect(error.kind).toBe("server");
   });
@@ -515,7 +525,14 @@ describe("標本（GET /admin/samples）", () => {
 
   test("形が違えば server", async () => {
     const { server, admin } = setup();
-    server.addAdminSample(server.now - MINUTE, { storage: null });
+    server.addAdminSample(server.now - MINUTE);
+    breakResponseBody(server, "GET /admin/samples", (body) => ({
+      ...body,
+      samples: (body.samples as Record<string, unknown>[]).map((sample) => ({
+        ...sample,
+        storage: null,
+      })),
+    }));
     const range = { since: server.now - 60 * MINUTE, until: server.now };
     expect(((await admin.samples(range).catch((e: unknown) => e)) as ApiError).kind).toBe("server");
   });
@@ -588,8 +605,10 @@ describe("実行の記録（GET /admin/job-runs と /summary）", () => {
   test("知らない結果は server（画面が意味で分ける値なので、厳しく確かめる）", async () => {
     const { server, admin } = setup();
     server.addJobRun({ jobId: "j", type: "t", attempt: 1, result: "retrying", finishedAt: 0 });
-    const row = server.adminJobRuns[0];
-    if (row !== undefined) row.result = "paused";
+    breakResponseBody(server, "GET /admin/job-runs", (body) => ({
+      ...body,
+      runs: (body.runs as Record<string, unknown>[]).map((run) => ({ ...run, result: "paused" })),
+    }));
     expect(((await admin.jobRuns({}).catch((e: unknown) => e)) as ApiError).kind).toBe("server");
   });
 
@@ -790,7 +809,7 @@ describe("同じ仕事の回", () => {
 });
 
 describe("健全性の記録（GET /admin/health-events）", () => {
-  const event = (overrides: Record<string, unknown> = {}) => ({
+  const event = (overrides: Partial<HealthEvent> = {}): HealthEvent => ({
     id: crypto.randomUUID(),
     metric: "backlog-delay",
     target: "feed-fetch",
@@ -801,8 +820,12 @@ describe("健全性の記録（GET /admin/health-events）", () => {
     endedAt: null,
     worstValue: 42,
     unit: "minutes",
+    description: null,
     ...overrides,
   });
+  /** OpenAPI の外の形の記録を返させる（壊した応答を試すテスト） */
+  const sendRawEvents = (server: FakeSendo, events: Record<string, unknown>[]) =>
+    breakResponseBody(server, "GET /admin/health-events", (body) => ({ ...body, events }));
 
   test("直近の 20 件を頼み、時刻をミリ秒の数にして、sendo が返した順で返す", async () => {
     const { server, admin } = setup();
@@ -838,24 +861,35 @@ describe("健全性の記録（GET /admin/health-events）", () => {
     ["項目がない（前の版の sendo）", undefined, null],
   ])("記録の説明の文（%s）", async (_, input, expected) => {
     const { server, admin } = setup();
-    server.adminHealthEvents.push(event(input === undefined ? {} : { description: input }));
+    if (typeof input === "string" || input === null) {
+      server.adminHealthEvents.push(event({ description: input }));
+    } else {
+      // 真偽値と、項目のない前の版は OpenAPI の外なので、応答を替えて渡す
+      const { description: _, ...withoutDescription } = event();
+      sendRawEvents(server, [
+        input === undefined ? withoutDescription : { ...withoutDescription, description: input },
+      ]);
+    }
     const [row] = await admin.recentHealthEvents();
     expect(row?.description).toBe(expected);
   });
 
   test("知らない指標の名前・対象・単位・状態と、空の対象、値のない行も受ける", async () => {
     const { server, admin } = setup();
-    server.adminHealthEvents.push(
-      event({
-        metric: "storage-pressure",
-        target: "",
+    // 知らない状態は OpenAPI の外なので、応答を替えて渡す
+    sendRawEvents(server, [
+      {
+        ...event({
+          metric: "storage-pressure",
+          target: "",
+          endedAt: "2026-12-01T01:00:00.000Z",
+          worstValue: null,
+          unit: null,
+        }),
         state: "severe",
         lastState: "severe",
-        endedAt: "2026-12-01T01:00:00.000Z",
-        worstValue: null,
-        unit: null,
-      }),
-    );
+      },
+    ]);
     expect(await admin.recentHealthEvents()).toEqual([
       expect.objectContaining({
         metric: "storage-pressure",
@@ -876,7 +910,7 @@ describe("健全性の記録（GET /admin/health-events）", () => {
     ["単位が文字でない", { unit: 3 }],
   ])("形が違えば投げる（%s）", async (_, overrides) => {
     const { server, admin } = setup();
-    server.adminHealthEvents.push(event(overrides));
+    sendRawEvents(server, [{ ...event(), ...overrides }]);
     const error = (await admin.recentHealthEvents().catch((e: unknown) => e)) as ApiError;
     expect(error.kind).toBe("server");
   });

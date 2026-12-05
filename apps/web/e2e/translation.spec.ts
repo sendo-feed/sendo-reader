@@ -1,5 +1,13 @@
 import { type BrowserContext, expect, type Locator, type Page, test } from "@playwright/test";
-import { FakeSendo, routeFakeSendo, signIn } from "./fake-sendo";
+import {
+  breakSyncRows,
+  FakeSendo,
+  type FakeTranslation,
+  routeFakeSendo,
+  signIn,
+} from "./fake-sendo";
+
+type Translation = NonNullable<FakeTranslation>;
 
 /** 翻訳のラベルの枠（docs/decisions/translation.md の 1）。toHaveText に配列を渡し、枠ごとのテキストを並べた順に確かめる */
 const chips = (scope: Locator) => scope.locator(".translation .chip");
@@ -265,7 +273,7 @@ test("記事の画面のラベルに訳したモデルと思考量を足し、�
   const server = new FakeSendo();
   const feed = server.subscribe({ url: "https://blog.example/feed.xml", title: "Blog" });
   const now = Date.now();
-  const translated = (title: string) => ({
+  const translated = (title: string): Translation => ({
     language: "en",
     status: "translated",
     title,
@@ -274,7 +282,13 @@ test("記事の画面のラベルに訳したモデルと思考量を足し、�
     retranslated: false,
     failure: null,
   });
-  const cases: { title: string; translation: unknown; label: string[] }[] = [
+  const cases: {
+    title: string;
+    translation: FakeTranslation;
+    /** OpenAPI の外の値。応答を替えて、翻訳に重ねる */
+    broken?: Record<string, unknown>;
+    label: string[];
+  }[] = [
     {
       title: "Haiku",
       translation: { ...translated("ハイク"), model: "claude-haiku-5-5", effort: "low" },
@@ -304,7 +318,8 @@ test("記事の画面のラベルに訳したモデルと思考量を足し、�
     {
       // 文字でない値と空の文字は、届かないもの。翻訳のほかの項目は使う
       title: "Broken",
-      translation: { ...translated("壊れた条件"), model: 5, effort: "" },
+      translation: translated("壊れた条件"),
+      broken: { model: 5, effort: "" },
       label: ["EN", "Translated"],
     },
     {
@@ -320,9 +335,12 @@ test("記事の画面のラベルに訳したモデルと思考量を足し、�
       label: ["EN", "Queued"],
     },
   ];
-  for (const [i, { title, translation }] of cases.entries()) {
-    server.deliver(feed.id, { title, publishedAt: now - i * 1000, translation });
+  const patches: Record<string, Record<string, unknown>> = {};
+  for (const [i, { title, translation, broken }] of cases.entries()) {
+    const article = server.deliver(feed.id, { title, publishedAt: now - i * 1000, translation });
+    if (broken !== undefined) patches[article.id] = { translation: { ...translation, ...broken } };
   }
+  breakSyncRows(server, "articles", patches);
   await routeFakeSendo(context, server);
   await page.goto("/");
   await signIn(page);
@@ -353,7 +371,7 @@ test("ラベルは枠に分けて言語の枠だけを塗り、読み上げで�
   const server = new FakeSendo();
   const feed = server.subscribe({ url: "https://blog.example/feed.xml", title: "Blog" });
   const now = Date.now();
-  const translated = (title: string, model: string) => ({
+  const translated = (title: string, model: string): Translation => ({
     language: "en",
     status: "translated",
     title,
@@ -496,7 +514,7 @@ for (const width of [360, 320]) {
       const now = Date.now();
       // 去年以前の記事は、時刻が日付（2025/11/23 など）になり長い
       const old = new Date(new Date(now).getFullYear() - 1, 10, 23).getTime();
-      const translation = (status: string) => ({
+      const translation = (status: Translation["status"]): Translation => ({
         language: "en",
         status,
         title: null,
@@ -505,6 +523,13 @@ for (const width of [360, 320]) {
         retranslated: false,
         failure: null,
       });
+      const statusOf = (value: string): Translation["status"] => {
+        const status = (["queued", "translating", "translated", "untranslated"] as const).find(
+          (candidate) => candidate === value,
+        );
+        if (status === undefined) throw new Error(`${value} は翻訳の状態でない`);
+        return status;
+      };
       // Untranslated がいちばん長い。タイトルは 3 行に折り返す長さにする
       const cases: { name: string; publishedAt: number; label: string[] | null }[] = [
         { name: "untranslated", publishedAt: now - 1000, label: ["EN", "Untranslated"] },
@@ -521,7 +546,7 @@ for (const width of [360, 320]) {
           publishedAt,
           thumbnailUrl: server.imageUrl(`https://blog.example/${name}.png`),
           ...(label !== null && {
-            translation: translation(name.replace(/^old-/, "")),
+            translation: translation(statusOf(name.replace(/^old-/, ""))),
           }),
         });
       }
@@ -609,7 +634,7 @@ test("操作の一覧に t がある", async ({ page, context }) => {
 
 /** 記事の画面の Translate で、その場で訳してもらう（docs/decisions/translation.md の 4、6） */
 test.describe("Translate", () => {
-  const queued = {
+  const queued: Translation = {
     language: "en",
     status: "queued",
     title: null,
@@ -617,7 +642,7 @@ test.describe("Translate", () => {
     translatedAt: null,
   };
 
-  async function open(page: Page, context: BrowserContext, translation: unknown = queued) {
+  async function open(page: Page, context: BrowserContext, translation: FakeTranslation = queued) {
     const server = new FakeSendo();
     const feed = server.subscribe({ url: "https://blog.example/feed.xml", title: "Blog" });
     const article = server.deliver(feed.id, { title: "Feature Toggles", translation });
@@ -857,7 +882,7 @@ test.describe("Translate", () => {
  * 置き、確かめの窓で選んでから頼む。記事の画面のラベルには、届いた翻訳のモデルと思考量を出す
  */
 test.describe("Retranslate (High quality)", () => {
-  const sonnet = (at: number) => ({
+  const sonnet = (at: number): Translation => ({
     language: "en",
     status: "translated",
     title: "フィーチャートグル",
@@ -877,7 +902,7 @@ test.describe("Retranslate (High quality)", () => {
   const SONNET_LABEL = ["EN", "Translated", "Sonnet 5.5", "medium"];
   const OPUS_LABEL = ["EN", "Translated", "Opus 5.5", "high"];
 
-  async function open(page: Page, context: BrowserContext, translation: unknown) {
+  async function open(page: Page, context: BrowserContext, translation: FakeTranslation) {
     const server = new FakeSendo();
     const feed = server.subscribe({ url: "https://blog.example/feed.xml", title: "Blog" });
     const article = server.deliver(feed.id, {
@@ -1188,7 +1213,7 @@ test.describe("Retranslate (High quality)", () => {
     page,
     context,
   }) => {
-    const queued = { ...sonnet(0), status: "queued", title: null, translatedAt: null };
+    const queued: Translation = { ...sonnet(0), status: "queued", title: null, translatedAt: null };
     const { server, article, view } = await open(page, context, queued);
     const heading = view.getByRole("heading", { level: 1 });
     await view.getByRole("button", { name: "Translate", exact: true }).click();
@@ -1238,7 +1263,7 @@ test.describe("Retranslate (High quality)", () => {
  * 配った理由を手元に置き、記事の画面のラベルの下に文を出す
  */
 test.describe("訳せなかった理由", () => {
-  const untranslated = {
+  const untranslated: Translation = {
     language: "en",
     status: "untranslated",
     title: null,
@@ -1248,7 +1273,7 @@ test.describe("訳せなかった理由", () => {
     failure: null,
   };
   /** 記事 007f6c3e-… と同じ形（その場の翻訳で cyber の拒否） */
-  const refusedOnDemand = {
+  const refusedOnDemand: Translation = {
     ...untranslated,
     failure: { kind: "refused", category: "cyber", stage: "on_demand" },
   };
@@ -1256,7 +1281,7 @@ test.describe("訳せなかった理由", () => {
     "サイバーセキュリティの安全策で、翻訳を断られました。頼み直しても、同じ結果になる見込みが高いです。";
   const BATCH_TEXT = "安全策で、翻訳を断られました。Translate で頼み直すと、通ることがあります。";
 
-  async function open(page: Page, context: BrowserContext, translation: unknown) {
+  async function open(page: Page, context: BrowserContext, translation: FakeTranslation) {
     const server = new FakeSendo();
     const feed = server.subscribe({ url: "https://blog.example/feed.xml", title: "Blog" });
     const article = server.deliver(feed.id, { title: "Feature Toggles", translation });

@@ -1,3 +1,4 @@
+import type { components, paths } from "../src/api/schema.gen";
 import { parseBellWords } from "../src/bell-words";
 
 /**
@@ -42,6 +43,18 @@ import { parseBellWords } from "../src/bell-words";
  * アカウントの画面のための、アクセストークン（発行・一覧・取り消し）と OAuth の許可（一覧・
  * 取り消し、許可の画面の確かめと決定）にも、sendo と同じ形で答える。認可のリクエストは、
  * client_id、redirect_uri、response_type、scope、state だけを見る（PKCE などは見ない）。
+ *
+ * 応答は、型の付いた関数だけで作る（経路の関数の戻り値は FakeResponse で、new Response(...) は返せない）。
+ * - respond：src/api/schema.gen.ts の paths から、経路・メソッド・状態コードごとの本文の型を取る。
+ *   経路の決まった誤りも、errorBody を渡してこれで返す
+ * - olderSendoResponse：前の版の sendo のふり（〜Supported などのフラグ）で項目を省く経路。省ける
+ *   項目は OlderSendoBodies に経路ごとに書いたものだけ
+ * - failure：経路によらない失敗（セッションがない、ほかのサイトから、経路がない、その版にない機能、
+ *   テストが注入した状態コード）と、OpenAPI にない状態コードを返す経路。本文は Error の型で縛る
+ * - brokenResponse：わざと壊した応答。型の外に出るただ 1 つの道で、偽の sendo の中では呼ばない。
+ *   テストは breakResponses（test/broken-response.ts の道具）で、作った応答をこれに替える
+ * 状態（行や設定）も OpenAPI の型で持つ。形の崩れた値は状態に入れず、応答を替えて試す。
+ * 通信の失敗の注入（failNext の "network"、"hang"、"hang-body"）は、経路より前で扱う
  */
 
 type TableName =
@@ -131,11 +144,10 @@ export interface FakePreviewPage {
 }
 
 /** 購読の取得の状態（JSON の形のまま。知らない値や、形の違う値も試せるように unknown を許す） */
-export interface FakeFetchState {
-  status: unknown;
-  lastErrorCode: unknown;
-  relocationCandidate: unknown;
-}
+export type FakeFetchState = Pick<
+  components["schemas"]["Feed"],
+  "status" | "lastErrorCode" | "relocationCandidate"
+>;
 
 interface FeedRow {
   id: string;
@@ -184,10 +196,10 @@ interface InboxRow {
   readAt: number | null;
   starredAt: number | null;
   /**
-   * 翻訳（sendo の docs/decisions/sync.md の 10）。応答にそのまま載せる（形の崩れた値も試せるよう、
-   * 形を決めない）。翻訳のない記事は null
+   * 翻訳（sendo の docs/decisions/sync.md の 10）。応答にそのまま載せる。形の崩れた値は、
+   * breakResponses で応答を替えて試す。翻訳のない記事は null
    */
-  translation: unknown;
+  translation: FakeTranslation;
   seq: number;
   /** 既読・未読が最後に変わったときの番号（カーソルを境界にした「まとめて既読」に使う） */
   readSeq: number;
@@ -343,11 +355,11 @@ export class FakeSendo {
    */
   adminSupported = true;
   /** GET /admin/status が返す本文（JSON の形のまま）。null なら既定の形を作る */
-  adminStatus: Record<string, unknown> | null = null;
+  adminStatus: ResponseBody<"/admin/status", "get", 200> | null = null;
   /** 取った標本（JSON の形のまま。takenAt は ISO の時刻）。GET /admin/samples が期間で絞って返す */
-  readonly adminSamples: Record<string, unknown>[] = [];
+  readonly adminSamples: FakeAdminSample[] = [];
   /** 仕事の実行の記録（JSON の形のまま。時刻は ISO）。GET /admin/job-runs と /summary が返す */
-  readonly adminJobRuns: Record<string, unknown>[] = [];
+  readonly adminJobRuns: Schemas["AdminJobRun"][] = [];
   /** 次の GET /admin/job-runs を、結果（result の引数。絞らなければ "all"）ごとに、この状態コードで失敗させる */
   readonly adminJobRunsFailures = new Map<string, { status: number; count: number }>();
   /** 次の GET /admin/samples を、この状態コードで失敗させる（数だけ） */
@@ -358,7 +370,7 @@ export class FakeSendo {
    * 健全性の記録（JSON の形のまま。時刻は ISO）。GET /admin/health-events が始めた時刻の新しい順に返す
    * （sendo の docs/decisions/system-status.md の 10）
    */
-  readonly adminHealthEvents: Record<string, unknown>[] = [];
+  readonly adminHealthEvents: Schemas["AdminHealthEvent"][] = [];
   /** 健全性の記録の API に対応しているか。対応する前の sendo のふりをするなら false（その API だけ 404） */
   adminHealthEventsSupported = true;
   /** 次の GET /admin/health-events を、この状態コードで失敗させる（数だけ） */
@@ -422,9 +434,7 @@ export class FakeSendo {
    * 返す指標の並び（応答の health。JSON の形のまま）。null なら、3 つの指標をどれも対象なしの ok で返す（判定した
    * 時刻は now）
    */
-  userHealth: unknown[] | null = null;
-  /** 応答の本文をこれに替える（形の違う応答を確かめる）。null なら替えない */
-  userHealthBody: unknown = null;
+  userHealth: Schemas["UserHealthMetric"][] | null = null;
   /**
    * 記録を作ったときの記事とフィード（sendo の activity.md の 1。集計は、行を作ったときのフィードとその名前で
    * 数える）。鍵は views ／ links と同じ
@@ -550,12 +560,16 @@ export class FakeSendo {
     articleTags: 0,
   };
   readonly #failures: Failure[] = [];
+  readonly #breaking = new Map<
+    string,
+    (response: Response) => FakeResponse | Promise<FakeResponse>
+  >();
   /** "hang-body" で止めた本文のうち、読み手に取り消されたものの数 */
   cancelledBodies = 0;
   #nextId = 1;
 
   /** GET /admin/status が既定で返す本文（今の時計で作る） */
-  defaultAdminStatus(): Record<string, unknown> {
+  defaultAdminStatus(): ResponseBody<"/admin/status", "get", 200> {
     const at = (ms: number) => new Date(ms).toISOString();
     return {
       collectedAt: at(this.now - 5_000),
@@ -586,13 +600,28 @@ export class FakeSendo {
           type: "fetch-feed",
           unclaimedDue: 2,
           oldestUnclaimedDueAt: at(this.now - 90_000),
+          oldestRunnableDueAt: at(this.now - 90_000),
           unclaimedScheduled: 1,
           claimedPending: 1,
           claimedDue: 0,
         },
       ],
+      jobQueueCollectedAt: at(this.now - 5_000),
+      gaveUpRuns: [],
+      feedActivity: {
+        lastArticleAt: null,
+        subscribedFeeds: 0,
+        fetchAttempted: 0,
+        fetchFailed: 0,
+      },
+      externalCalls: [],
       running: [{ type: "fetch-feed", attempt: 1, startedAt: at(this.now - 3_000) }],
-      storage: { usedBytes: 50_000_000, limitBytes: 1_000_000_000, databaseBytes: 80_000_000 },
+      storage: {
+        usedBytes: 50_000_000,
+        limitBytes: 1_000_000_000,
+        measured: true,
+        databaseBytes: 80_000_000,
+      },
       memory: { rssBytes: 200_000_000, heapUsedBytes: 90_000_000 },
       lastSampleAt: at(this.now - 300_000),
       // 健全性の指標ごとの今の判定（sendo の system-status.md の 6）。既定はすべて ok
@@ -619,24 +648,24 @@ export class FakeSendo {
     };
   }
 
-  #admin(request: Request, path: string, user: FakeUser): Response {
-    if (!this.adminSupported) return error(404, "not_found", "not found");
+  #admin(request: Request, path: string, user: FakeUser): FakeResponse {
+    if (!this.adminSupported) return failure(404, "not_found", "not found");
     if (!this.adminEmails.has(user.email)) {
-      return error(403, "admin_required", "administrator access is required");
+      return failure(403, "admin_required", "administrator access is required");
     }
     if (request.method === "GET" && path === "/admin/status") {
       if (this.adminStatusFailures.count > 0) {
         this.adminStatusFailures.count--;
-        return error(this.adminStatusFailures.status, "internal", "failed");
+        return failure(this.adminStatusFailures.status, "internal", "failed");
       }
-      return json(200, this.adminStatus ?? this.defaultAdminStatus());
+      return respond("/admin/status", "get", 200, this.adminStatus ?? this.defaultAdminStatus());
     }
     if (request.method === "GET" && path === "/admin/job-runs") {
       const params = new URL(request.url).searchParams;
-      const failure = this.adminJobRunsFailures.get(params.get("result") ?? "all");
-      if (failure !== undefined && failure.count > 0) {
-        failure.count--;
-        return error(failure.status, "internal", "failed");
+      const planned = this.adminJobRunsFailures.get(params.get("result") ?? "all");
+      if (planned !== undefined && planned.count > 0) {
+        planned.count--;
+        return failure(planned.status, "internal", "failed");
       }
       return this.#adminJobRuns(params);
     }
@@ -644,17 +673,17 @@ export class FakeSendo {
       return this.#adminJobRunSummary(new URL(request.url).searchParams);
     }
     if (request.method === "GET" && path === "/admin/health-events") {
-      if (!this.adminHealthEventsSupported) return error(404, "not_found", "not found");
+      if (!this.adminHealthEventsSupported) return failure(404, "not_found", "not found");
       if (this.adminHealthEventsFailures.count > 0) {
         this.adminHealthEventsFailures.count--;
         const status = this.adminHealthEventsFailures.status;
-        return error(status, status === 403 ? "admin_required" : "internal", "failed");
+        return failure(status, status === 403 ? "admin_required" : "internal", "failed");
       }
       const limit = Number(new URL(request.url).searchParams.get("limit") ?? "20");
       const sorted = [...this.adminHealthEvents].sort((a, b) =>
         String(b.startedAt).localeCompare(String(a.startedAt)),
       );
-      return json(200, {
+      return respond("/admin/health-events", "get", 200, {
         events: sorted.slice(0, limit),
         nextCursor: sorted.length > limit ? "next" : null,
       });
@@ -662,24 +691,24 @@ export class FakeSendo {
     if (request.method === "GET" && path === "/admin/samples") {
       if (this.adminSamplesFailures.count > 0) {
         this.adminSamplesFailures.count--;
-        return error(this.adminSamplesFailures.status, "internal", "failed");
+        return failure(this.adminSamplesFailures.status, "internal", "failed");
       }
       return this.#adminSamples(new URL(request.url).searchParams);
     }
-    return error(404, "not_found", "not found");
+    return failure(404, "not_found", "not found");
   }
 
   /**
    * 標本を期間で絞って返す（sendo の GET /admin/samples と同じ決まり）。区切り（UNIX 時間の 0 から数える）が
    * 1,000 を超えるときは、間隔を 10 分ずつ広げ、区切りごとにいちばん早い標本を 1 つ返す
    */
-  #adminSamples(params: URLSearchParams): Response {
+  #adminSamples(params: URLSearchParams): FakeResponse {
     const until = params.has("until") ? Date.parse(params.get("until") ?? "") : this.now;
     const since = params.has("since")
       ? Date.parse(params.get("since") ?? "")
       : until - 24 * 3_600_000;
     if (!Number.isFinite(since) || !Number.isFinite(until) || since >= until) {
-      return error(400, "invalid_request", "invalid range");
+      return respond("/admin/samples", "get", 400, errorBody("invalid_request", "invalid range"));
     }
     let stepMinutes = 10;
     const buckets = (step: number) =>
@@ -690,12 +719,12 @@ export class FakeSendo {
       .map((sample) => ({ sample, at: Date.parse(String(sample.takenAt)) }))
       .filter(({ at }) => at >= since && at < until)
       .sort((a, b) => a.at - b.at);
-    const picked = new Map<number, Record<string, unknown>>();
+    const picked = new Map<number, FakeAdminSample>();
     for (const { sample, at } of inRange) {
       const bucket = Math.floor(at / stepMs);
       if (!picked.has(bucket)) picked.set(bucket, sample);
     }
-    return json(200, {
+    return olderSendoResponse("/admin/samples", "get", 200, {
       since: new Date(since).toISOString(),
       until: new Date(until).toISOString(),
       stepMinutes,
@@ -707,7 +736,7 @@ export class FakeSendo {
    * 実行の記録を、新しい順（終えた時刻の降順、同じ時刻は ID の降順）にページで返す（sendo と同じ決まり）。
    * 続きの位置は、最後の行の（終えた時刻、ID）
    */
-  #adminJobRuns(params: URLSearchParams): Response {
+  #adminJobRuns(params: URLSearchParams): FakeResponse {
     const limit = Number(params.get("limit") ?? "50");
     const since = params.has("since") ? Date.parse(params.get("since") ?? "") : null;
     const until = params.has("until") ? Date.parse(params.get("until") ?? "") : null;
@@ -734,7 +763,7 @@ export class FakeSendo {
       .sort((a, b) => (older(key(a), key(b)) ? 1 : older(key(b), key(a)) ? -1 : 0));
     const page = runs.slice(0, limit);
     const last = page.at(-1);
-    return json(200, {
+    return respond("/admin/job-runs", "get", 200, {
       runs: page,
       nextCursor:
         runs.length > limit && last !== undefined ? btoa(JSON.stringify(key(last))) : null,
@@ -742,17 +771,19 @@ export class FakeSendo {
   }
 
   /** 区切り（UNIX 時間の 0 から）× 種類ごとの、結果ごとの数と、かかった時間の合計と最大 */
-  #adminJobRunSummary(params: URLSearchParams): Response {
+  #adminJobRunSummary(params: URLSearchParams): FakeResponse {
     const until = params.has("until") ? Date.parse(params.get("until") ?? "") : this.now;
     const since = params.has("since") ? Date.parse(params.get("since") ?? "") : until - 86_400_000;
-    const bucket = params.get("bucket") ?? "1h";
+    // 知らない区切りは 1 時間で数え、応答の bucket も数えた区切りにする
+    const requested = params.get("bucket");
+    const bucket = requested === "10m" || requested === "1d" ? requested : "1h";
     const size = bucket === "10m" ? 600_000 : bucket === "1d" ? 86_400_000 : 3_600_000;
-    const rows = new Map<string, Record<string, unknown> & { start: string; type: string }>();
+    const rows = new Map<string, Schemas["AdminJobRunBucket"]>();
     for (const run of this.adminJobRuns) {
       const finished = Date.parse(String(run.finishedAt));
       if (finished < since || finished >= until) continue;
       const start = new Date(Math.floor(finished / size) * size).toISOString();
-      const type = String(run.type);
+      const type = run.type;
       const id = `${start} ${type}`;
       const row = rows.get(id) ?? {
         start,
@@ -763,14 +794,13 @@ export class FakeSendo {
         totalDurationMs: 0,
         maxDurationMs: 0,
       };
-      const field = run.result === "gave_up" ? "gaveUp" : String(run.result);
-      row[field] = Number(row[field]) + 1;
-      const duration = finished - Date.parse(String(run.startedAt));
-      row.totalDurationMs = Number(row.totalDurationMs) + duration;
-      row.maxDurationMs = Math.max(Number(row.maxDurationMs), duration);
+      row[run.result === "gave_up" ? "gaveUp" : run.result] += 1;
+      const duration = finished - Date.parse(run.startedAt);
+      row.totalDurationMs += duration;
+      row.maxDurationMs = Math.max(row.maxDurationMs, duration);
       rows.set(id, row);
     }
-    return json(200, {
+    return respond("/admin/job-runs/summary", "get", 200, {
       since: new Date(since).toISOString(),
       until: new Date(until).toISOString(),
       bucket,
@@ -802,7 +832,7 @@ export class FakeSendo {
   }
 
   /** 標本を 1 つ足す（values で、既定の標本の値を上書きする） */
-  addAdminSample(takenAt: number, values: Record<string, unknown> = {}): void {
+  addAdminSample(takenAt: number, values: Partial<FakeAdminSample> = {}): void {
     const status = this.defaultAdminStatus();
     this.adminSamples.push({
       takenAt: new Date(takenAt).toISOString(),
@@ -1140,7 +1170,7 @@ export class FakeSendo {
       /** 本文の HTML（sendo がサニタイズしたあとの形で渡す） */
       content?: string | null;
       /** 翻訳（応答の形のまま） */
-      translation?: unknown;
+      translation?: FakeTranslation;
     } = {},
   ): InboxRow {
     const seq = this.#bump("articles");
@@ -1169,7 +1199,7 @@ export class FakeSendo {
    * 記事の翻訳が変わったことにする（応答の形のまま渡す）。sendo の訳文の表のトリガーと同じく、
    * 受信箱の行に新しい番号を振り、既読の番号は変えない
    */
-  setTranslation(id: string, translation: unknown): void {
+  setTranslation(id: string, translation: FakeTranslation): void {
     const row = this.#mustGet(this.inbox, id);
     row.translation = translation;
     row.seq = this.#bump("articles");
@@ -1201,7 +1231,7 @@ export class FakeSendo {
   /** hasContent は true のまま、本文だけがなくなったことにする記事（片付けの途中など） */
   readonly contentGone = new Set<string>();
   /** 本文の出どころとして返す値（あとで、記事のページから抜いた本文の値が増える） */
-  contentSource = "feed";
+  contentSource: "feed" | "page" = "feed";
   /** 本文を配る前の版の sendo のふりをする（記事に hasContent を付けない） */
   omitHasContent = false;
   /** 翻訳に対応する前の版の sendo のふりをする（記事に translation を付けない） */
@@ -1335,6 +1365,19 @@ export class FakeSendo {
   }
 
   /**
+   * route（"GET /sync" の形。パスは /api/v1 を除いた実際のパス）への応答を、偽の sendo が作った応答から
+   * テストが作った応答に替える（null で戻す）。替えた応答を作れるのは brokenResponse だけなので、
+   * わざと壊した応答を試すテストだけが使う
+   */
+  breakResponses(
+    route: string,
+    rewrite: ((response: Response) => FakeResponse | Promise<FakeResponse>) | null,
+  ): void {
+    if (rewrite === null) this.#breaking.delete(route);
+    else this.#breaking.set(route, rewrite);
+  }
+
+  /**
    * 閲覧を記録したことにする（ほかの端末で読んだ、など。sendo の activity.md の 1〜3）。記事は受信箱にあるもの。
    * startedAt はミリ秒の数
    */
@@ -1395,15 +1438,20 @@ export class FakeSendo {
   }
 
   /** 利用者の健全性の指標（sendo の user-health.md の 6・7）。workspaceIds は sendo と同じ形で受ける */
-  #userHealth(params: URLSearchParams): Response {
-    if (this.userHealthBody !== null) return json(200, this.userHealthBody);
+  #userHealth(params: URLSearchParams): FakeResponse {
     let workspaceIds: Set<string> | null = null;
     if (params.has("workspaceIds")) {
       const values = params.getAll("workspaceIds");
-      if (values.length !== 1) return error(400, "invalid_request", "workspaceIds more than once");
+      if (values.length !== 1)
+        return respond(
+          "/health",
+          "get",
+          400,
+          errorBody("invalid_request", "workspaceIds more than once"),
+        );
       const ids = (values[0] ?? "").split(",");
       if (ids.length > 100 || ids.some((id) => id === "" || id.length > 64)) {
-        return error(400, "invalid_request", "workspaceIds");
+        return respond("/health", "get", 400, errorBody("invalid_request", "workspaceIds"));
       }
       workspaceIds = new Set(ids);
     }
@@ -1417,7 +1465,7 @@ export class FakeSendo {
       description: null,
       targets: [],
     });
-    return json(200, {
+    return respond("/health", "get", 200, {
       health: this.userHealth ?? [
         ok("subscription-fetch-failure"),
         ok("subscription-quiet"),
@@ -1438,8 +1486,9 @@ export class FakeSendo {
    * 数える。workspaceIds を渡すと、記録のフィードの今の有効な購読が、そのどれかに属する記録だけを数える。
    * 90 日より前を数えない決まりは、偽では見ない
    */
-  #activitySummary(params: URLSearchParams, user: FakeUser): Response {
-    const invalid = (message: string) => error(400, "invalid_request", message);
+  #activitySummary(params: URLSearchParams, user: FakeUser): FakeResponse {
+    const invalid = (message: string) =>
+      respond("/activity/summary", "get", 400, errorBody("invalid_request", message));
     const since = Date.parse(params.get("since") ?? "");
     const until = Date.parse(params.get("until") ?? "");
     if (!Number.isFinite(since) || !Number.isFinite(until)) return invalid("since and until");
@@ -1590,7 +1639,7 @@ export class FakeSendo {
     }
 
     const iso = (ms: number) => new Date(ms).toISOString();
-    return json(200, {
+    return olderSendoResponse("/activity/summary", "get", 200, {
       totals: {
         views: views.length,
         activeSeconds: views.reduce((sum, [, view]) => sum + view.activeSeconds, 0),
@@ -1657,9 +1706,9 @@ export class FakeSendo {
     this.requests.push(`${request.method} ${path}${url.search}`);
 
     await this.onRequest?.(`${request.method} ${path}`);
-    const failure = this.#failures.shift();
-    if (failure === "network") throw new TypeError("fetch failed");
-    if (failure === "hang") {
+    const injected = this.#failures.shift();
+    if (injected === "network") throw new TypeError("fetch failed");
+    if (injected === "hang") {
       // 呼ぶ側が init に渡した合図を直接見る（Request の signal の引き継ぎは、Node では
       // 弱い参照で、回収されると中断が届かないことがある）
       const signal = init?.signal ?? request.signal;
@@ -1669,7 +1718,7 @@ export class FakeSendo {
         else signal.addEventListener("abort", abort, { once: true });
       });
     }
-    if (failure === "hang-body") {
+    if (injected === "hang-body") {
       return new Response(
         new ReadableStream<Uint8Array>({
           start: (controller) => controller.enqueue(new TextEncoder().encode('{"cursor":')),
@@ -1680,8 +1729,17 @@ export class FakeSendo {
         { status: 200, headers: { "content-type": "application/json" } },
       );
     }
-    if (typeof failure === "number") return error(failure, "injected", "injected failure");
+    if (typeof injected === "number") return failure(injected, "injected", "injected failure");
+    const response = await this.#handle(request, url, path);
+    const breaking = this.#breaking.get(`${request.method} ${path}`);
+    return breaking === undefined ? response : breaking(response);
+  };
 
+  /**
+   * 経路に振り分けて答える。ここから返すのは FakeResponse だけ（respond、failure、
+   * brokenResponse で作ったもの）
+   */
+  async #handle(request: Request, url: URL, path: string): Promise<FakeResponse> {
     // ログイン（ページの移動）とログアウトは、セッションがなくても受ける
     const fromBrowser = readCookie(request.headers.get("cookie"), SESSION_COOKIE);
     const sessionValue = fromBrowser ?? this.cookie;
@@ -1690,20 +1748,19 @@ export class FakeSendo {
     }
     if (request.method === "POST" && path === "/auth/logout") {
       this.logouts += 1;
-      if (sessionValue === null) return new Response(null, { status: 204 });
+      if (sessionValue === null) return respond("/auth/logout", "post", 204);
       if (fromBrowser !== null && !isSameOrigin(request)) {
-        return error(403, "forbidden", "cross-site requests are not allowed");
+        return failure(403, "forbidden", "cross-site requests are not allowed");
       }
       this.#endSession(sessionValue);
       if (this.cookie === sessionValue) this.cookie = null;
-      return new Response(null, {
-        status: 204,
-        headers: { "set-cookie": `${SESSION_COOKIE}=; Max-Age=0; Path=/; Secure` },
+      return respond("/auth/logout", "post", 204, null, {
+        "set-cookie": `${SESSION_COOKIE}=; Max-Age=0; Path=/; Secure`,
       });
     }
 
     if (request.headers.has("authorization")) {
-      return error(401, "unauthorized", "access tokens are not accepted from the reader");
+      return failure(401, "unauthorized", "access tokens are not accepted from the reader");
     }
     if (request.method === "GET" && path === "/images") {
       // 認証（クッキー）、署名、配信元の順に確かめる（sendo の docs/decisions/images.md）
@@ -1711,32 +1768,31 @@ export class FakeSendo {
       if (known === undefined) return imageError(401, "unauthorized");
       const original = url.searchParams.get("url") ?? "";
       if (url.searchParams.get("sig") !== fakeSignature(original)) {
-        return imageError(403, "invalid_signature");
+        return respond("/images", "get", 403, errorBody("invalid_signature", "invalid_signature"), {
+          "cache-control": "no-store",
+        });
       }
       this.imageRequests.push(original);
       const status = this.imageStatusFor.get(original) ?? this.imageStatus;
       if (status !== 200) return imageError(status, "image_unavailable");
-      return new Response(TINY_PNG.slice(), {
-        status: 200,
-        headers: {
-          "content-type": "image/png",
-          "content-length": String(TINY_PNG.byteLength),
-          "cache-control": "private, max-age=2592000",
-          "x-content-type-options": "nosniff",
-          "content-security-policy": "default-src 'none'; sandbox",
-          "cross-origin-resource-policy": "same-origin",
-        },
+      return respond("/images", "get", 200, TINY_PNG.slice(), {
+        "content-type": "image/png",
+        "content-length": String(TINY_PNG.byteLength),
+        "cache-control": "private, max-age=2592000",
+        "x-content-type-options": "nosniff",
+        "content-security-policy": "default-src 'none'; sandbox",
+        "cross-origin-resource-policy": "same-origin",
       });
     }
     const user = sessionValue === null ? undefined : this.sessions.get(sessionValue);
     if (user === undefined) {
-      return error(401, "unauthorized", "a valid access token or session is required");
+      return failure(401, "unauthorized", "a valid access token or session is required");
     }
     if (fromBrowser !== null && !SAFE_METHODS.has(request.method) && !isSameOrigin(request)) {
-      return error(403, "forbidden", "cross-site requests are not allowed");
+      return failure(403, "forbidden", "cross-site requests are not allowed");
     }
     if (request.method === "GET" && path === "/me") {
-      return json(200, {
+      return olderSendoResponse("/me", "get", 200, {
         user: { id: user.id, email: user.email },
         ...(this.adminSupported && { isAdmin: this.adminEmails.has(user.email) }),
       });
@@ -1777,10 +1833,10 @@ export class FakeSendo {
     }
     if (request.method === "GET" && path === "/articles") {
       this.articleListRequests.push(`${url.pathname}${url.search}`);
-      const failure = this.articleListFailures.shift() ?? null;
-      if (failure === "network") throw new TypeError("fetch failed");
-      if (failure === 400) return error(400, "invalid_cursor", "cursor is invalid");
-      if (failure !== null) return error(failure, "injected", `failed with ${failure}`);
+      const planned = this.articleListFailures.shift() ?? null;
+      if (planned === "network") throw new TypeError("fetch failed");
+      if (planned === 400) return failure(400, "invalid_cursor", "cursor is invalid");
+      if (planned !== null) return failure(planned, "injected", `failed with ${planned}`);
       const response = this.#listArticles(url.searchParams);
       const gate = this.articleListGate;
       this.articleListGate = null;
@@ -1789,9 +1845,15 @@ export class FakeSendo {
     }
     if (request.method === "POST" && path === "/activity") {
       const { events } = (await request.json()) as { events: ActivityEvent[] };
-      if (events.length > 50) return error(400, "invalid_request", "at most 50 events");
+      if (events.length > 50)
+        return respond("/activity", "post", 400, errorBody("invalid_request", "at most 50 events"));
       if (!this.viewsSupported && events.some((event) => !("occurredAt" in event))) {
-        return error(400, "invalid_request", "occurredAt is required");
+        return respond(
+          "/activity",
+          "post",
+          400,
+          errorBody("invalid_request", "occurredAt is required"),
+        );
       }
       this.activityRequests.push(events);
       let recorded = 0;
@@ -1824,19 +1886,19 @@ export class FakeSendo {
         this.#noteActivitySubject(key, articleId);
         recorded += 1;
       }
-      return json(200, { recorded });
+      return respond("/activity", "post", 200, { recorded });
     }
     if (request.method === "GET" && path === "/activity/summary") {
-      if (!this.activitySummarySupported) return error(404, "not_found", "not found");
+      if (!this.activitySummarySupported) return failure(404, "not_found", "not found");
       if (this.activitySummaryStatus !== null) {
-        return error(this.activitySummaryStatus, "invalid_request", "injected");
+        return failure(this.activitySummaryStatus, "invalid_request", "injected");
       }
       return this.#activitySummary(url.searchParams, user);
     }
     if (request.method === "GET" && path === "/health") {
-      if (!this.userHealthSupported) return error(404, "not_found", "not found");
+      if (!this.userHealthSupported) return failure(404, "not_found", "not found");
       if (this.userHealthStatus !== null) {
-        return error(this.userHealthStatus, "invalid_request", "injected");
+        return failure(this.userHealthStatus, "invalid_request", "injected");
       }
       return this.#userHealth(url.searchParams);
     }
@@ -1851,7 +1913,12 @@ export class FakeSendo {
         let row = pages.get(id);
         if (row === undefined || row.deleted) {
           if ([...pages.values()].filter((page) => !page.deleted).length >= this.maxSavedPages) {
-            return error(409, "saved_limit_reached", "Saved pages limit reached");
+            return respond(
+              "/saved",
+              "put",
+              409,
+              errorBody("saved_limit_reached", "Saved pages limit reached"),
+            );
           }
           row = {
             id,
@@ -1863,7 +1930,7 @@ export class FakeSendo {
           };
           pages.set(id, row);
         }
-        return json(200, { page: savedPageJson(row) });
+        return respond("/saved", "put", 200, { page: savedPageJson(row) });
       }
       if (request.method === "DELETE") {
         const row = pages.get(path.slice("/saved/".length));
@@ -1871,7 +1938,7 @@ export class FakeSendo {
           row.deleted = true;
           row.seq = ++this.#maxSeq.savedPages;
         }
-        return new Response(null, { status: 204 });
+        return respond("/saved/{id}", "delete", 204);
       }
     }
     if (this.bellsSupported && (path === "/bells" || path.startsWith("/bells/"))) {
@@ -1879,11 +1946,11 @@ export class FakeSendo {
     }
     if (request.method === "GET" && path === "/folders") {
       const items = [...this.folders.values()].filter((row) => row.deletedAt === null);
-      return json(200, { items: items.map(folderJson) });
+      return respond("/folders", "get", 200, { items: items.map(folderJson) });
     }
     if (request.method === "GET" && path === "/feeds") {
       const items = [...this.feeds.values()].filter((row) => row.deletedAt === null);
-      return json(200, {
+      return olderSendoResponse("/feeds", "get", 200, {
         items: items.map((feed) => ({
           ...this.#feedJson(feed),
           ...(this.sitemapBaselineSupported && { sitemap: sitemapJson(feed.sitemap) }),
@@ -1892,44 +1959,61 @@ export class FakeSendo {
     }
     if (request.method === "GET" && path === "/feeds/discover") {
       const target = url.searchParams.get("url") ?? "";
-      if (!target.startsWith("https://")) return error(400, "url_not_allowed", "not allowed");
+      if (!target.startsWith("https://"))
+        return respond("/feeds/discover", "get", 400, errorBody("url_not_allowed", "not allowed"));
       const candidates = this.discoverable.get(target);
-      if (candidates === undefined) return error(422, "fetch_failed", "could not fetch");
-      return json(200, { candidates });
+      if (candidates === undefined)
+        return respond("/feeds/discover", "get", 422, errorBody("fetch_failed", "could not fetch"));
+      return respond("/feeds/discover", "get", 200, { candidates });
     }
     if (request.method === "GET" && path === "/feeds/preview") {
-      if (!this.previewSupported) return error(404, "not_found", "not found");
+      if (!this.previewSupported) return failure(404, "not_found", "not found");
       const target = url.searchParams.get("url") ?? "";
-      if (!target.startsWith("https://")) return error(400, "url_not_allowed", "not allowed");
+      if (!target.startsWith("https://"))
+        return respond("/feeds/preview", "get", 400, errorBody("url_not_allowed", "not allowed"));
       await this.previewGate;
       const candidate = this.discoverable.get(target)?.[0];
-      if (candidate !== undefined) return json(200, { kind: "feed", feed: candidate, page: null });
+      if (candidate !== undefined)
+        return respond("/feeds/preview", "get", 200, { kind: "feed", feed: candidate, page: null });
       if (this.fetchable.has(target)) {
         const title = this.fetchable.get(target) ?? null;
-        return json(200, { kind: "feed", feed: { url: target, title }, page: null });
+        return respond("/feeds/preview", "get", 200, {
+          kind: "feed",
+          feed: { url: target, title },
+          page: null,
+        });
       }
       const preview = this.previewable.get(target);
-      if (preview === undefined) return error(422, "fetch_failed", "could not fetch");
-      if ("code" in preview) return error(preview.status, preview.code, "preview failed");
+      if (preview === undefined)
+        return respond("/feeds/preview", "get", 422, errorBody("fetch_failed", "could not fetch"));
+      if ("code" in preview) return failure(preview.status, preview.code, "preview failed");
       const sitemap = preview.sitemap ?? null;
       if (preview.articles.length === 0 && sitemap === null) {
-        return error(422, "no_articles", "no articles");
+        return respond("/feeds/preview", "get", 422, errorBody("no_articles", "no articles"));
       }
       if (!this.sitemapPreviewSupported) {
         const { sitemap: _, ...older } = preview;
-        return json(200, { kind: "page", feed: null, page: older });
+        return olderSendoResponse("/feeds/preview", "get", 200, {
+          kind: "page",
+          feed: null,
+          page: older,
+        });
       }
-      return json(200, { kind: "page", feed: null, page: { ...preview, sitemap } });
+      return respond("/feeds/preview", "get", 200, {
+        kind: "page",
+        feed: null,
+        page: { ...preview, sitemap },
+      });
     }
     if (request.method === "POST" && path === "/opml") {
       const xml = await request.text();
       this.opmlImports.push(xml);
       const accepted = (xml.match(/xmlUrl=/g) ?? []).length;
-      return json(202, { accepted, skippedCount: 0, skipped: [] });
+      return respond("/opml", "post", 202, { accepted, skippedCount: 0, skipped: [] });
     }
     const body = request.body === null ? {} : ((await request.json()) as Record<string, unknown>);
     if (path.startsWith("/settings/")) {
-      if (!this.settingsSupported) return error(404, "not_found", "not found");
+      if (!this.settingsSupported) return failure(404, "not_found", "not found");
       return this.#settings(request.method, path.slice("/settings/".length), body);
     }
     if (this.workspacesSupported && (path === "/workspaces" || path.startsWith("/workspaces/"))) {
@@ -1941,19 +2025,29 @@ export class FakeSendo {
         ? (body.workspaceId as string | null | undefined)
         : undefined;
       if (typeof workspaceId === "string" && this.workspaces.get(workspaceId)?.deletedAt !== null) {
-        return error(400, "workspace_not_found", "workspace does not exist");
+        return respond(
+          "/feeds",
+          "post",
+          400,
+          errorBody("workspace_not_found", "workspace does not exist"),
+        );
       }
       const requestedUrl = String(body.url ?? "");
       const folderId = (body.folderId as string | null | undefined) ?? null;
       if (folderId !== null && this.folders.get(folderId)?.deletedAt !== null) {
-        return error(400, "folder_not_found", "folder does not exist");
+        return respond(
+          "/feeds",
+          "post",
+          400,
+          errorBody("folder_not_found", "folder does not exist"),
+        );
       }
       // フィードが見つからなければ、プレビューと同じく一覧のページとして読み、そのフィードを購読する
       const listPage = this.fetchable.has(requestedUrl)
         ? undefined
         : this.previewable.get(requestedUrl);
       if (listPage !== undefined && "code" in listPage) {
-        return error(listPage.status, listPage.code, "could not read the list page");
+        return failure(listPage.status, listPage.code, "could not read the list page");
       }
       // 区切りを付けた購読は、プレビューが区切りの候補を返すときだけ受ける（sendo の
       // page-feed-sitemaps.md の 1）。フィードの鍵は、一覧のページと、並べ替えた区切りの組
@@ -1972,14 +2066,24 @@ export class FakeSendo {
               prefix.endsWith("/"),
           )
         ) {
-          return error(400, "invalid_request", "sitemapPrefixes: 1 to 5 paths");
+          return respond(
+            "/feeds",
+            "post",
+            400,
+            errorBody("invalid_request", "sitemapPrefixes: 1 to 5 paths"),
+          );
         }
         if (listPage === undefined || (listPage.sitemap ?? null) === null) {
-          return error(422, "sitemap_not_available", "the page offers no sitemap prefixes");
+          return respond(
+            "/feeds",
+            "post",
+            422,
+            errorBody("sitemap_not_available", "the page offers no sitemap prefixes"),
+          );
         }
         sitemapKey = [...new Set(prefixes as string[])].sort().join(" ");
       } else if (listPage?.articles.length === 0) {
-        return error(422, "no_articles", "no articles");
+        return respond("/feeds", "post", 422, errorBody("no_articles", "no articles"));
       }
       const feedUrl = listPage?.url ?? requestedUrl;
       const existing = [...this.feeds.values()].find(
@@ -1988,9 +2092,10 @@ export class FakeSendo {
           row.deletedAt === null &&
           (this.#sitemapKeys.get(row.id) ?? null) === sitemapKey,
       );
-      if (existing !== undefined) return json(200, { feed: this.#feedJson(existing) });
+      if (existing !== undefined)
+        return olderSendoResponse("/feeds", "post", 200, { feed: this.#feedJson(existing) });
       if (listPage === undefined && !this.fetchable.has(feedUrl)) {
-        return error(422, "feed_not_found", "no feed");
+        return respond("/feeds", "post", 422, errorBody("feed_not_found", "no feed"));
       }
       const pageTitle =
         (listPage === undefined ? this.fetchable.get(feedUrl) : listPage.title) ?? undefined;
@@ -2015,7 +2120,7 @@ export class FakeSendo {
         this.#sitemapKeys.set(created.id, sitemapKey);
         created.sitemap = { baselineAt: null, urlCount: null, prefixes: sitemapKey.split(" ") };
       }
-      return json(201, { feed: this.#feedJson(created) });
+      return olderSendoResponse("/feeds", "post", 201, { feed: this.#feedJson(created) });
     }
 
     const contentMatch = /^\/articles\/([^/]+)\/content$/.exec(path);
@@ -2023,28 +2128,59 @@ export class FakeSendo {
       const id = decodeURIComponent(contentMatch[1] ?? "");
       if (url.searchParams.get("source") === "page") {
         this.pageContentRequests.push(id);
-        if (!this.inbox.has(id)) return error(404, "not_found", "article does not exist");
+        if (!this.inbox.has(id))
+          return respond(
+            "/articles/{id}/content",
+            "get",
+            404,
+            errorBody("not_found", "article does not exist"),
+          );
         const html = this.pageContents.get(id);
         if (html === undefined) {
-          return error(404, "page_content_unavailable", "page content unavailable");
+          return respond(
+            "/articles/{id}/content",
+            "get",
+            404,
+            errorBody("page_content_unavailable", "page content unavailable"),
+          );
         }
-        return json(200, { html, source: "page" });
+        return respond("/articles/{id}/content", "get", 200, { html, source: "page" });
       }
       this.contentRequests.push(id);
       const row = this.inbox.get(id);
-      if (row === undefined) return error(404, "not_found", "article does not exist");
+      if (row === undefined)
+        return respond(
+          "/articles/{id}/content",
+          "get",
+          404,
+          errorBody("not_found", "article does not exist"),
+        );
       if (row.content === null || this.contentGone.has(id)) {
-        return error(404, "no_content", "article has no content");
+        return respond(
+          "/articles/{id}/content",
+          "get",
+          404,
+          errorBody("no_content", "article has no content"),
+        );
       }
-      return json(200, { html: row.content, source: this.contentSource });
+      return respond("/articles/{id}/content", "get", 200, {
+        html: row.content,
+        source: this.contentSource,
+      });
     }
 
     let match = /^\/articles\/([^/]+)$/.exec(path);
     if (request.method === "PATCH" && match !== null && match[1] !== "mark-read") {
       const row = this.inbox.get(decodeURIComponent(match[1] ?? ""));
-      if (row === undefined) return error(404, "not_found", "article does not exist");
+      if (row === undefined)
+        return respond(
+          "/articles/{id}",
+          "patch",
+          404,
+          errorBody("not_found", "article does not exist"),
+        );
       this.setArticleState(row.id, body as { read?: boolean; starred?: boolean });
-      return json(200, { article: { id: row.id } });
+      return respond("/articles/{id}", "patch", 200, { article: articleJson(row) });
     }
     if (request.method === "POST" && path === "/articles/mark-read") {
       return this.#markRead(body);
@@ -2060,53 +2196,79 @@ export class FakeSendo {
       // sendo の #48 と同じく、クライアントが決めた ID（小文字の UUID）を受ける
       this.folderRequests.push(body);
       const name = String(body.name ?? "").trim();
-      if (name === "") return error(400, "invalid_request", "name: empty");
+      if (name === "")
+        return respond("/folders", "post", 400, errorBody("invalid_request", "name: empty"));
       const id = body.id as string | undefined;
       if (id !== undefined && !UUID.test(id)) {
-        return error(400, "invalid_request", "id: not a lowercase UUID");
+        return respond(
+          "/folders",
+          "post",
+          400,
+          errorBody("invalid_request", "id: not a lowercase UUID"),
+        );
       }
       if (id !== undefined) {
         const same = this.folders.get(id);
         // 送り直し。作らずに、今のフォルダを返す
         if (same !== undefined && same.deletedAt === null) {
-          return json(200, { folder: folderJson(same) });
+          return respond("/folders", "post", 200, { folder: folderJson(same) });
         }
         // 消したフォルダか、ほかの人のフォルダの ID
         if (same !== undefined || this.foreignFolderIds.has(id)) {
-          return error(409, "folder_id_taken", "this folder id is taken");
+          return respond(
+            "/folders",
+            "post",
+            409,
+            errorBody("folder_id_taken", "this folder id is taken"),
+          );
         }
       }
       if (this.#folderByName(name) !== undefined) {
-        return error(409, "folder_exists", "a folder with this name exists");
+        return respond(
+          "/folders",
+          "post",
+          409,
+          errorBody("folder_exists", "a folder with this name exists"),
+        );
       }
-      return json(201, { folder: folderJson(this.createFolder(name, id)) });
+      return respond("/folders", "post", 201, { folder: folderJson(this.createFolder(name, id)) });
     }
     match = /^\/folders\/([^/]+)$/.exec(path);
     if (match !== null) {
       const folder = this.folders.get(decodeURIComponent(match[1] ?? ""));
       if (folder === undefined || folder.deletedAt !== null) {
-        return error(404, "not_found", "folder does not exist");
+        return respond(
+          "/folders/{id}",
+          "delete",
+          404,
+          errorBody("not_found", "folder does not exist"),
+        );
       }
       if (request.method === "PATCH") {
         const name = String(body.name ?? "").trim();
         const other = this.#folderByName(name);
         if (other !== undefined && other.id !== folder.id) {
-          return error(409, "folder_exists", "a folder with this name exists");
+          return respond(
+            "/folders/{id}",
+            "patch",
+            409,
+            errorBody("folder_exists", "a folder with this name exists"),
+          );
         }
         folder.name = name;
         folder.seq = this.#bump("folders");
-        return json(200, { folder: folderJson(folder) });
+        return respond("/folders/{id}", "patch", 200, { folder: folderJson(folder) });
       }
       if (request.method === "DELETE") {
         this.deleteFolder(folder.id);
-        return new Response(null, { status: 204 });
+        return respond("/folders/{id}", "delete", 204);
       }
     }
     match = /^\/feeds\/([^/]+)$/.exec(path);
     if (match !== null) {
       const feed = this.feeds.get(decodeURIComponent(match[1] ?? ""));
       if (feed === undefined || feed.deletedAt !== null) {
-        return error(404, "not_found", "feed does not exist");
+        return respond("/feeds/{id}", "delete", 404, errorBody("not_found", "feed does not exist"));
       }
       if (request.method === "PATCH") {
         const folderId = body.folderId as string | null | undefined;
@@ -2114,21 +2276,41 @@ export class FakeSendo {
           ? (body.workspaceId as string | null | undefined)
           : undefined;
         if (workspaceId !== undefined && body.subscriptionId !== feed.subscriptionId) {
-          return error(404, "not_found", "subscription does not exist");
+          return respond(
+            "/feeds/{id}",
+            "patch",
+            404,
+            errorBody("not_found", "subscription does not exist"),
+          );
         }
         if (
           typeof workspaceId === "string" &&
           this.workspaces.get(workspaceId)?.deletedAt !== null
         ) {
-          return error(400, "workspace_not_found", "workspace does not exist");
+          return respond(
+            "/feeds/{id}",
+            "patch",
+            400,
+            errorBody("workspace_not_found", "workspace does not exist"),
+          );
         }
         const displayName = body.displayName;
         const autoTagging = this.autoTaggingSupported ? body.autoTagging : undefined;
         if (autoTagging !== undefined && typeof autoTagging !== "boolean") {
-          return error(400, "invalid_request", "invalid subscription update");
+          return respond(
+            "/feeds/{id}",
+            "patch",
+            400,
+            errorBody("invalid_request", "invalid subscription update"),
+          );
         }
         if (typeof folderId === "string" && this.folders.get(folderId)?.deletedAt !== null) {
-          return error(400, "folder_not_found", "folder does not exist");
+          return respond(
+            "/feeds/{id}",
+            "patch",
+            400,
+            errorBody("folder_not_found", "folder does not exist"),
+          );
         }
         const name = typeof displayName === "string" ? displayName.trim() : displayName;
         if (
@@ -2140,7 +2322,12 @@ export class FakeSendo {
             name !== null &&
             (typeof name !== "string" || name.length === 0 || name.length > 200))
         ) {
-          return error(400, "invalid_request", "invalid subscription update");
+          return respond(
+            "/feeds/{id}",
+            "patch",
+            400,
+            errorBody("invalid_request", "invalid subscription update"),
+          );
         }
         if (folderId !== undefined) feed.folderId = folderId;
         if (workspaceId !== undefined) feed.workspaceId = workspaceId;
@@ -2153,20 +2340,20 @@ export class FakeSendo {
           autoTagging === feed.autoTagging;
         if (autoTagging !== undefined) feed.autoTagging = autoTagging;
         if (!unchanged) feed.seq = this.#bump("feeds");
-        return json(200, { feed: this.#feedJson(feed) });
+        return olderSendoResponse("/feeds/{id}", "patch", 200, { feed: this.#feedJson(feed) });
       }
       if (request.method === "DELETE") {
         this.unsubscribe(feed.id);
-        return new Response(null, { status: 204 });
+        return respond("/feeds/{id}", "delete", 204);
       }
     }
-    return error(404, "not_found", "Not Found");
-  };
+    return failure(404, "not_found", "Not Found");
+  }
 
   /** ベルの一覧・付ける・外す（sendo の docs/decisions/notifications.md の 5） */
-  async #bellRequest(request: Request, path: string): Promise<Response> {
+  async #bellRequest(request: Request, path: string): Promise<FakeResponse> {
     if (request.method === "GET" && path === "/bells") {
-      return json(200, { items: this.activeBells().map(bellJson) });
+      return respond("/bells", "get", 200, { items: this.activeBells().map(bellJson) });
     }
     if (request.method === "POST" && path === "/bells") {
       const body = (await request.json()) as Record<string, unknown>;
@@ -2184,68 +2371,84 @@ export class FakeSendo {
         (feedId !== undefined && typeof feedId !== "string") ||
         typeof words === "string"
       ) {
-        return error(400, "invalid_request", "invalid bell");
+        return respond("/bells", "post", 400, errorBody("invalid_request", "invalid bell"));
       }
       const feed = feedId === undefined ? undefined : this.feeds.get(feedId);
       if (feedId !== undefined && (feed === undefined || feed.deletedAt !== null)) {
-        return error(404, "not_found", "subscription does not exist");
+        return respond(
+          "/bells",
+          "post",
+          404,
+          errorBody("not_found", "subscription does not exist"),
+        );
       }
       const subscriptionId = feed?.subscriptionId ?? null;
       const same = this.activeBells().find(
         (row) =>
           row.subscriptionId === subscriptionId && row.matchKey === (words?.matchKey ?? null),
       );
-      if (same !== undefined) return json(200, { bell: bellJson(same) });
+      if (same !== undefined) return respond("/bells", "post", 200, { bell: bellJson(same) });
       if (this.activeBells().length >= this.maxBells) {
-        return error(409, "bell_limit_reached", "bell limit reached");
+        return respond(
+          "/bells",
+          "post",
+          409,
+          errorBody("bell_limit_reached", "bell limit reached"),
+        );
       }
       if (id !== undefined && this.bells.has(id)) {
-        return error(409, "bell_id_taken", "this bell id is taken");
+        return respond("/bells", "post", 409, errorBody("bell_id_taken", "this bell id is taken"));
       }
       const created = this.addBell({
         ...(feed === undefined ? {} : { feedId: feed.id }),
         ...(words === null ? {} : { words: words.words }),
         ...(id === undefined ? {} : { id }),
       });
-      return json(201, { bell: bellJson(created) });
+      return respond("/bells", "post", 201, { bell: bellJson(created) });
     }
     const match = /^\/bells\/([^/]+)$/.exec(path);
     if (request.method === "DELETE" && match !== null) {
       const row = this.bells.get(decodeURIComponent(match[1] ?? ""));
-      if (row === undefined) return error(404, "not_found", "bell does not exist");
+      if (row === undefined)
+        return respond("/bells/{id}", "delete", 404, errorBody("not_found", "bell does not exist"));
       this.removeBell(row.id);
-      return new Response(null, { status: 204 });
+      return respond("/bells/{id}", "delete", 204);
     }
-    return error(404, "not_found", "Not Found");
+    return failure(404, "not_found", "Not Found");
   }
 
   /**
    * 訳文を返す（sendo の GET /articles/{id}/translation）。訳した時刻のない記事は 404
    * （no_translation）
    */
-  async #getTranslation(id: string): Promise<Response> {
+  async #getTranslation(id: string): Promise<FakeResponse> {
     this.translationContentRequests.push(id);
     const row = this.inbox.get(id);
-    if (row === undefined) return error(404, "not_found", "article does not exist");
-    const translation = row.translation as {
-      title?: unknown;
-      summary?: unknown;
-      translatedAt?: unknown;
-      model?: unknown;
-      effort?: unknown;
-    } | null;
-    if (translation === null || typeof translation !== "object" || !translation.translatedAt) {
-      return error(404, "no_translation", "the article is not translated");
+    if (row === undefined)
+      return respond(
+        "/articles/{id}/translation",
+        "get",
+        404,
+        errorBody("not_found", "article does not exist"),
+      );
+    const translation = row.translation;
+    if (translation === null || !translation.translatedAt) {
+      return respond(
+        "/articles/{id}/translation",
+        "get",
+        404,
+        errorBody("no_translation", "the article is not translated"),
+      );
     }
     const content = this.translatedContents.get(id) ?? null;
-    const response = json(200, {
+    const response = respond("/articles/{id}/translation", "get", 200, {
       title: translation.title ?? null,
       summary: translation.summary ?? null,
       content,
       contentSource: content === null ? null : "page",
       // 訳したモデルと思考量は、差分同期で配る翻訳と同じもの（sendo の translation.md の 18）
-      model: typeof translation.model === "string" ? translation.model : "claude-test",
-      effort: typeof translation.effort === "string" ? translation.effort : null,
+      model: translation.model ?? "claude-test",
+      effort: translation.effort ?? null,
       translatedAt: translation.translatedAt,
     });
     const gate = this.translationResponseGate;
@@ -2259,26 +2462,47 @@ export class FakeSendo {
    * queued ／ untranslated、訳し直し（本文の retranslate）は translated で訳し直しの印のないときに、
    * translating にして 202。訳し終えるのは、テストが setTranslation で決める
    */
-  async #requestTranslation(id: string, body: Record<string, unknown>): Promise<Response> {
+  async #requestTranslation(id: string, body: Record<string, unknown>): Promise<FakeResponse> {
     const retranslation = body.retranslate === true;
     (retranslation ? this.retranslationRequests : this.translationRequests).push(id);
     await this.translationRequestGate;
     if (this.translationRequestError !== null) {
       const { status, code } = this.translationRequestError;
-      return error(status, code, "translation request failed");
+      return failure(status, code, "translation request failed");
     }
     const row = this.inbox.get(id);
-    if (row === undefined) return error(404, "not_found", "article does not exist");
-    const translation = row.translation as { status?: unknown; retranslated?: unknown } | null;
-    if (translation === null || typeof translation !== "object") {
-      return error(409, "translation_not_supported", "this article is not translated");
+    if (row === undefined)
+      return respond(
+        "/articles/{id}/translation",
+        "post",
+        404,
+        errorBody("not_found", "article does not exist"),
+      );
+    const translation = row.translation;
+    if (translation === null) {
+      return respond(
+        "/articles/{id}/translation",
+        "post",
+        409,
+        errorBody("translation_not_supported", "this article is not translated"),
+      );
     }
     if (retranslation) {
       if (translation.status !== "translated" || translation.retranslated === true) {
-        return error(409, "retranslation_not_allowed", "the article cannot be retranslated");
+        return respond(
+          "/articles/{id}/translation",
+          "post",
+          409,
+          errorBody("retranslation_not_allowed", "the article cannot be retranslated"),
+        );
       }
     } else if (translation.status !== "queued" && translation.status !== "untranslated") {
-      return error(409, "translation_exists", "the article is already translated");
+      return respond(
+        "/articles/{id}/translation",
+        "post",
+        409,
+        errorBody("translation_exists", "the article is already translated"),
+      );
     }
     // sendo は、訳せなかった理由を untranslated の記事にだけ付けて配る（sendo の translation.md の 17）。
     // 訳したモデルと思考量は、訳し直しの最中も、もとの訳文のもののまま（展開でそのまま残る）
@@ -2287,15 +2511,20 @@ export class FakeSendo {
       status: "translating",
       ...("failure" in translation && { failure: null }),
     });
-    return json(202, { status: "translating" });
+    return respond("/articles/{id}/translation", "post", 202, { status: "translating" });
   }
 
   /** まとめて既読（ID で、またはカーソルを境界に。sendo の POST /articles/mark-read） */
-  #markRead(body: Record<string, unknown>): Response {
+  #markRead(body: Record<string, unknown>): FakeResponse {
     this.markReadRequests.push(body);
     if (Array.isArray(body.ids)) {
       if (body.ids.length === 0 || body.ids.length > 90) {
-        return error(400, "invalid_request", "ids: 1 to 90 items");
+        return respond(
+          "/articles/mark-read",
+          "post",
+          400,
+          errorBody("invalid_request", "ids: 1 to 90 items"),
+        );
       }
       let updated = 0;
       for (const id of body.ids as string[]) {
@@ -2304,15 +2533,31 @@ export class FakeSendo {
         this.setArticleState(id, { read: true });
         updated += 1;
       }
-      return json(200, { updated });
+      return respond("/articles/mark-read", "post", 200, { updated });
     }
     if (typeof body.cursor !== "string") {
-      return error(400, "invalid_request", "until or cursor: required");
+      return respond(
+        "/articles/mark-read",
+        "post",
+        400,
+        errorBody("invalid_request", "until or cursor: required"),
+      );
     }
     const cursor = decodeCursor(body.cursor);
-    if (cursor === null) return error(400, "invalid_cursor", "cursor is invalid");
+    if (cursor === null)
+      return respond(
+        "/articles/mark-read",
+        "post",
+        400,
+        errorBody("invalid_cursor", "cursor is invalid"),
+      );
     if (!cursor.done) {
-      return error(400, "sync_incomplete", "sync until hasMore is false, then pass that cursor");
+      return respond(
+        "/articles/mark-read",
+        "post",
+        400,
+        errorBody("sync_incomplete", "sync until hasMore is false, then pass that cursor"),
+      );
     }
     const subscriptionIds = body.subscriptionIds;
     if (
@@ -2323,7 +2568,12 @@ export class FakeSendo {
         subscriptionIds.length > 90 ||
         ["all", "folderId", "feedId", "until"].some((key) => key in body))
     ) {
-      return error(400, "invalid_request", "invalid subscription scope");
+      return respond(
+        "/articles/mark-read",
+        "post",
+        400,
+        errorBody("invalid_request", "invalid subscription scope"),
+      );
     }
     const selected = new Set(Array.isArray(subscriptionIds) ? subscriptionIds : []);
     const inScope = (row: InboxRow): boolean => {
@@ -2344,7 +2594,7 @@ export class FakeSendo {
       this.setArticleState(row.id, { read: true });
       updated += 1;
     }
-    return json(200, { updated });
+    return respond("/articles/mark-read", "post", 200, { updated });
   }
 
   #folderByName(name: string): FolderRow | undefined {
@@ -2352,10 +2602,10 @@ export class FakeSendo {
   }
 
   /** アクセストークンの発行・一覧・取り消し（sendo の src/api/tokens.ts と同じ決まり） */
-  async #tokens(request: Request, path: string): Promise<Response> {
+  async #tokens(request: Request, path: string): Promise<FakeResponse> {
     if (request.method === "GET" && path === "/tokens") {
       const items = [...this.tokens.values()].sort((a, b) => b.createdAt - a.createdAt);
-      return json(200, { items: items.map(tokenJson) });
+      return respond("/tokens", "get", 200, { items: items.map(tokenJson) });
     }
     if (request.method === "POST" && path === "/tokens") {
       const body = (await request.json()) as {
@@ -2365,12 +2615,22 @@ export class FakeSendo {
       };
       const name = typeof body.name === "string" ? body.name.trim() : "";
       if (name.length < 1 || name.length > 100) {
-        return error(400, "invalid_request", "name must be 1 to 100 characters");
+        return respond(
+          "/tokens",
+          "post",
+          400,
+          errorBody("invalid_request", "name must be 1 to 100 characters"),
+        );
       }
       const purpose = body.purpose === "mcp" ? "mcp" : "reader";
       const asked = Array.isArray(body.scopes) ? (body.scopes as string[]) : null;
       if (purpose === "reader" && asked !== null) {
-        return error(400, "invalid_request", "scopes are only for mcp tokens");
+        return respond(
+          "/tokens",
+          "post",
+          400,
+          errorBody("invalid_request", "scopes are only for mcp tokens"),
+        );
       }
       const scopes: FakeToken["scopes"] =
         purpose === "reader"
@@ -2389,25 +2649,45 @@ export class FakeSendo {
         secret: `sendo_${id}_secret`,
       };
       this.tokens.set(id, token);
-      return json(201, { token: token.secret, accessToken: tokenJson(token) });
+      return respond("/tokens", "post", 201, {
+        token: token.secret,
+        accessToken: tokenJson(token),
+      });
     }
     const id = decodeURIComponent(path.slice("/tokens/".length));
     if (request.method === "DELETE" && this.tokens.delete(id))
-      return new Response(null, { status: 204 });
-    return error(404, "not_found", "token not found");
+      return respond("/tokens/{id}", "delete", 204);
+    return respond("/tokens/{id}", "delete", 404, errorBody("not_found", "token not found"));
   }
 
   /** OAuth の許可の画面の確かめ（check）と決定（decide）。sendo の src/api/oauth.ts と同じ形 */
-  async #authorize(request: Request, path: string): Promise<Response> {
-    if (!this.oauthEnabled) return error(404, "oauth_disabled", "OAuth is not configured");
+  async #authorize(request: Request, path: string): Promise<FakeResponse> {
+    if (!this.oauthEnabled)
+      return respond(
+        "/oauth/authorize/check",
+        "post",
+        404,
+        errorBody("oauth_disabled", "OAuth is not configured"),
+      );
     const body = (await request.json()) as { query?: unknown; approved?: unknown };
     const params = new URLSearchParams(typeof body.query === "string" ? body.query : "");
     const clientId = params.get("client_id") ?? "";
     const client = this.oauthClients.get(clientId);
-    if (client === undefined) return error(400, "invalid_client", "unknown client");
+    if (client === undefined)
+      return respond(
+        "/oauth/authorize/check",
+        "post",
+        400,
+        errorBody("invalid_client", "unknown client"),
+      );
     const redirectUri = params.get("redirect_uri") ?? "";
     if (!client.redirectUris.includes(redirectUri)) {
-      return error(400, "invalid_redirect_uri", "redirect_uri is not registered");
+      return respond(
+        "/oauth/authorize/check",
+        "post",
+        400,
+        errorBody("invalid_redirect_uri", "redirect_uri is not registered"),
+      );
     }
     const state = params.get("state");
     const back = (values: Record<string, string>) => {
@@ -2418,7 +2698,7 @@ export class FakeSendo {
       return url.href;
     };
     if (params.get("response_type") !== "code") {
-      return json(400, {
+      return respond("/oauth/authorize/check", "post", 400, {
         error: { code: "unsupported_response_type", message: "response_type must be code" },
         redirectTo: back({ error: "unsupported_response_type" }),
       });
@@ -2428,7 +2708,7 @@ export class FakeSendo {
       : ["read"];
     if (path === "/oauth/authorize/check") {
       const url = new URL(redirectUri);
-      return json(200, {
+      return respond("/oauth/authorize/check", "post", 200, {
         client: {
           id: clientId,
           name: client.name,
@@ -2442,7 +2722,9 @@ export class FakeSendo {
       });
     }
     if (body.approved !== true) {
-      return json(200, { redirectTo: back({ error: "access_denied" }) });
+      return respond("/oauth/authorize/decide", "post", 200, {
+        redirectTo: back({ error: "access_denied" }),
+      });
     }
     const grant = this.addGrant({
       clientId,
@@ -2450,14 +2732,16 @@ export class FakeSendo {
       clientKind: client.kind,
       scopes,
     });
-    return json(200, { redirectTo: back({ code: `code-${grant.id}` }) });
+    return respond("/oauth/authorize/decide", "post", 200, {
+      redirectTo: back({ code: `code-${grant.id}` }),
+    });
   }
 
   /** OAuth で出した許可の一覧・取り消し */
-  #grants(request: Request, path: string): Response {
+  #grants(request: Request, path: string): FakeResponse {
     if (request.method === "GET" && path === "/oauth/grants") {
       const items = [...this.grants.values()].sort((a, b) => b.createdAt - a.createdAt);
-      return json(200, {
+      return respond("/oauth/grants", "get", 200, {
         items: items.map((grant) => ({
           ...grant,
           createdAt: iso(grant.createdAt),
@@ -2467,8 +2751,8 @@ export class FakeSendo {
     }
     const id = decodeURIComponent(path.slice("/oauth/grants/".length));
     if (request.method === "DELETE" && this.grants.delete(id))
-      return new Response(null, { status: 204 });
-    return error(404, "not_found", "grant not found");
+      return respond("/oauth/grants/{id}", "delete", 204);
+    return respond("/oauth/grants/{id}", "delete", 404, errorBody("not_found", "grant not found"));
   }
 
   /**
@@ -2476,44 +2760,47 @@ export class FakeSendo {
    * セッションを作ってクッキーを置き、returnTo に戻す。loginUser が null なら
    * /?login_error=not_allowed に戻す
    */
-  #login(returnTo: string | null, previous: string | null): Response {
+  #login(returnTo: string | null, previous: string | null): FakeResponse {
     if (this.loginUser === null) {
-      return new Response(null, {
-        status: 302,
-        headers: { location: "/?login_error=not_allowed" },
+      return respond("/auth/{provider}/login", "get", 302, null, {
+        location: "/?login_error=not_allowed",
       });
     }
     if (previous !== null) this.#endSession(previous);
     const value = this.createSession(this.loginUser);
     const target =
       returnTo?.startsWith("/") === true && !returnTo.startsWith("//") ? returnTo : "/";
-    return new Response(null, {
-      status: 302,
-      headers: {
-        location: target,
-        "set-cookie": `${SESSION_COOKIE}=${value}; Path=/; Secure; HttpOnly; SameSite=Lax`,
-      },
+    return respond("/auth/{provider}/login", "get", 302, null, {
+      location: target,
+      "set-cookie": `${SESSION_COOKIE}=${value}; Path=/; Secure; HttpOnly; SameSite=Lax`,
     });
   }
 
-  async #pushRequest(request: Request, path: string, session: string): Promise<Response> {
-    if (this.push === "unsupported") return error(404, "not_found", "not found");
+  async #pushRequest(request: Request, path: string, session: string): Promise<FakeResponse> {
+    if (this.push === "unsupported") return failure(404, "not_found", "not found");
     if (request.method === "GET" && path === "/push") {
-      return json(
+      return respond(
+        "/push",
+        "get",
         200,
         this.push === "available"
           ? { available: true, publicKey: this.pushPublicKey }
           : { available: false, publicKey: null },
       );
     }
-    if (path !== "/push/registration") return error(404, "not_found", "not found");
+    if (path !== "/push/registration") return failure(404, "not_found", "not found");
     if (request.method === "DELETE") {
       this.pushRegistrations.delete(session);
-      return new Response(null, { status: 204 });
+      return respond("/push/registration", "delete", 204);
     }
-    if (request.method !== "PUT") return error(405, "method_not_allowed", "method not allowed");
+    if (request.method !== "PUT") return failure(405, "method_not_allowed", "method not allowed");
     if (this.push !== "available") {
-      return error(501, "feature_unavailable", "Web Push is not configured");
+      return respond(
+        "/push/registration",
+        "put",
+        501,
+        errorBody("feature_unavailable", "Web Push is not configured"),
+      );
     }
     const body = (await request.json()) as Partial<PushRegistrationRow> | null;
     const { endpoint, keys } = body ?? {};
@@ -2523,7 +2810,12 @@ export class FakeSendo {
       typeof keys?.p256dh !== "string" ||
       typeof keys.auth !== "string"
     ) {
-      return error(400, "invalid_request", "invalid push registration");
+      return respond(
+        "/push/registration",
+        "put",
+        400,
+        errorBody("invalid_request", "invalid push registration"),
+      );
     }
     // 1 つのエンドポイントに登録は 1 つ（ほかのセッションの同じエンドポイントは外れる）
     for (const [other, row] of this.pushRegistrations) {
@@ -2533,20 +2825,25 @@ export class FakeSendo {
       endpoint,
       keys: { p256dh: keys.p256dh, auth: keys.auth },
     });
-    return new Response(null, { status: 204 });
+    return respond("/push/registration", "put", 204);
   }
 
-  #settings(method: string, deviceType: string, body: Record<string, unknown>): Response {
+  #settings(method: string, deviceType: string, body: Record<string, unknown>): FakeResponse {
     if (!DEVICE_TYPES.has(deviceType)) {
-      return error(400, "invalid_request", "deviceType: mobile or desktop");
+      return respond(
+        "/settings/{deviceType}",
+        "get",
+        400,
+        errorBody("invalid_request", "deviceType: mobile or desktop"),
+      );
     }
     if (method === "GET") {
       const items = Object.entries(this.settingsOf(deviceType))
         .sort(([a], [b]) => (a < b ? -1 : 1))
         .map(([name, value]) => ({ name, value }));
-      return json(200, { items });
+      return respond("/settings/{deviceType}", "get", 200, { items });
     }
-    if (method !== "PATCH") return error(404, "not_found", "not found");
+    if (method !== "PATCH") return failure(404, "not_found", "not found");
     this.settingsRequests.push({ deviceType, body });
     const put = (body.put ?? []) as { name: string; value: unknown }[];
     const remove = (body.remove ?? []) as string[];
@@ -2563,17 +2860,27 @@ export class FakeSendo {
           new TextEncoder().encode(JSON.stringify(item.value)).length > 8192,
       )
     ) {
-      return error(400, "invalid_request", "invalid settings");
+      return respond(
+        "/settings/{deviceType}",
+        "patch",
+        400,
+        errorBody("invalid_request", "invalid settings"),
+      );
     }
     // 消すほうを先に済ませる。上限を超えるなら、置くほうは 1 つも置かない
     for (const name of remove) this.removeSetting(deviceType, name);
     const current = this.settingsOf(deviceType);
     const added = put.filter((item) => !(item.name in current)).length;
     if (Object.keys(current).length + added > this.maxSettings) {
-      return error(409, "settings_full", "too many settings");
+      return respond(
+        "/settings/{deviceType}",
+        "patch",
+        409,
+        errorBody("settings_full", "too many settings"),
+      );
     }
     for (const item of put) this.putSetting(deviceType, item.name, item.value);
-    return new Response(null, { status: 204 });
+    return respond("/settings/{deviceType}", "patch", 204);
   }
 
   #feedJson(feed: FeedRow) {
@@ -2588,12 +2895,14 @@ export class FakeSendo {
     };
   }
 
-  #workspaceRequest(method: string, path: string, body: Record<string, unknown>): Response {
+  #workspaceRequest(method: string, path: string, body: Record<string, unknown>): FakeResponse {
     const active = [...this.workspaces.values()].filter(
       (workspace) => workspace.deletedAt === null,
     );
     if (method === "GET")
-      return json(200, { items: active.map((row) => this.#workspaceJson(row)) });
+      return olderSendoResponse("/workspaces", "get", 200, {
+        items: active.map((row) => this.#workspaceJson(row)),
+      });
     const name = String(body.name ?? "").trim();
     const id =
       method === "POST"
@@ -2602,7 +2911,12 @@ export class FakeSendo {
     const current = active.find((workspace) => workspace.id === id);
     if (method === "DELETE") {
       if (id === this.workspaceDefaultId) {
-        return error(409, "workspace_is_default", "workspace is the default");
+        return respond(
+          "/workspaces/{id}",
+          "delete",
+          409,
+          errorBody("workspace_is_default", "workspace is the default"),
+        );
       }
       if (current !== undefined) {
         if (
@@ -2610,33 +2924,69 @@ export class FakeSendo {
             (feed) => feed.deletedAt === null && feed.workspaceId === id,
           )
         ) {
-          return error(409, "workspace_not_empty", "subscriptions remain");
+          return respond(
+            "/workspaces/{id}",
+            "delete",
+            409,
+            errorBody("workspace_not_empty", "subscriptions remain"),
+          );
         }
         current.deletedAt = this.now;
         current.seq = this.#bump("workspaces");
       }
-      return new Response(null, { status: 204 });
+      return respond("/workspaces/{id}", "delete", 204);
     }
     if (method === "PATCH" && body.isDefault === true && this.workspaceDefaultId !== null) {
-      if (current === undefined) return error(404, "not_found", "workspace does not exist");
+      if (current === undefined)
+        return respond(
+          "/workspaces/{id}",
+          "patch",
+          404,
+          errorBody("not_found", "workspace does not exist"),
+        );
       this.setDefaultWorkspace(id);
-      return json(200, { workspace: this.#workspaceJson(current) });
+      return olderSendoResponse("/workspaces/{id}", "patch", 200, {
+        workspace: this.#workspaceJson(current),
+      });
     }
     if (name === "" || name.length > 200 || !UUID.test(id))
-      return error(400, "invalid_request", "invalid workspace");
+      return respond(
+        "/workspaces/{id}",
+        "patch",
+        400,
+        errorBody("invalid_request", "invalid workspace"),
+      );
     if (method === "POST" && current !== undefined)
-      return json(200, { workspace: this.#workspaceJson(current) });
+      return olderSendoResponse("/workspaces", "post", 200, {
+        workspace: this.#workspaceJson(current),
+      });
     if (active.some((workspace) => workspace.name === name && workspace.id !== id)) {
-      return error(409, "workspace_exists", "duplicate workspace");
+      return respond(
+        "/workspaces/{id}",
+        "patch",
+        409,
+        errorBody("workspace_exists", "duplicate workspace"),
+      );
     }
     if (method === "POST") {
-      if (this.workspaces.has(id)) return error(409, "workspace_id_taken", "id taken");
-      return json(201, { workspace: this.#workspaceJson(this.createWorkspace(name, id)) });
+      if (this.workspaces.has(id))
+        return respond("/workspaces", "post", 409, errorBody("workspace_id_taken", "id taken"));
+      return olderSendoResponse("/workspaces", "post", 201, {
+        workspace: this.#workspaceJson(this.createWorkspace(name, id)),
+      });
     }
-    if (current === undefined) return error(404, "not_found", "workspace does not exist");
+    if (current === undefined)
+      return respond(
+        "/workspaces/{id}",
+        "patch",
+        404,
+        errorBody("not_found", "workspace does not exist"),
+      );
     current.name = name;
     current.seq = this.#bump("workspaces");
-    return json(200, { workspace: this.#workspaceJson(current) });
+    return olderSendoResponse("/workspaces/{id}", "patch", 200, {
+      workspace: this.#workspaceJson(current),
+    });
   }
 
   #sync(
@@ -2646,7 +2996,7 @@ export class FakeSendo {
     userId: string,
     includeBells: boolean,
     includeTags = false,
-  ): Response {
+  ): FakeResponse {
     const cursor = rawCursor === null ? null : decodeCursor(rawCursor);
     if (
       (rawCursor !== null && cursor === null) ||
@@ -2664,7 +3014,12 @@ export class FakeSendo {
               (cursor.articleTags !== undefined &&
                 cursor.articleTags < this.#purgedUpTo.articleTags)))))
     ) {
-      return error(400, "invalid_cursor", "cursor is invalid; start over without it");
+      return respond(
+        "/sync",
+        "get",
+        400,
+        errorBody("invalid_cursor", "cursor is invalid; start over without it"),
+      );
     }
 
     // 設定の位置を持たない古いカーソルには、設定だけを最初から送る（全体の同期し直しはさせない）
@@ -2817,15 +3172,20 @@ export class FakeSendo {
       delete next.articleTags;
     }
 
-    return json(200, {
+    return olderSendoResponse("/sync", "get", 200, {
       cursor: encodeCursor(next),
       hasMore,
       ...(this.settingsSupported
         ? {
             settings: page.settings.map((row) =>
               row.deleted
-                ? { deviceType: row.deviceType, name: row.name, deleted: true }
-                : { deviceType: row.deviceType, name: row.name, value: row.value, deleted: false },
+                ? { deviceType: row.deviceType, name: row.name, deleted: true as const }
+                : {
+                    deviceType: row.deviceType,
+                    name: row.name,
+                    value: row.value,
+                    deleted: false as const,
+                  },
             ),
           }
         : {}),
@@ -2833,30 +3193,36 @@ export class FakeSendo {
         ? {
             savedPages: page.savedPages.map((row) =>
               row.deleted
-                ? { id: row.id, deleted: true }
-                : { ...savedPageJson(row), deleted: false },
+                ? { id: row.id, deleted: true as const }
+                : { ...savedPageJson(row), deleted: false as const },
             ),
           }
         : {}),
       ...(includeTags && {
         tags: page.tags.map((row) =>
-          row.deleted ? { id: row.id, deleted: true } : { ...tagJson(row), deleted: false },
+          row.deleted
+            ? { id: row.id, deleted: true as const }
+            : { ...tagJson(row), deleted: false as const },
         ),
         articleTags: page.articleTags.map((row) =>
-          row.deleted ? { id: row.id, deleted: true } : { ...articleTagJson(row), deleted: false },
+          row.deleted
+            ? { id: row.id, deleted: true as const }
+            : { ...articleTagJson(row), deleted: false as const },
         ),
       }),
       ...(includeBells && {
         bells: page.bells.map((row) =>
-          row.deleted ? { id: row.id, deleted: true } : { ...bellJson(row), deleted: false },
+          row.deleted
+            ? { id: row.id, deleted: true as const }
+            : { ...bellJson(row), deleted: false as const },
         ),
       }),
       ...(includeWorkspaces && {
         ...(this.defaultWorkspaceOnSubscribe && { defaultWorkspaceOnSubscribe: true }),
         workspaces: page.workspaces.map((row) =>
           row.deletedAt === null
-            ? { ...this.#workspaceJson(row), deleted: false }
-            : { id: row.id, deleted: true },
+            ? { ...this.#workspaceJson(row), deleted: false as const }
+            : { id: row.id, deleted: true as const },
         ),
       }),
       folders: page.folders.map((row) => ({
@@ -2885,7 +3251,7 @@ export class FakeSendo {
       })),
       articles: page.articles.map((item) =>
         "removed" in item
-          ? { id: item.removed, deleted: true }
+          ? { id: item.removed, deleted: true as const }
           : {
               id: item.row.id,
               feedId: item.row.feedId,
@@ -2900,33 +3266,39 @@ export class FakeSendo {
               readAt: item.row.readAt === null ? null : iso(item.row.readAt),
               starredAt: item.row.starredAt === null ? null : iso(item.row.starredAt),
               ...(this.omitTranslation ? {} : { translation: item.row.translation }),
-              deleted: false,
+              deleted: false as const,
             },
       ),
     });
   }
 
   /** タグの候補の一覧、却下、タグを作る、タグを消す。ほかのパスなら null */
-  async #tagRequest(request: Request, path: string): Promise<Response | null> {
+  async #tagRequest(request: Request, path: string): Promise<FakeResponse | null> {
     const active = () => [...this.tags.values()].filter((row) => !row.deleted);
     if (request.method === "GET" && path === "/tags/candidates") {
       const names = new Set(active().map((row) => row.name.toLowerCase()));
       const items = this.tagCandidates
         .filter((item) => !this.tagRejections.has(item.key) && !names.has(item.key))
         .sort((a, b) => b.count - a.count || (a.key < b.key ? -1 : 1));
-      return json(200, { items, pending: 0 });
+      return respond("/tags/candidates", "get", 200, { items, pending: 0 });
     }
     if (request.method === "POST" && path === "/tags/rejections") {
       const body = (await request.json()) as { key?: unknown };
       if (typeof body.key !== "string" || body.key.trim() === "") {
-        return error(400, "invalid_key", "key is invalid");
+        return respond("/tags/rejections", "post", 400, errorBody("invalid_key", "key is invalid"));
       }
-      if (this.tagRejections.has(body.key)) return json(200, { created: false });
+      if (this.tagRejections.has(body.key))
+        return respond("/tags/rejections", "post", 200, { created: false });
       if (this.tagRejections.size >= this.maxTagRejections) {
-        return error(409, "tag_rejection_limit_reached", "too many rejections");
+        return respond(
+          "/tags/rejections",
+          "post",
+          409,
+          errorBody("tag_rejection_limit_reached", "too many rejections"),
+        );
       }
       this.tagRejections.add(body.key);
-      return json(200, { created: true });
+      return respond("/tags/rejections", "post", 200, { created: true });
     }
     if (request.method === "POST" && path === "/tags") {
       const body = (await request.json()) as {
@@ -2940,34 +3312,35 @@ export class FakeSendo {
         /[\p{Cc}]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/u;
       const name = typeof body.name === "string" ? body.name.trim() : "";
       if (name === "" || [...name].length > 64 || bad.test(name)) {
-        return error(400, "invalid_request", "bad name");
+        return respond("/tags", "post", 400, errorBody("invalid_request", "bad name"));
       }
       if (body.description !== undefined && typeof body.description !== "string") {
-        return error(400, "invalid_request", "bad description");
+        return respond("/tags", "post", 400, errorBody("invalid_request", "bad description"));
       }
       const description = (body.description ?? "").trim();
       if ([...description].length > 140 || bad.test(description)) {
-        return error(400, "invalid_request", "bad description");
+        return respond("/tags", "post", 400, errorBody("invalid_request", "bad description"));
       }
       const same = active().find((row) => row.name.toLowerCase() === name.toLowerCase());
-      if (same !== undefined) return json(200, { tag: tagJson(same) });
+      if (same !== undefined) return respond("/tags", "post", 200, { tag: tagJson(same) });
       if (active().length >= this.maxTags) {
-        return error(409, "tag_limit_reached", "too many tags");
+        return respond("/tags", "post", 409, errorBody("tag_limit_reached", "too many tags"));
       }
       const row = this.addTag(name, {
         description,
         ...(typeof body.id === "string" ? { id: body.id } : {}),
       });
-      return json(201, { tag: tagJson(row) });
+      return respond("/tags", "post", 201, { tag: tagJson(row) });
     }
     const deleting = /^\/tags\/([^/]+)$/.exec(path);
     if (request.method === "DELETE" && deleting !== null) {
       // 本人のタグがなければ 404。すでに消したタグにも 204（sendo の docs/decisions/tags.md の 6）
       const id = decodeURIComponent(deleting[1] ?? "");
       const row = this.tags.get(id);
-      if (row === undefined) return error(404, "not_found", "tag not found");
+      if (row === undefined)
+        return respond("/tags/{id}", "delete", 404, errorBody("not_found", "tag not found"));
       if (!row.deleted) this.deleteTag(id);
-      return new Response(null, { status: 204 });
+      return respond("/tags/{id}", "delete", 204);
     }
     return null;
   }
@@ -2976,17 +3349,28 @@ export class FakeSendo {
    * 記事のタグの手の付け外し（PUT）と取り消し（DELETE）。本人の有効なタグと、受信箱にある記事でなければ
    * 404。取り消しは、手で付け外しした行だけを自動に戻して消した印を付ける（それ以外は何もせず 204）
    */
-  async #articleTagRequest(request: Request, articleId: string, tagId: string): Promise<Response> {
+  async #articleTagRequest(
+    request: Request,
+    articleId: string,
+    tagId: string,
+  ): Promise<FakeResponse> {
     const tag = this.tags.get(tagId);
     if (tag === undefined || tag.deleted || !this.inbox.has(articleId)) {
-      return error(404, "not_found", "article or tag not found");
+      return respond(
+        "/articles/{id}/tags/{tagId}",
+        "put",
+        404,
+        errorBody("not_found", "article or tag not found"),
+      );
     }
     if (request.method === "PUT") {
       const body = (await request.json()) as { on?: unknown };
-      if (typeof body.on !== "boolean") return error(400, "invalid_request", "on is required");
+      if (typeof body.on !== "boolean") return failure(400, "invalid_request", "on is required");
       this.articleTagRequests.push(`PUT ${articleId} ${tagId} ${body.on ? "on" : "off"}`);
       const row = this.setArticleTag(articleId, tagId, { kind: "manual", on: body.on });
-      return json(200, { articleTag: articleTagJson(row) });
+      return respond("/articles/{id}/tags/{tagId}", "put", 200, {
+        articleTag: articleTagJson(row),
+      });
     }
     if (request.method === "DELETE") {
       this.articleTagRequests.push(`DELETE ${articleId} ${tagId}`);
@@ -2998,24 +3382,32 @@ export class FakeSendo {
         row.deleted = true;
         row.seq = this.#bump("articleTags");
       }
-      return new Response(null, { status: 204 });
+      return respond("/articles/{id}/tags/{tagId}", "delete", 204);
     }
-    return error(405, "method_not_allowed", "method not allowed");
+    return failure(405, "method_not_allowed", "method not allowed");
   }
 
   /**
    * GET /articles。tagId の絞り込みだけに答える（公開日時の新しい順）。記事の項目には、その記事の
    * 記事のタグ（手で外したものも）を付ける。カーソルは読んだ件数
    */
-  #listArticles(params: URLSearchParams): Response {
+  #listArticles(params: URLSearchParams): FakeResponse {
     const tagId = params.get("tagId");
-    if (tagId === null) return error(400, "invalid_request", "this fake answers only tagId");
+    if (tagId === null)
+      return respond(
+        "/articles",
+        "get",
+        400,
+        errorBody("invalid_request", "this fake answers only tagId"),
+      );
     const tag = this.tags.get(tagId);
-    if (tag === undefined || tag.deleted) return error(404, "not_found", "tag not found");
+    if (tag === undefined || tag.deleted)
+      return respond("/articles", "get", 404, errorBody("not_found", "tag not found"));
     const limit = Math.min(Number(params.get("limit") ?? "50"), 100);
     const rawCursor = params.get("cursor");
     const offset = rawCursor === null ? 0 : Number(/^o(\d+)$/.exec(rawCursor)?.[1] ?? Number.NaN);
-    if (Number.isNaN(offset)) return error(400, "invalid_cursor", "cursor is invalid");
+    if (Number.isNaN(offset))
+      return respond("/articles", "get", 400, errorBody("invalid_cursor", "cursor is invalid"));
     const live = [...this.articleTags.values()].filter((row) => !row.deleted);
     const tagged = new Set(
       live.filter((row) => row.tagId === tagId && row.on).map((row) => row.articleId),
@@ -3025,20 +3417,9 @@ export class FakeSendo {
       .sort((a, b) => b.publishedAt - a.publishedAt || (a.id < b.id ? 1 : -1));
     const taken = rows.slice(offset, offset + limit);
     const more = offset + limit < rows.length;
-    return json(200, {
+    return respond("/articles", "get", 200, {
       items: taken.map((row) => ({
-        id: row.id,
-        feedId: row.feedId,
-        url: row.url,
-        title: row.title,
-        summary: row.summary,
-        author: row.author,
-        thumbnailUrl: row.thumbnailUrl,
-        hasContent: row.content !== null,
-        publishedAt: iso(row.publishedAt),
-        receivedAt: iso(row.receivedAt),
-        readAt: row.readAt === null ? null : iso(row.readAt),
-        starredAt: row.starredAt === null ? null : iso(row.starredAt),
+        ...articleJson(row),
         translation: row.translation,
         tags: live.filter((t) => t.articleId === row.id).map(articleTagJson),
       })),
@@ -3064,6 +3445,24 @@ export class FakeSendo {
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/** 記事（sendo の Article の形） */
+function articleJson(row: InboxRow): components["schemas"]["Article"] {
+  return {
+    id: row.id,
+    feedId: row.feedId,
+    url: row.url,
+    title: row.title,
+    summary: row.summary,
+    author: row.author,
+    thumbnailUrl: row.thumbnailUrl,
+    hasContent: row.content !== null,
+    publishedAt: iso(row.publishedAt),
+    receivedAt: iso(row.receivedAt),
+    readAt: row.readAt === null ? null : iso(row.readAt),
+    starredAt: row.starredAt === null ? null : iso(row.starredAt),
+  };
+}
 
 function folderJson(row: FolderRow) {
   return { id: row.id, name: row.name, createdAt: iso(row.createdAt) };
@@ -3148,23 +3547,202 @@ function fakeSignature(original: string): string {
   return hash.toString(36).padStart(22, "0");
 }
 
-/** 画像の中継の失敗。JSON で、キャッシュさせない */
-function imageError(status: number, code: string): Response {
-  return new Response(JSON.stringify({ error: { code, message: code } }), {
-    status,
-    headers: { "content-type": "application/json", "cache-control": "no-store" },
-  });
+/**
+ * 画像の中継の失敗のうち、経路によらないもの（セッションがない）と、テストが決めた状態コード
+ * （imageStatus）。JSON で、キャッシュさせない
+ */
+function imageError(status: number, code: string): FakeResponse {
+  return failure(status, code, code, { "cache-control": "no-store" });
 }
 
-function json(status: number, body: unknown): Response {
+// --- 応答を作る関数 ---
+//
+// 経路の関数が返すのは FakeResponse だけにする。FakeResponse を作れるのは、OpenAPI の型で縛った
+// respond と、経路によらない失敗の failure と、わざと壊した応答の brokenResponse の 3 つだけ
+// （印の fakeResponse はこのファイルの外から見えない）。new Response(...) は FakeResponse にならない
+
+declare const fakeResponse: unique symbol;
+
+/** 偽の sendo の経路の関数が返す応答。respond、failure、brokenResponse だけが作る */
+export type FakeResponse = Response & { readonly [fakeResponse]: true };
+
+type HttpMethod = "get" | "put" | "post" | "delete" | "patch";
+type Path = keyof paths;
+/** その経路で OpenAPI に書いてあるメソッド */
+type MethodOf<P extends Path> = {
+  [M in HttpMethod]: paths[P][M] extends { responses: unknown } ? M : never;
+}[HttpMethod];
+type ResponsesOf<P extends Path, M extends MethodOf<P>> = paths[P][M] extends {
+  responses: infer R;
+}
+  ? R
+  : never;
+/** その経路とメソッドで OpenAPI に書いてある状態コード */
+type StatusOf<P extends Path, M extends MethodOf<P>> = Extract<keyof ResponsesOf<P, M>, number>;
+type ContentOf<P extends Path, M extends MethodOf<P>, S extends StatusOf<P, M>> = ResponsesOf<
+  P,
+  M
+>[S] extends { content: infer C }
+  ? C
+  : never;
+/** その経路・メソッド・状態コードの JSON の本文の型 */
+export type ResponseBody<P extends Path, M extends MethodOf<P>, S extends StatusOf<P, M>> =
+  ContentOf<P, M, S> extends { "application/json": infer B } ? B : never;
+type Schemas = components["schemas"];
+type RespondArgs<C> = [C] extends [never]
+  ? [body?: null, headers?: Record<string, string>]
+  : C extends { "application/json": infer B }
+    ? [body: B, headers?: Record<string, string>]
+    : [body: BodyInit, headers: Record<string, string> & { "content-type": string }];
+
+/**
+ * OpenAPI（src/api/schema.gen.ts）の、経路・メソッド・状態コードの応答を返す。中身のある応答は、
+ * application/json ならその型の値を JSON にし、ほかの形（画像など）は content-type を添えて
+ * そのまま返す。中身のない応答（204、302）は body を渡さない
+ */
+function respond<P extends Path, M extends MethodOf<P>, S extends StatusOf<P, M>>(
+  _path: P,
+  _method: M,
+  status: S,
+  ...[body, headers]: RespondArgs<ContentOf<P, M, S>>
+): FakeResponse {
+  const isJson = headers?.["content-type"] === undefined && body !== undefined && body !== null;
+  return new Response(isJson ? JSON.stringify(body) : (body as BodyInit | null | undefined), {
+    status,
+    headers: { ...(isJson && { "content-type": "application/json" }), ...headers },
+  }) as FakeResponse;
+}
+
+/** T（オブジェクトなら）の K の項目を省けるようにする。null などはそのまま */
+type Omittable<T, K extends PropertyKey> = T extends object
+  ? Omit<T, K & keyof T> & Partial<Pick<T, K & keyof T>>
+  : T;
+type ItemOf<T> = T extends readonly (infer U)[] ? U : never;
+/** 前の版の sendo が返さなかった、購読の項目（サイトマップ、ワークスペース、自動のタグ付け、取得の状態） */
+type OlderFeedField =
+  | "sitemap"
+  | "workspaceId"
+  | "subscriptionId"
+  | "autoTagging"
+  | "status"
+  | "lastErrorCode"
+  | "relocationCandidate";
+type FeedBody = ResponseBody<"/feeds", "post", 201>;
+type OlderFeedBody = { feed: Omittable<FeedBody["feed"], OlderFeedField> };
+type WorkspaceBody = ResponseBody<"/workspaces/{id}", "patch", 200>;
+type OlderWorkspaceBody = { workspace: Omittable<WorkspaceBody["workspace"], "isDefault"> };
+type SyncBody = ResponseBody<"/sync", "get", 200>;
+/**
+ * 記事の翻訳（sendo の docs/decisions/sync.md の 10）。あとから足された項目（訳し直しの印、訳せなかった
+ * 理由、モデル、思考量）は、前の版の sendo のふりで省ける。翻訳のない記事は null
+ */
+export type FakeTranslation = Omittable<
+  NonNullable<Schemas["SyncArticleTranslation"]>,
+  "retranslated" | "failure" | "model" | "effort"
+> | null;
+/** 偽の sendo が持つ標本（あとから足された項目を持たない） */
+type FakeAdminSample = ItemOf<OlderSendoBodies["/admin/samples"]["get"][200]["samples"]>;
+type PreviewBody = ResponseBody<"/feeds/preview", "get", 200>;
+
+/**
+ * 前の版の sendo のふり（フラグ）で、経路ごとに省いてよい項目。ここに書いた項目のほかは、今の
+ * OpenAPI のとおり必須のまま
+ */
+interface OlderSendoBodies {
+  "/me": { get: { 200: Omittable<ResponseBody<"/me", "get", 200>, "isAdmin"> } };
+  "/feeds": {
+    get: {
+      200: {
+        items: Omittable<ItemOf<ResponseBody<"/feeds", "get", 200>["items"]>, OlderFeedField>[];
+      };
+    };
+    post: { 200: OlderFeedBody; 201: OlderFeedBody };
+  };
+  "/feeds/{id}": { patch: { 200: OlderFeedBody } };
+  "/feeds/preview": {
+    get: { 200: Omit<PreviewBody, "page"> & { page: Omittable<PreviewBody["page"], "sitemap"> } };
+  };
+  "/workspaces": {
+    get: { 200: { items: OlderWorkspaceBody["workspace"][] } };
+    post: { 200: OlderWorkspaceBody; 201: OlderWorkspaceBody };
+  };
+  "/workspaces/{id}": { patch: { 200: OlderWorkspaceBody } };
+  "/activity/summary": {
+    get: { 200: Omittable<ResponseBody<"/activity/summary", "get", 200>, "workspaces"> };
+  };
+  /** 標本の、あとから足された項目（偽の sendo は持たない） */
+  "/admin/samples": {
+    get: {
+      200: Omit<ResponseBody<"/admin/samples", "get", 200>, "samples"> & {
+        samples: Omittable<
+          ItemOf<ResponseBody<"/admin/samples", "get", 200>["samples"]>,
+          "gaveUpRuns" | "feedActivity" | "externalCalls"
+        >[];
+      };
+    };
+  };
+  "/sync": {
+    get: {
+      200: Omittable<Omit<SyncBody, "feeds" | "articles" | "workspaces">, "settings"> & {
+        feeds: Omittable<ItemOf<SyncBody["feeds"]>, OlderFeedField>[];
+        articles: (
+          | (Omittable<Omit<Schemas["SyncInboxArticle"], "translation">, "hasContent"> & {
+              translation?: FakeTranslation;
+            })
+          | Schemas["SyncRemovedArticle"]
+        )[];
+        workspaces?: Omittable<ItemOf<NonNullable<SyncBody["workspaces"]>>, "isDefault">[];
+      };
+    };
+  };
+}
+
+/**
+ * 前の版の sendo のふりをする経路の応答。OlderSendoBodies に書いた項目だけを省ける（フラグで前の版の
+ * ふりをするときに省く）。ほかの項目は respond と同じく OpenAPI の型で縛る
+ */
+function olderSendoResponse<
+  P extends keyof OlderSendoBodies,
+  M extends keyof OlderSendoBodies[P],
+  S extends keyof OlderSendoBodies[P][M] & number,
+>(_path: P, _method: M, status: S, body: OlderSendoBodies[P][M][S]): FakeResponse {
   return new Response(JSON.stringify(body), {
     status,
     headers: { "content-type": "application/json" },
-  });
+  }) as FakeResponse;
 }
 
-function error(status: number, code: string, message: string): Response {
-  return json(status, { error: { code, message } });
+/** 誤りの応答の中身（sendo の Error の形） */
+function errorBody(code: string, message: string): components["schemas"]["Error"] {
+  return { error: { code, message } };
+}
+
+/**
+ * 経路によらない失敗。経路の前で断るもの（セッションがない、ほかのサイトから、経路がない、その版の
+ * sendo にない機能）と、テストが注入した失敗（failNext など）だけに使う。経路の決まった誤りは、
+ * respond に errorBody を渡す（その経路の OpenAPI に書いてある状態コードだけを返せる）
+ */
+function failure(
+  status: number,
+  code: string,
+  message: string,
+  headers?: Record<string, string>,
+): FakeResponse {
+  return new Response(JSON.stringify(errorBody(code, message)), {
+    status,
+    headers: { "content-type": "application/json", ...headers },
+  }) as FakeResponse;
+}
+
+/**
+ * わざと壊した応答（OpenAPI の形に合わない中身）を返す。型の外に出る、ただ 1 つの道。
+ * 壊れた応答を受けたときの振る舞いを試すテストだけが呼ぶ
+ */
+export function brokenResponse(status: number, body: unknown): FakeResponse {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json" },
+  }) as FakeResponse;
 }
 
 function encodeCursor(cursor: Cursor): string {

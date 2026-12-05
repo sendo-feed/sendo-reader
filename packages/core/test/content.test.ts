@@ -2,6 +2,7 @@ import { describe, expect, test, vi } from "vitest";
 import { ApiError, type Table } from "../src";
 import { MAX_CONTENT_LENGTH } from "../src/api/client";
 import { EVICTABLE_CONTENTS_SQL } from "../src/db/content";
+import { breakResponseBody } from "./broken-response";
 import { setup } from "./helpers";
 
 const contentRows = (db: Awaited<ReturnType<typeof setup>>["db"]) =>
@@ -163,7 +164,10 @@ describe("本文を取る", () => {
     const { server, core, feed, db } = await seeded();
     const article = server.deliver(feed.id, { content: "<p>本文</p>" });
     await core.sync();
-    (server as unknown as { contentSource: unknown }).contentSource = 1;
+    breakResponseBody(server, `GET /articles/${article.id}/content`, (body) => ({
+      ...body,
+      source: 1,
+    }));
     await expect(core.fetchArticleContent(article.id)).rejects.toMatchObject({ kind: "server" });
     expect(await contentRows(db)).toEqual([]);
   });

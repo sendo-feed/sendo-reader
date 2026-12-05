@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { FakeSendo, routeFakeSendo, signIn, USER } from "./fake-sendo";
+import { breakResponseBody, FakeSendo, routeFakeSendo, signIn, USER } from "./fake-sendo";
 import { type FakeUpdates, startFakeUpdates, type UpdatesConnection } from "./fake-updates";
 
 /**
@@ -58,11 +58,11 @@ test("開くとつなぎ、つながったときと知らせを受けたとき�
   await expect.poll(() => count(server, "GET /admin/health-events?limit=20")).toBe(2);
 
   // 知らせで、時計を進めずに読み直し、届いた値で出し直す
-  const body = server.defaultAdminStatus();
+  const body: Record<string, unknown> = server.defaultAdminStatus();
   body.backlogs = [
     { name: "new-mechanism", pending: 7, oldestPendingAt: null, lastProgressAt: null },
   ];
-  server.adminStatus = body;
+  breakResponseBody(server, "GET /admin/status", () => body);
   ws.send(JSON.stringify({ type: "status_changed" }));
   const backlogs = main.getByRole("table").first();
   await expect(backlogs.locator("tbody tr")).toHaveCount(1);

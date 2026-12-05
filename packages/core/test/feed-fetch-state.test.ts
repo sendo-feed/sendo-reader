@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { type Database, type Feed, ReaderCore } from "../src";
 import { migrate, SCHEMA_VERSION } from "../src/db/schema";
+import { breakSyncRows } from "./broken-response";
 import { FakeSendo, USER } from "./fake-sendo";
 import { openMemoryDb, setup } from "./helpers";
 
@@ -110,7 +111,11 @@ describe("同期で届いた取得の状態", () => {
   test("知らない status とコードは、文字のまま入る", async () => {
     const { server, core } = await setup();
     const feed = server.subscribe({ url: "https://a.example/feed" });
-    server.setFeedFetchState(feed.id, { status: "paused", lastErrorCode: "new_reason" });
+    server.setFeedFetchState(feed.id, { status: "failing", lastErrorCode: "network" });
+    // 知らない値は今の OpenAPI の外なので、応答を替えて渡す
+    breakSyncRows(server, "feeds", {
+      [feed.id]: { status: "paused", lastErrorCode: "new_reason" },
+    });
     await core.sync();
     expect((await feedById(core, feed.id))?.fetchState).toEqual({
       status: "paused",
@@ -123,7 +128,8 @@ describe("同期で届いた取得の状態", () => {
     const { server, core } = await setup();
     const feed = server.subscribe({ url: "https://a.example/feed" });
     await core.sync();
-    server.setFeedFetchState(feed.id, { status: 1 });
+    server.setFeedFetchState(feed.id, { status: "failing" });
+    breakSyncRows(server, "feeds", { [feed.id]: { status: 1 } });
     await expect(core.sync()).rejects.toMatchObject({ kind: "server" });
     expect((await feedById(core, feed.id))?.fetchState?.status).toBe("active");
   });
