@@ -135,14 +135,14 @@ describe("AGENTS.md の検査", () => {
     expect(noGit.stderr).toContain("git の追うファイルを読めない（git がない）");
   });
 
-  it("全体は 26,000 バイトちょうどなら通り、26,001 バイトなら落ちる", () => {
-    const passing = agents(["- 項目"], 26_000);
-    expect(Buffer.byteLength(passing)).toBe(26_000);
+  it("全体は 21,000 バイトちょうどなら通り、21,001 バイトなら落ちる", () => {
+    const passing = agents(["- 項目"], 21_000);
+    expect(Buffer.byteLength(passing)).toBe(21_000);
     expect(check(repositoryWith(passing)).status).toBe(0);
 
-    const result = check(repositoryWith(agents(["- 項目"], 26_001)));
+    const result = check(repositoryWith(agents(["- 項目"], 21_001)));
     expect(result.status).toBe(1);
-    expect(result.stderr).toContain("全体が 26001 バイト");
+    expect(result.stderr).toContain("全体が 21001 バイト");
   });
 
   it("地図が挙げるパスがなければ落ちる", () => {
@@ -224,8 +224,8 @@ describe("AGENTS.md の検査", () => {
 
   it("印を付けた項目も、全体の上限には数える", () => {
     const decided = `${item(700, "- 項目：")} ${marker("container", 3)}`;
-    const result = check(repositoryWith(agents([decided], 26_001)));
+    const result = check(repositoryWith(agents([decided], 21_001)));
     expect(result.status).toBe(1);
-    expect(result.stderr).toContain("全体が 26001 バイト");
+    expect(result.stderr).toContain("全体が 21001 バイト");
   });
 });

@@ -47,19 +47,19 @@ pnpm dev
 
 | コマンド | すること |
 |---|---|
-| `pnpm dev` | 画面の dev サーバーを動かす |
-| `pnpm check` | 型チェック、lint、テストをまとめて実行する（PR を出す前に） |
+| `pnpm dev` | 画面の dev サーバー（http://localhost:5173）を動かす。Sendo のパス（`apps/web/sendo-paths.ts` の一覧。本番と同じ。WebSocket の通知も）は、手元の Sendo（Sendo の `pnpm dev`、http://localhost:8787）に中継する。Sendo は Sendo の README のとおりに別に動かす |
+| `pnpm check` | 型チェック、lint、決定の参照の検査（`scripts/check-decision-refs.mjs`。sendo の決定への参照は、sendo の main を取る別のワークフロー `decision-refs.yml` で確かめる）、AGENTS.md の検査（`scripts/check-agents.mjs`）、テストをまとめて実行する（コミットの前に） |
 | `pnpm typecheck` | 型チェック（`.svelte` は svelte-check） |
 | `pnpm lint` | lint と整形の確認（Biome） |
-| `pnpm format` | 整形して、直せる lint の指摘を直す |
+| `pnpm format` | 整形して、直せる lint の指摘を直す（Biome。`.svelte` も対象） |
 | `pnpm test` | テスト（Vitest） |
 | `pnpm build` | 画面をビルドし、コンテナのサーバーを `apps/web/dist-server/server.mjs` にバンドルする |
-| `pnpm size` | ビルドのあとに、画面の JS とワーカーの JS・wasm の大きさが予算に収まるか確かめる |
-| `pnpm e2e` | 画面を通したテスト（Playwright。`pnpm build` のあとに） |
-| `pnpm --filter @sendo-reader/web start:server` | コンテナのサーバーを手元の Node で動かす（`pnpm build` のあとに。`SENDO_URL=http://localhost:8787` で手元の Sendo に中継する） |
-| `pnpm --filter @sendo-reader/web lighthouse` | 初回の読み込みを Lighthouse で測る |
-| `pnpm --filter @sendo-reader/core api:fetch` | 手元の Sendo から API の定義（OpenAPI）を写す |
-| `pnpm --filter @sendo-reader/core api:generate` | 写した定義から API の型を作る |
+| `pnpm size` | ビルドのあとに、画面のスレッドの JS（gzip 後 100KB）と、DB のワーカーの JS と wasm（550KB）が予算に収まるか確かめる |
+| `pnpm e2e` | 画面を通したテスト（Playwright。`pnpm build` のあとに）。仕組みは `apps/web/playwright.config.ts` の先頭 |
+| `pnpm --filter @sendo-reader/web start:server` | コンテナのサーバーを手元の Node で動かす（`pnpm build` のあとに。`SENDO_URL=http://localhost:8787` で手元の Sendo に中継する。`PORT` で受けるポートを変える。ほかの設定は `apps/web/server/main.ts` の先頭） |
+| `pnpm --filter @sendo-reader/web lighthouse` | 初回の読み込みを Lighthouse で測り、`apps/web/.lighthouseci/` に残す（上限はまだ決めていない）。手元では `CHROME_PATH` に Chromium の場所を渡す |
+| `pnpm --filter @sendo-reader/core api:fetch` | Sendo の API の定義（OpenAPI）を `packages/core/src/api/openapi.json` に写す。既定は手元の Sendo の `/api/v1/openapi.json`。`SENDO_OPENAPI` で、Sendo の `spec/openapi.json` などの別のファイルか URL を指せる（`packages/core/scripts/fetch-openapi.mjs`） |
+| `pnpm --filter @sendo-reader/core api:generate` | 写した定義から API の型（`schema.gen.ts`）を作る。Sendo の API が変わったら `api:fetch` と続けて実行し、両方をコミットする。生成したファイルは手で直さない（CI で食い違いを検査している） |
 
 ## 動かす
 
