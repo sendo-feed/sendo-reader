@@ -224,10 +224,19 @@ test("付属のデータが読めない（古い版のタブで index.html が�
       body: "<!doctype html><title>Sendo</title>",
     }),
   );
+  // 付属のデータを、版付きのパスのほかから取りにいかない
+  const stray: string[] = [];
+  page.on("request", (request) => {
+    const { pathname } = new URL(request.url());
+    if (/\.(bcmap|pfb|ttf|wasm|icc)$/.test(pathname) && !pathname.startsWith("/pdfjs/")) {
+      stray.push(pathname);
+    }
+  });
   const view = await open(page, context, seeded);
   await expect(drawn(view)).toHaveCount(1);
   expect(await blackPixels(view.locator(".pdf-page canvas"))).toBeGreaterThan(0);
   await expect(view.locator(".body")).toHaveCount(0);
+  expect(stray).toEqual([]);
 });
 
 test("多くのページの PDF では、見えているページと前後 1 ページだけを描き、離れたページの描画は捨てる", async ({

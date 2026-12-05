@@ -92,8 +92,8 @@ export async function openPdf(
 ): Promise<PdfDocument> {
   signal.throwIfAborted();
   const base = pdfDataBase(version);
-  const withData = await hasPdfData(base, signal);
-  signal.throwIfAborted();
+  // 確かめている間に、ワーカーを読み込んでおく
+  const checking = hasPdfData(base, signal);
   const worker = new Worker(trustedScriptUrl(workerUrl), { type: "module", name: "pdfjs" });
   const pdfWorker = new PDFWorker({ port: worker as never });
   let task: PDFDocumentLoadingTask | null = null;
@@ -114,6 +114,8 @@ export async function openPdf(
   worker.addEventListener("messageerror", onError);
   signal.addEventListener("abort", destroy, { once: true });
   try {
+    const withData = await checking;
+    signal.throwIfAborted();
     // PDF.js はバイト列を手放させる（ワーカーに移す）。画面が持つ PDF は残す
     task = getDocument({
       data: data.slice(),
@@ -127,7 +129,9 @@ export async function openPdf(
             iccUrl: `${base}${PDF_DATA_DIRS.iccUrl}/`,
           }
         : {}),
-      useWorkerFetch: true,
+      // 場所を渡さないときは、ワーカーに取らせない（ワーカーは場所がなくても null<ファイル名> を取りにいき、
+      // ないパスに返る index.html を付属のデータとして読む。画面のスレッドの取り方は、場所がなければ取らない）
+      useWorkerFetch: withData,
       // 埋め込んでいない標準の 14 のフォントは、付属の標準フォントをバイト列で読む。端末のフォントに任せると、
       // PDF.js は付属の標準フォントを URL（CSS の url()）で読もうとし、CSP の font-src（未設定）で止まる
       useSystemFonts: false,
