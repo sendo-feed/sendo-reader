@@ -143,7 +143,10 @@ export interface FakePreviewPage {
   } | null;
 }
 
-/** 購読の取得の状態（JSON の形のまま。知らない値や、形の違う値も試せるように unknown を許す） */
+/**
+ * 購読の取得の状態（OpenAPI の Feed の形）。知らない値や形の違う値は、breakSyncRows などで応答を
+ * 替えて試す
+ */
 export type FakeFetchState = Pick<
   components["schemas"]["Feed"],
   "status" | "lastErrorCode" | "relocationCandidate"
@@ -562,7 +565,7 @@ export class FakeSendo {
   readonly #failures: Failure[] = [];
   readonly #breaking = new Map<
     string,
-    (response: Response) => FakeResponse | Promise<FakeResponse>
+    (response: FakeResponse) => FakeResponse | Promise<FakeResponse>
   >();
   /** "hang-body" で止めた本文のうち、読み手に取り消されたものの数 */
   cancelledBodies = 0;
@@ -1371,7 +1374,7 @@ export class FakeSendo {
    */
   breakResponses(
     route: string,
-    rewrite: ((response: Response) => FakeResponse | Promise<FakeResponse>) | null,
+    rewrite: ((response: FakeResponse) => FakeResponse | Promise<FakeResponse>) | null,
   ): void {
     if (rewrite === null) this.#breaking.delete(route);
     else this.#breaking.set(route, rewrite);
@@ -2237,12 +2240,10 @@ export class FakeSendo {
     if (match !== null) {
       const folder = this.folders.get(decodeURIComponent(match[1] ?? ""));
       if (folder === undefined || folder.deletedAt !== null) {
-        return respond(
-          "/folders/{id}",
-          "delete",
-          404,
-          errorBody("not_found", "folder does not exist"),
-        );
+        const gone = errorBody("not_found", "folder does not exist");
+        return request.method === "PATCH"
+          ? respond("/folders/{id}", "patch", 404, gone)
+          : respond("/folders/{id}", "delete", 404, gone);
       }
       if (request.method === "PATCH") {
         const name = String(body.name ?? "").trim();
@@ -2268,7 +2269,10 @@ export class FakeSendo {
     if (match !== null) {
       const feed = this.feeds.get(decodeURIComponent(match[1] ?? ""));
       if (feed === undefined || feed.deletedAt !== null) {
-        return respond("/feeds/{id}", "delete", 404, errorBody("not_found", "feed does not exist"));
+        const gone = errorBody("not_found", "feed does not exist");
+        return request.method === "PATCH"
+          ? respond("/feeds/{id}", "patch", 404, gone)
+          : respond("/feeds/{id}", "delete", 404, gone);
       }
       if (request.method === "PATCH") {
         const folderId = body.folderId as string | null | undefined;
@@ -2830,12 +2834,10 @@ export class FakeSendo {
 
   #settings(method: string, deviceType: string, body: Record<string, unknown>): FakeResponse {
     if (!DEVICE_TYPES.has(deviceType)) {
-      return respond(
-        "/settings/{deviceType}",
-        "get",
-        400,
-        errorBody("invalid_request", "deviceType: mobile or desktop"),
-      );
+      const invalid = errorBody("invalid_request", "deviceType: mobile or desktop");
+      return method === "PATCH"
+        ? respond("/settings/{deviceType}", "patch", 400, invalid)
+        : respond("/settings/{deviceType}", "get", 400, invalid);
     }
     if (method === "GET") {
       const items = Object.entries(this.settingsOf(deviceType))
@@ -2950,23 +2952,23 @@ export class FakeSendo {
       });
     }
     if (name === "" || name.length > 200 || !UUID.test(id))
-      return respond(
-        "/workspaces/{id}",
-        "patch",
-        400,
-        errorBody("invalid_request", "invalid workspace"),
-      );
+      return method === "POST"
+        ? respond("/workspaces", "post", 400, errorBody("invalid_request", "invalid workspace"))
+        : respond(
+            "/workspaces/{id}",
+            "patch",
+            400,
+            errorBody("invalid_request", "invalid workspace"),
+          );
     if (method === "POST" && current !== undefined)
       return olderSendoResponse("/workspaces", "post", 200, {
         workspace: this.#workspaceJson(current),
       });
     if (active.some((workspace) => workspace.name === name && workspace.id !== id)) {
-      return respond(
-        "/workspaces/{id}",
-        "patch",
-        409,
-        errorBody("workspace_exists", "duplicate workspace"),
-      );
+      const duplicate = errorBody("workspace_exists", "duplicate workspace");
+      return method === "POST"
+        ? respond("/workspaces", "post", 409, duplicate)
+        : respond("/workspaces/{id}", "patch", 409, duplicate);
     }
     if (method === "POST") {
       if (this.workspaces.has(id))
