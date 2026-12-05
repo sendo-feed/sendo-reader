@@ -1,0 +1,14 @@
+{
+  "limit": 800,
+  "files": {
+    "apps/web/src/components/ArticleList.svelte": 1639,
+    "apps/web/src/components/ArticleView.svelte": 2468,
+    "apps/web/src/components/Sidebar.svelte": 919,
+    "apps/web/src/components/dashboard/IssuesContent.svelte": 820,
+    "apps/web/src/components/manage/Feeds.svelte": 847,
+    "apps/web/src/routes/Dashboard.svelte": 1014,
+    "apps/web/src/routes/Reader.svelte": 1348,
+    "packages/core/src/reader.ts": 2781,
+    "packages/core/src/sync/ops.ts": 988
+  }
+}
