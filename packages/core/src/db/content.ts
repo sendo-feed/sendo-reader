@@ -21,6 +21,11 @@ function contentTable(source: ContentSource): string {
 export interface StoredContent {
   html: string;
   source: string;
+  /**
+   * 全文の応答に PDF があることを示す項目が付いていた（docs/decisions/pdf.md の 1。PDF そのものは置かない）。
+   * 全文（page）だけ。フィードの本文では付かない
+   */
+  hasPdf?: boolean;
 }
 
 /**
@@ -32,8 +37,13 @@ export async function getStoredContent(
   articleId: string,
   source: ContentSource = "feed",
 ): Promise<{ hasContent: boolean; stored: StoredContent | null } | null> {
-  const [row] = await db.all<{ has_content: number; html: string | null; source: string | null }>(
-    `select a.has_content, c.html, c.source
+  const [row] = await db.all<{
+    has_content: number;
+    html: string | null;
+    source: string | null;
+    has_pdf: number | null;
+  }>(
+    `select a.has_content, c.html, c.source, ${source === "page" ? "c.has_pdf" : "null"} as has_pdf
      from articles a left join ${contentTable(source)} c on c.article_id = a.id
      where a.id = ?`,
     [articleId],
@@ -42,7 +52,13 @@ export async function getStoredContent(
   return {
     hasContent: source === "page" || row.has_content !== 0,
     stored:
-      row.html === null || row.source === null ? null : { html: row.html, source: row.source },
+      row.html === null || row.source === null
+        ? null
+        : {
+            html: row.html,
+            source: row.source,
+            ...(row.has_pdf !== null && row.has_pdf !== 0 ? { hasPdf: true } : {}),
+          },
   };
 }
 
@@ -54,14 +70,26 @@ export async function putStoredContent(
   now: number,
   source: ContentSource = "feed",
 ): Promise<boolean> {
-  const rows = await tx.all<{ article_id: string }>(
-    `insert into ${contentTable(source)} (article_id, html, source, fetched_at)
-     select id, ?, ?, ? from articles where id = ?
-     on conflict (article_id) do update set
-       html = excluded.html, source = excluded.source, fetched_at = excluded.fetched_at
-     returning article_id`,
-    [content.html, content.source, now, articleId],
-  );
+  // PDF があることは、全文と一緒に置く（docs/decisions/pdf.md の 1）
+  const rows =
+    source === "page"
+      ? await tx.all<{ article_id: string }>(
+          `insert into article_page_contents (article_id, html, source, fetched_at, has_pdf)
+           select id, ?, ?, ?, ? from articles where id = ?
+           on conflict (article_id) do update set
+             html = excluded.html, source = excluded.source, fetched_at = excluded.fetched_at,
+             has_pdf = excluded.has_pdf
+           returning article_id`,
+          [content.html, content.source, now, content.hasPdf === true ? 1 : 0, articleId],
+        )
+      : await tx.all<{ article_id: string }>(
+          `insert into article_contents (article_id, html, source, fetched_at)
+           select id, ?, ?, ? from articles where id = ?
+           on conflict (article_id) do update set
+             html = excluded.html, source = excluded.source, fetched_at = excluded.fetched_at
+           returning article_id`,
+          [content.html, content.source, now, articleId],
+        );
   return rows.length > 0;
 }
 

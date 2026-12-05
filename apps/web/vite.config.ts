@@ -7,6 +7,7 @@ import { svelte } from "@sveltejs/vite-plugin-svelte";
 import { createLogger, defineConfig, type Logger, type Plugin } from "vite";
 import { VitePWA } from "vite-plugin-pwa";
 import { applyEmbedOrigin, isEmbedHost, readEmbedOrigin, withEmbedMeta } from "./embed-origin.ts";
+import { pdfjsDataPlugin } from "./pdfjs-data.ts";
 import { contentSecurityPolicy, embedPageHeaders, securityHeaders } from "./security-headers.ts";
 import { isSendoPath, SENDO_NAVIGATION_DENYLIST } from "./sendo-paths.ts";
 
@@ -203,6 +204,8 @@ export default defineConfig({
   plugins: [
     svelte(),
     ...securityHeadersPlugin(),
+    // PDF.js の付属のデータ（docs/decisions/pdf.md の 2）
+    pdfjsDataPlugin(),
     {
       name: "sendo-reader:app-version",
       apply: "build",
@@ -242,8 +245,16 @@ export default defineConfig({
       },
       injectManifest: {
         globPatterns: ["**/*.{js,css,html,svg,png,wasm,webmanifest}"],
-        // sqlite-wasm が一緒に出力するが、使わないワーカーの JS はキャッシュしない
-        globIgnores: ["**/sqlite3-worker1-*.js", "**/sqlite3-opfs-async-proxy-*.js"],
+        globIgnores: [
+          // sqlite-wasm が一緒に出力するが、使わないワーカーの JS はキャッシュしない
+          "**/sqlite3-worker1-*.js",
+          "**/sqlite3-opfs-async-proxy-*.js",
+          // PDF.js（画面のスレッドのチャンク、ワーカー）と付属のデータは precache に入れない
+          // （docs/decisions/pdf.md の 2。PDF の本体を取れないオフラインでは描けない）
+          "assets/PdfView-*",
+          "assets/pdf.worker.min-*.mjs",
+          "pdfjs/**",
+        ],
         // CSP で Trusted Types を強制しているので、Service Worker の中で importScripts に文字列を
         // 渡せない。Workbox の部品も含めて、import のない 1 つのファイルにまとめる
         rollupFormat: "iife",

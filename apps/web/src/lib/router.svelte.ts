@@ -73,6 +73,11 @@ export interface ArticlePosition {
   xPosts?: XPostSize[];
   /** 訳文ではなく原文を出していた（docs/decisions/translation.md の 3。訳文のときは書かない） */
   original?: true;
+  /**
+   * PDF を出していた位置。何ページ目（0 から）と、そのページの中の割合（0〜1）。PDF を出していないとき、
+   * 見ていたのが最初のページより上のときは書かない（docs/decisions/pdf.md の 8）
+   */
+  pdf?: { page: number; offset: number };
 }
 
 class Router {
@@ -437,14 +442,25 @@ export function positionOf(state: unknown): Position {
   const article = state.article;
   if (isRecord(article) && typeof article.id === "string" && typeof article.top === "number") {
     const xPosts = parseXPostSizes(article.xPosts);
+    const pdf = parsePdfPosition(article.pdf);
     position.article = {
       id: article.id,
       top: article.top,
       ...(xPosts.length > 0 ? { xPosts } : {}),
       ...(article.original === true ? { original: true as const } : {}),
+      ...(pdf !== null ? { pdf } : {}),
     };
   }
   return position;
+}
+
+/** PDF の読書位置（形が違えば null） */
+function parsePdfPosition(value: unknown): { page: number; offset: number } | null {
+  if (!isRecord(value)) return null;
+  const { page, offset } = value;
+  if (typeof page !== "number" || !Number.isSafeInteger(page) || page < 0) return null;
+  if (typeof offset !== "number" || !(offset >= 0 && offset <= 1)) return null;
+  return { page, offset };
 }
 
 export function viewHref(view: View): string {

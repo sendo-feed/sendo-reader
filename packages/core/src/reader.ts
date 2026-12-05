@@ -2,7 +2,8 @@
  * ReaderCore：ログイン、同期、手元の DB の読み出し、変更の通知をまとめる core の窓口。画面（Web では
  * ワーカーの中の窓口、src/web/）は、これを通して読み書きし、DB や sendo の API に直接触れない。
  * 例外は、sendo にしかないものを扱う画面（アカウント、System など）で、core の API の窓口（createAccountApi、
- * createAdminApi）で sendo に聞く。
+ * createAdminApi）で sendo に聞く。記事の PDF も、画面のスレッドの窓口（createArticlePdfApi）で取る
+ * （docs/decisions/pdf.md の 3）。
  */
 import { disconnectDiscord, getDiscord, unsubscribeDiscord } from "./account";
 import { type LinkKind, linkEventId, normalizeLinkUrl } from "./activity-links";
@@ -2649,11 +2650,16 @@ async function clearAll(tx: Executor): Promise<void> {
 
 /**
  * 手元に置いた本文（信頼できない HTML）を、画面に渡す木にする。出すもの（文字か画像）が
- * 残らなければ null（要約を出す）
+ * 残らなければ null（要約を出す）。PDF の記事の全文は、残らなくても pdf の印を付けて返す
  */
 function toArticleContent(stored: StoredContent): ArticleContent | null {
   const nodes = parseContent(stored.html);
-  return hasVisibleContent(nodes) ? { nodes, source: stored.source } : null;
+  const visible = hasVisibleContent(nodes);
+  // PDF の記事は、抜いた文字が空でも全文として返す（画面は PDF を出す。docs/decisions/pdf.md の 1）
+  if (stored.hasPdf === true) {
+    return { nodes: visible ? nodes : [], source: stored.source, pdf: true };
+  }
+  return visible ? { nodes, source: stored.source } : null;
 }
 
 /**

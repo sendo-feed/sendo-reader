@@ -1,9 +1,11 @@
 <script lang="ts">
   import {
+    ApiError,
     type Article,
     type ArticleContent,
     type ArticleTagState,
     type ArticleTagView,
+    createArticlePdfApi,
     type TranslatedContent,
     toSafeHttpUrl,
   } from "@sendo-reader/core";
@@ -35,6 +37,7 @@
   import ArticleBody from "./ArticleBody.svelte";
   import Dialog from "./Dialog.svelte";
   import Icon from "./Icon.svelte";
+  import type PdfView from "./PdfView.svelte";
   import TranslationLabel from "./TranslationLabel.svelte";
 
   let {
@@ -279,6 +282,128 @@
     }
   }
 
+  /**
+   * PDF の記事（docs/decisions/pdf.md）。全文が PDF の記事の印を持ち、原文の側を出している（訳文を出して
+   * いない）間は、PDF を sendo から取り、PDF.js で描く（PdfView。PDF.js と一緒に、出すときだけ読み込む）。
+   * 取った PDF は、記事を出している間だけメモリーに持ち、記事を替えたとき、ログアウトなどで手元を
+   * 消したとき（onCleared）に捨てる。取っている途中の PDF も、届いても使わない（決定の 3）。
+   * 出せないとき（オフライン、取れない、PDF.js を読み込めない、描けない）は、抜いた文字の全文に落とす。
+   * 抜いた文字も空なら、フィード本文か要約を出し、元の記事へのリンクを足す（決定の 1）
+   */
+  const pdfApi = createArticlePdfApi({ baseUrl: "/api/v1" });
+  /** 抜いた文字の表示に切り替えた（More actions） */
+  let pdfText = $state(false);
+  /** PDF を出せなかった。network は、つながったら取り直す */
+  let pdfFailed = $state<"network" | "other" | null>(null);
+  let pdfBytes = $state.raw<Uint8Array | null>(null);
+  let PdfComponent = $state.raw<typeof PdfView | null>(null);
+  /** ページの枠ができた（読書位置を戻せる、どこまで読んだかを測れる） */
+  let pdfReady = $state(false);
+  let pdfView = $state<ReturnType<typeof PdfView>>();
+  /** 抜いた文字が空の PDF の記事で PDF を出せず、フィード本文か要約に落とした */
+  let pdfLinkNote = $state(false);
+  let pdfRequest = 0;
+  let pdfAbort: AbortController | null = null;
+
+  /** PDF を出す（取っている間と、描く準備をしている間も含む） */
+  const pdfShown = $derived.by(
+    () =>
+      !translatedBody &&
+      contentState === "ready" &&
+      content?.pdf === true &&
+      !pdfText &&
+      pdfFailed === null,
+  );
+
+  $effect(() => {
+    const id = articleId;
+    if (!pdfShown || id === null || pdfBytes !== null) return;
+    untrack(() => {
+      if (pdfAbort === null) void loadPdf(id);
+    });
+  });
+
+  async function loadPdf(id: string) {
+    const request = ++pdfRequest;
+    const controller = new AbortController();
+    pdfAbort = controller;
+    try {
+      const [view, bytes] = await Promise.all([
+        import("./PdfView.svelte").then((module) => module.default),
+        pdfApi.fetch(id, controller.signal),
+      ]);
+      if (request !== pdfRequest) return;
+      if (bytes === null) {
+        pdfFailed = "other";
+        return;
+      }
+      PdfComponent = view;
+      pdfBytes = bytes;
+    } catch (error) {
+      if (request !== pdfRequest) return;
+      pdfFailed = error instanceof ApiError && error.kind === "network" ? "network" : "other";
+    } finally {
+      if (pdfAbort === controller) pdfAbort = null;
+    }
+  }
+
+  /** 持っている PDF と描いたページを捨てる。取っている途中の PDF は、届いても使わない */
+  function discardPdf() {
+    pdfRequest += 1;
+    pdfAbort?.abort();
+    pdfAbort = null;
+    pdfBytes = null;
+    pdfReady = false;
+    pdfFailed = null;
+    pdfText = false;
+    pdfLinkNote = false;
+  }
+
+  $effect(() =>
+    reader.client.onCleared(() => {
+      discardPdf();
+      // 手元を消したあとは、出している記事の PDF を取り直さない
+      pdfFailed = "other";
+    }),
+  );
+  onDestroy(discardPdf);
+
+  // PDF を外したら（抜いた文字や訳文に切り替えた）、出し直すときはページの枠ができるのを待ち直す
+  $effect(() => {
+    if (!pdfShown) pdfReady = false;
+  });
+
+  // 抜いた文字が空の PDF の記事で PDF を出せないときは、全文のない記事と同じに出す（決定の 1）
+  $effect(() => {
+    const id = articleId;
+    if (
+      id === null ||
+      translatedBody ||
+      pdfShown ||
+      content?.pdf !== true ||
+      content.nodes.length > 0
+    )
+      return;
+    untrack(() => {
+      pdfLinkNote = true;
+      void loadContent(id, true);
+    });
+  });
+
+  /** PDF と抜いた文字の表示を切り替える（More actions） */
+  function togglePdfText() {
+    actionsOpen = false;
+    pdfText = !pdfText;
+  }
+
+  /** 線の y（読書位置を測る、画面の上の位置）。狭い画面はページの上、広い画面は欄の上 */
+  const referenceTop = () => (layout.pageScroll ? 0 : (scroller?.getBoundingClientRect().top ?? 0));
+
+  /** PDF を出していれば、読書位置（何ページ目かと、その中の割合。決定の 8）。位置と一緒に履歴に覚える */
+  export function pdfPosition(): { page: number; offset: number } | null {
+    return pdfShown && pdfReady ? (pdfView?.position(referenceTop()) ?? null) : null;
+  }
+
   /** 手元の本文・要約を先に出し、そのあと開いた記事の全文を一度だけ自動取得する */
   $effect(() => {
     if (
@@ -317,6 +442,14 @@
         // もう一度、自動で取らせる
         autoPageFailed = false;
         pageAttempted = false;
+      }
+      // 届かなくて出せなかった PDF を取り直す（フィード本文か要約に落としていたら、全文から出し直す）
+      if (pdfFailed === "network") {
+        pdfFailed = null;
+        if (pdfLinkNote) {
+          pdfLinkNote = false;
+          void loadFullText(articleId);
+        }
       }
     };
     window.addEventListener("online", retry);
@@ -378,6 +511,7 @@
       pageAttempted = false;
       autoPageFailed = false;
       positioned = false;
+      discardPdf();
       xPosts?.reset();
       openedTranslation = null;
       translationFor = null;
@@ -410,6 +544,7 @@
         scrollToTop(scroller);
         const entered = router.takeArticle(id);
         restoreTop = entered?.top ?? null;
+        restorePdf = entered?.pdf ?? null;
         // 読み込み直したときや、戻る・進むで来たときは、前に出していた方（訳文か原文）に戻す
         showOriginal = entered?.original === true;
         // 前に出した X の投稿の大きさ。位置を戻す前に、その高さの枠を取る（embeds.md の 5）
@@ -476,7 +611,10 @@
     const element = contentElement;
     const pending = translatedBody
       ? translatedState === "checking" || translatedState === "loading"
-      : contentState === "checking" || contentState === "loading" || pageLoading;
+      : contentState === "checking" ||
+        contentState === "loading" ||
+        pageLoading ||
+        (pdfShown && !pdfReady);
     // 出す本文が替わったら、かたまりを選び直す。本文を出している間は、要約（記事の行から作るので、記事を
     // 読み直すたびに替わる）に頼らない。かたまりが多い本文で、既読やスターのたびに見張り直さないため
     const showingBody = translatedBody ? translatedContent !== null : content !== null;
@@ -486,9 +624,15 @@
     if (element === undefined || element === null || pending || !hasArticle || measured === null)
       return;
     const body = element.querySelector(":scope > .body");
+    // PDF は、1 ページを 1 つのかたまりとして、同じ重みで数える（docs/decisions/pdf.md の 9）
+    const pdfPages = pdfShown ? element.querySelector(":scope > .pdf-pages") : null;
     // 本文は、根と入れ物の div の中のかたまり（決定の 3）。要約は段落ごと
-    const blocks = body ? depthBlocks(body) : [...element.querySelectorAll(":scope > p.summary")];
-    const lengths = blocks.map(depthLength);
+    const blocks = pdfPages
+      ? [...pdfPages.children]
+      : body
+        ? depthBlocks(body)
+        : [...element.querySelectorAll(":scope > p.summary")];
+    const lengths = pdfPages ? blocks.map(() => 1) : blocks.map(depthLength);
     if (blocks.length === 0) return;
     // いま画面に入っているかたまり。閲覧を始めたときは、ここから測り直す（照合のあと、前に戻ったとき、
     // 操作のない 10 分のあと。始める前に入ったかたまりは、新しい知らせを出さないため）
@@ -516,6 +660,8 @@
 
   /** 本文が出たら戻す、前に見ていた位置（px） */
   let restoreTop: number | null = null;
+  /** PDF を出したら戻す、前に見ていた位置（docs/decisions/pdf.md の 8） */
+  let restorePdf: { page: number; offset: number } | null = null;
 
   /**
    * 開いたときの訳文（docs/decisions/translation.md の 3）。訳した時刻が届いている記事だけ。開いて
@@ -789,16 +935,22 @@
   }
 
   $effect(() => {
-    // 本文を確かめている間・取っている間は、高さが決まらないので待つ（取れなかったら、要約で戻す）
+    // 本文を確かめている間・取っている間は、高さが決まらないので待つ（取れなかったら、要約で戻す）。
+    // PDF は、ページの枠ができるまで待つ（出せなければ、落とした本文で戻す）
     const pending = translatedBody
       ? translatedState === "checking" || translatedState === "loading"
-      : contentState === "checking" || contentState === "loading" || pageLoading;
+      : contentState === "checking" ||
+        contentState === "loading" ||
+        pageLoading ||
+        (pdfShown && !pdfReady);
     // 見出しの下のタグも高さに効くので、読み終えるまで待つ
     if (article === null || translationFor !== articleId || tags?.articleId !== articleId) return;
     if (pending) return;
     untrack(() => {
       const top = restoreTop;
+      const pdf = pdfShown ? restorePdf : null;
       restoreTop = null;
+      restorePdf = null;
       if (top === null) {
         positioned = true;
         return;
@@ -808,7 +960,10 @@
         // 待っている間に別の記事に替えた
         if (articleId !== id) return;
         // 読み始めていたら、戻さない
-        if (scrollTopOf(scroller) === 0) scrollToTop(scroller, top);
+        if (scrollTopOf(scroller) === 0) {
+          const distance = pdf === null ? null : (pdfView?.distanceTo(pdf, referenceTop()) ?? null);
+          scrollToTop(scroller, distance === null ? top : distance);
+        }
         positioned = true;
       });
     });
@@ -942,11 +1097,13 @@
     const target = event.target instanceof Element ? event.target : null;
     const anchor = target?.closest("a[href]");
     if (!(anchor instanceof HTMLAnchorElement) || article === null) return;
-    const kind = anchor.classList.contains("original-title")
-      ? "original"
-      : anchor.closest(".body") !== null
-        ? "body"
-        : null;
+    const kind =
+      anchor.classList.contains("original-title") || anchor.classList.contains("original-link")
+        ? "original"
+        : // PDF の中のリンクも、本文のリンクとして記録する（docs/decisions/pdf.md の 5）
+          anchor.closest(".body, .pdf-pages") !== null
+          ? "body"
+          : null;
     if (kind !== null) viewTracker.linkOpened(article.id, kind, anchor.href);
   }
   $effect(() => {
@@ -1048,7 +1205,9 @@
       article === null ||
       !(target instanceof Element) ||
       leavesToSystemBack(touch.clientX, homeScreenApp) ||
-      startsInSideScroller(target)
+      startsInSideScroller(target) ||
+      // PDF をピンチで拡大している間は、横のスワイプで記事を移らない（docs/decisions/pdf.md の 5）
+      (pdfShown && (window.visualViewport?.scale ?? 1) > 1)
     )
       return;
 
@@ -1300,7 +1459,13 @@
     actionsOpen = false;
     if (articleId === null) return;
     if (source === "feed") void loadContent(articleId, true);
-    else void loadFullText(articleId);
+    else {
+      // 全文に戻したら、PDF をもう一度出してみる
+      pdfFailed = null;
+      pdfText = false;
+      pdfLinkNote = false;
+      void loadFullText(articleId);
+    }
   }
 
   /** 全文をファイルに書き出している（画像を取っている間、ボタンを押せなくする） */
@@ -1644,8 +1809,33 @@
             <p class="content-note" role="status">全文を取得しています…</p>
           {:else if pageNote !== null}
             <p class="content-note" role="status">{pageNote}</p>
+          {:else if pdfShown && !pdfReady}
+            <p class="content-note" role="status">PDF を読み込んでいます…</p>
           {/if}
-          {#if content !== null}
+          {#if pdfLinkNote && link !== null}
+            <p class="content-note" role="status">
+              PDF を表示できませんでした。<a
+                class="original-link"
+                href={link}
+                target="_blank"
+                rel="noopener noreferrer"
+                >元の記事</a
+              >で読めます。
+            </p>
+          {/if}
+          {#if pdfShown}
+            {#if PdfComponent !== null && pdfBytes !== null}
+              <PdfComponent
+                bind:this={pdfView}
+                data={pdfBytes}
+                onready={() => (pdfReady = true)}
+                onfail={() => {
+                  pdfReady = false;
+                  pdfFailed = "other";
+                }}
+              />
+            {/if}
+          {:else if content !== null}
             <ArticleBody nodes={content.nodes} />
           {:else if showSummary}
             {#each paragraphs as text, index (index)}
@@ -1696,6 +1886,14 @@
       >
         Retranslate (High quality)
       </button>
+    {/if}
+    {#if !translatedBody &&
+      !choosingFormat &&
+      content?.pdf === true &&
+      content.nodes.length > 0 &&
+      pdfFailed === null}
+      <!-- PDF と、sendo が PDF から抜いた文字の切り替え（文字を選んでコピーするとき。docs/decisions/pdf.md の 1） -->
+      <button type="button" onclick={togglePdfText}>{pdfText ? "Show PDF" : "Show text"}</button>
     {/if}
     {#if choosingFormat}
       <!-- Download を押したあと、書き出す形式を選ぶ（やり方の違いは、押したあとに選ぶ。ui.md の 8） -->
