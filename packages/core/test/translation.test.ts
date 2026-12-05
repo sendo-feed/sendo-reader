@@ -1,8 +1,10 @@
 import { describe, expect, test } from "vitest";
 import { ReaderCore } from "../src";
 import { createSendoApi } from "../src/api/client";
+import type { components } from "../src/api/schema.gen";
 import { migrate } from "../src/db/schema";
 import { pull } from "../src/sync/pull";
+import { breakSyncRows } from "./broken-response";
 import { FakeSendo } from "./fake-sendo";
 import { openMemoryDb, setup } from "./helpers";
 
@@ -13,7 +15,9 @@ import { openMemoryDb, setup } from "./helpers";
 
 const TRANSLATED_AT = "2026-11-22T05:00:00.000Z";
 
-const queued = {
+type Translation = NonNullable<components["schemas"]["SyncArticleTranslation"]>;
+
+const queued: Translation = {
   language: "en",
   status: "queued",
   title: null,
@@ -24,7 +28,7 @@ const queued = {
   model: null,
   effort: null,
 };
-const translated = {
+const translated: Translation = {
   language: "en",
   status: "translated",
   title: "コードモッドでリファクタリングする",
@@ -90,7 +94,8 @@ describe("記事の翻訳を受ける", () => {
     ["配列", [translated]],
   ])("%s が届いても同期は止まらず、その記事は翻訳なしで置く", async (_name, translation) => {
     const { server, core, feed } = await seeded();
-    const broken = server.deliver(feed.id, { title: "Broken", translation });
+    const broken = server.deliver(feed.id, { title: "Broken", translation: queued });
+    breakSyncRows(server, "articles", { [broken.id]: { translation } });
     const ok = server.deliver(feed.id, { title: "OK", translation: queued });
     // 形が崩れていると同期は投げる。投げずに終わり、記事は置かれる
     await core.sync();
@@ -185,7 +190,7 @@ describe("記事の翻訳を受ける", () => {
 
 describe("訳せなかった理由を受ける（sendo の translation.md の 17、この reader の translation.md の 1）", () => {
   /** 記事 007f6c3e-… と同じ形（その場の翻訳で cyber の拒否） */
-  const refused = {
+  const refused: Translation = {
     ...queued,
     status: "untranslated",
     failure: { kind: "refused", category: "cyber", stage: "on_demand" },
@@ -213,7 +218,11 @@ describe("訳せなかった理由を受ける（sendo の translation.md の 17
   test("知らない種類・どこで起きたか・拒否の種類も、そのまま置く。空の拒否の種類は null", async () => {
     const { server, core, feed } = await seeded();
     const unknown = { kind: "timeout", category: "unknown_category", stage: "scheduled" };
-    const a = server.deliver(feed.id, { translation: { ...refused, failure: unknown } });
+    const a = server.deliver(feed.id, { translation: refused });
+    // 知らない値は今の OpenAPI の外なので、応答を替えて渡す
+    breakSyncRows(server, "articles", {
+      [a.id]: { translation: { ...refused, failure: unknown } },
+    });
     const b = server.deliver(feed.id, {
       translation: { ...refused, failure: { kind: "refused", category: null, stage: "batch" } },
     });
@@ -236,7 +245,8 @@ describe("訳せなかった理由を受ける（sendo の translation.md の 17
     "理由の形が崩れていても（%s）同期は止まらず、翻訳は残して理由だけをなしにする",
     async (_name, failure) => {
       const { server, core, feed } = await seeded();
-      const broken = server.deliver(feed.id, { translation: { ...refused, failure } });
+      const broken = server.deliver(feed.id, { translation: refused });
+      breakSyncRows(server, "articles", { [broken.id]: { translation: { ...refused, failure } } });
       await core.sync();
       expect((await core.getArticle(broken.id))?.translation).toMatchObject({
         status: "untranslated",
@@ -286,7 +296,7 @@ describe("訳せなかった理由を受ける（sendo の translation.md の 17
 });
 
 describe("訳したモデルと思考量を受ける（sendo の translation.md の 18、この reader の translation.md の 1）", () => {
-  const haiku = { ...translated, model: "claude-haiku-5-5", effort: "low" };
+  const haiku: Translation = { ...translated, model: "claude-haiku-5-5", effort: "low" };
 
   test("届いたモデルと思考量を置き、一覧と記事で渡す。替わったら置き換え、訳文がなくなったら消す", async () => {
     const { server, core, feed } = await seeded();
@@ -355,7 +365,10 @@ describe("訳したモデルと思考量を受ける（sendo の translation.md 
     "モデルと思考量が文字でない・空（%s）でも同期は止まらず、届かないもの（null）として翻訳のほかの項目は使う",
     async (_name, model, effort) => {
       const { server, core, feed } = await seeded();
-      const article = server.deliver(feed.id, { translation: { ...haiku, model, effort } });
+      const article = server.deliver(feed.id, { translation: haiku });
+      breakSyncRows(server, "articles", {
+        [article.id]: { translation: { ...haiku, model, effort } },
+      });
       await core.sync();
       expect((await core.getArticle(article.id))?.translation).toEqual({
         ...haiku,
@@ -368,7 +381,8 @@ describe("訳したモデルと思考量を受ける（sendo の translation.md 
 
   test("思考量だけが文字でなくても、モデルは使う", async () => {
     const { server, core, feed } = await seeded();
-    const article = server.deliver(feed.id, { translation: { ...haiku, effort: 1 } });
+    const article = server.deliver(feed.id, { translation: haiku });
+    breakSyncRows(server, "articles", { [article.id]: { translation: { ...haiku, effort: 1 } } });
     await core.sync();
     expect((await core.getArticle(article.id))?.translation).toMatchObject({
       model: "claude-haiku-5-5",

@@ -1,5 +1,7 @@
 import { describe, expect, test, vi } from "vitest";
 import { ApiError } from "../src";
+import { breakResponseBody } from "./broken-response";
+import type { FakeTranslation } from "./fake-sendo";
 import { setup } from "./helpers";
 
 /*
@@ -9,7 +11,7 @@ import { setup } from "./helpers";
 const T1 = Date.parse("2026-11-22T05:00:00.000Z");
 const T2 = Date.parse("2026-11-22T06:00:00.000Z");
 
-const translated = (at: number) => ({
+const translated = (at: number): NonNullable<FakeTranslation> => ({
   language: "en",
   status: "translated",
   title: "訳したタイトル",
@@ -191,7 +193,10 @@ describe("訳した本文を取る", () => {
 
   test("応答の形が違えば server で失敗し、置かない", async () => {
     const { server, core, db, article } = await seeded();
-    server.translatedContents.set(article.id, 1 as unknown as string);
+    breakResponseBody(server, `GET /articles/${article.id}/translation`, (body) => ({
+      ...body,
+      content: 1,
+    }));
     const error = await core.fetchTranslatedContent(article.id, T1).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(ApiError);
     expect(error).toMatchObject({ kind: "server" });

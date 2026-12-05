@@ -1,5 +1,7 @@
 import { type BrowserContext, expect, type Locator, type Page, test } from "@playwright/test";
-import { FakeSendo, routeFakeSendo, signIn } from "./fake-sendo";
+import { FakeSendo, type FakeTranslation, routeFakeSendo, signIn } from "./fake-sendo";
+
+type Translation = NonNullable<FakeTranslation>;
 
 /** 翻訳のラベルの枠（docs/decisions/translation.md の 1）。枠ごとのテキストを並べた順に確かめる */
 const chips = (scope: Locator) => scope.locator(".translation .chip");
@@ -9,7 +11,7 @@ const chips = (scope: Locator) => scope.locator(".translation .chip");
  * 訳した本文を取って出し、原文と切り替えられる
  */
 
-const translated = (title: string, translatedAt: string) => ({
+const translated = (title: string, translatedAt: string): Translation => ({
   language: "en",
   status: "translated",
   title,
@@ -33,7 +35,7 @@ async function setOffline(context: BrowserContext, server: FakeSendo, offline: b
 async function open(
   page: Page,
   context: BrowserContext,
-  options: { translatedBody: string | null; translation?: unknown; title?: string } = {
+  options: { translatedBody: string | null; translation?: FakeTranslation; title?: string } = {
     translatedBody: "<p>訳した本文</p>",
   },
 ) {

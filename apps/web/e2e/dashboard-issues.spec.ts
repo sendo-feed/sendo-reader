@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { FakeSendo, routeFakeSendo, signIn } from "./fake-sendo";
+import { breakResponseBody, breakSyncRows, FakeSendo, routeFakeSendo, signIn } from "./fake-sendo";
 
 /**
  * Dashboard の Issues のタブ（docs/decisions/dashboard-issues.md）と、Reading と Issues のタブの分け方
@@ -332,9 +332,11 @@ test("取得に失敗した購読の行に、失敗の理由の文と移転先�
   });
   server.setFeedFetchState(odd.id, {
     status: "stalled",
-    lastErrorCode: code,
+    lastErrorCode: "network",
     relocationCandidate: { url: "https://odd2.example/feed", title: null, siteUrl: null },
   });
+  // 知らない長いコードは OpenAPI の外なので、応答を替えて渡す
+  breakSyncRows(server, "feeds", { [odd.id]: { lastErrorCode: code } });
   server.setFeedFetchState(plain.id, { status: "failing", lastErrorCode: null });
   const target = (id: string) => ({
     target: id,
@@ -504,7 +506,7 @@ test("400 はその文、401 はログインし直す表示、形の違う答え
   await expect(panel(page).getByRole("button", { name: "Sign in again" })).toBeVisible();
 
   server.userHealthStatus = null;
-  server.userHealthBody = { health: {}, workspaces: null };
+  breakResponseBody(server, "GET /health", () => ({ health: {}, workspaces: null }));
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   await expect(
     panel(page).getByText("Sendo に届かないため、対処の要る問題を表示できません。"),

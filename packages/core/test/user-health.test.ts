@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import { ACCOUNT_CHANGED, ApiError } from "../src";
 import { createSendoApi } from "../src/api/client";
 import { readUserHealth } from "../src/user-health";
+import { breakResponseBody } from "./broken-response";
 import { setup } from "./helpers";
 
 /**
@@ -32,7 +33,8 @@ function jsonResponse(status: number, body: unknown): Response {
 describe("checkUserHealth", () => {
   test("読む前に同じ人かを確かめ、指標と対象を sendo の順のまま返す（All では workspaceIds を付けない）", async () => {
     const { server, core } = await setup();
-    server.userHealth = [
+    // 知らない項目と、判定した時刻のない指標は今の OpenAPI の外なので、応答を替えて渡す
+    const sent = [
       {
         metric: "subscription-fetch-failure",
         state: "critical",
@@ -62,6 +64,7 @@ describe("checkUserHealth", () => {
         targets: [],
       },
     ];
+    breakResponseBody(server, "GET /health", (body) => ({ ...body, health: sent }));
     server.requests.length = 0;
     const health = await core.checkUserHealth("user-1", {});
 

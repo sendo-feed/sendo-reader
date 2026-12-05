@@ -6,6 +6,7 @@ import {
   TRANSLATION_WATCH_MS,
   TranslationRequests,
 } from "../src/translation-requests";
+import type { FakeTranslation } from "./fake-sendo";
 import { setup } from "./helpers";
 
 /*
@@ -13,7 +14,7 @@ import { setup } from "./helpers";
  * core のメモリーにだけ置く
  */
 
-const queued = {
+const queued: NonNullable<FakeTranslation> = {
   language: "en",
   status: "queued",
   title: null,
@@ -21,7 +22,7 @@ const queued = {
   translatedAt: null,
   retranslated: false,
 };
-const translated = (at: number) => ({
+const translated = (at: number): NonNullable<FakeTranslation> => ({
   language: "en",
   status: "translated",
   title: "訳したタイトル",
@@ -29,13 +30,13 @@ const translated = (at: number) => ({
   translatedAt: new Date(at).toISOString(),
   retranslated: false,
 });
-const untranslated = { ...queued, status: "untranslated" };
+const untranslated: NonNullable<FakeTranslation> = { ...queued, status: "untranslated" };
 
 afterEach(() => {
   vi.useRealTimers();
 });
 
-async function seeded(translation: unknown = queued) {
+async function seeded(translation: FakeTranslation = queued) {
   const context = await setup();
   const feed = context.server.subscribe({ url: "https://example.com/feed.xml" });
   const article = context.server.deliver(feed.id, { title: "Original", translation });
