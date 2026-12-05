@@ -16,9 +16,9 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-# 静的な検査とテスト、画面を通したテスト（3 つに分ける）、Lighthouse を、別々の機械で並べて動かす。
+# 静的な検査とテスト、画面を通したテスト（4 つに分ける）、Lighthouse を、別々の機械で並べて動かす。
 # 画面を通したテストは 1 つずつ動かす（時間を測るテストがあるため。playwright.config.ts）ので、
-# 1 台で全部を流すと 10 分ほどかかる。機械を分ければ、時間を測るテストもほかのテストと重ならない。
+# 1 台で全部を流すと 30 分ほどかかる。機械を分ければ、時間を測るテストもほかのテストと重ならない。
 # 最後の Check がすべての結果をまとめるので、マージに必須の検査は Check の 1 つにしておけばよい
 jobs:
   changes:
@@ -118,17 +118,19 @@ jobs:
         run: pnpm size
 
   # 画面を通したテストと、起動から記事が出るまでの時間・操作の反応の関所
-  # （docs/decisions/performance.md）。テストのファイルを 3 つの機械に分けて動かす
+  # （docs/decisions/performance.md）。テストのファイルを、テストの数がそろうように 4 つの機械に
+  # 分けて動かす（ファイルは途中で分けない）。時間はそろわない（版の切り替えのテストが入る 1 つめが長い）ので、
+  # いちばん長いものが、準備を含めて上限に収まるようにする
   e2e:
-    name: End-to-end tests (${{ matrix.shard }}/3)
+    name: End-to-end tests (${{ matrix.shard }}/4)
     needs: changes
     if: needs.changes.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -151,7 +153,7 @@ jobs:
         run: pnpm build
 
       - name: End-to-end tests
-        run: pnpm e2e --shard=${{ matrix.shard }}/3
+        run: pnpm e2e --shard=${{ matrix.shard }}/4
 
       # 時間切れ（timeout-minutes）は取り消しになり failure() に当たらないので、cancelled() も見る
       - name: Upload Playwright results
