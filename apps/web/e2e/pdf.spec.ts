@@ -228,7 +228,9 @@ test("付属のデータが読めない（古い版のタブで index.html が�
   const stray: string[] = [];
   page.on("request", (request) => {
     const { pathname } = new URL(request.url());
-    if (/\.(bcmap|pfb|ttf|wasm|icc)$/.test(pathname) && !pathname.startsWith("/pdfjs/")) {
+    // PDF.js が付属のデータとして取る名前（場所がないと null<名前> になる）。DB のワーカーの wasm は除く
+    const data = /(\.(bcmap|pfb|ttf|icc)|openjpeg\.wasm|jbig2\.wasm|qcms_bg\.wasm)$/;
+    if ((data.test(pathname) || pathname.includes("/null")) && !pathname.startsWith("/pdfjs/")) {
       stray.push(pathname);
     }
   });
