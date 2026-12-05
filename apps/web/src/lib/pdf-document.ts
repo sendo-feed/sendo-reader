@@ -10,9 +10,16 @@
  * - XFA は使わない。scripting（PDF の中のスクリプト）は、PDF.js の表示の部品にしかなく、使わない。文字の層と
  *   注釈の層も使わない。リンクは、注釈から http ／ https の URL（toSafeHttpUrl を通るもの）だけを取り出し、
  *   PdfView.svelte が自分で重ねる
- * - 付属のデータ（CMap、標準フォント、wasm、ICC）は、同じオリジンの pdfDataBase から、PDF.js が要るときに
- *   要るファイルだけを取る。読めなかったとき（オフライン、ない、古い版のタブで index.html が返った）は、
- *   PDF.js がその文字や画像を出せないだけにして、描き続ける（stopAtErrors を付けない。決定の 1）
+ * - 付属のデータ（CMap、標準フォント、wasm、ICC）は、同じオリジンの pdfDataBase から、PDF.js がワーカーの
+ *   中で、要るときに要るファイルだけを取る（qcms と ICC は、ワーカーが取るときだけ使える）。読めなかったとき
+ *   （オフライン、ない）は、PDF.js がその文字や画像を出せないだけにして、描き続ける（stopAtErrors を付けない。
+ *   決定の 1）
+ * - 新しい版に替わったあとの古い版のタブでは、版付きのパスがなく、サーバーは index.html を 200 で返す
+ *   （docs/decisions/container.md の 3）。PDF.js はそれを付属のデータとして読もうとするので、開く前に、
+ *   付属のデータのパスがあるかを HEAD で 1 回だけ確かめ（中身は取らない）、なければ付属のデータの場所を
+ *   渡さずに開く（読めなかったときと同じ。PDF のまま出す）
+ * - ワーカーを読み込めない、ワーカーが落ちたときは、開くのを失敗にする（開いたあとなら onBroken。画面は
+ *   抜いた文字の全文に落とす）
  */
 import { toSafeHttpUrl } from "@sendo-reader/core";
 import {
@@ -59,58 +66,68 @@ export interface PdfRendering {
   cancel(): void;
 }
 
-type DataKind = "cMapUrl" | "standardFontDataUrl" | "wasmUrl";
-
-/**
- * 付属のデータを、画面のスレッドから同じオリジンで取る（PDF.js の BinaryDataFactory の代わり）。
- * 応答が成功でないとき、HTML（ないパスに返る index.html）のときは、読めなかったことにする
- */
-class SameOriginDataFactory {
-  readonly #urls: Partial<Record<DataKind, string | null>>;
-
-  constructor(urls: Partial<Record<DataKind, string | null>>) {
-    this.#urls = urls;
-  }
-
-  async fetch({ kind, filename }: { kind: DataKind; filename: string }): Promise<Uint8Array> {
-    const base = this.#urls[kind];
-    if (typeof base !== "string") throw new Error(`PDF.js の付属のデータの場所がない：${kind}`);
-    const url = new URL(`${base}${filename}`, location.href);
-    if (url.origin !== location.origin) throw new Error("ほかのオリジンの付属のデータは読まない");
-    const response = await fetch(url, { credentials: "same-origin" });
-    const type = response.headers.get("content-type") ?? "";
-    if (!response.ok || type.startsWith("text/html")) {
-      throw new Error(`PDF.js の付属のデータを読めなかった：${url.pathname}`);
-    }
-    return new Uint8Array(await response.arrayBuffer());
+/** 付属のデータが、この版のパスにあるか（古い版のタブでは、ないパスに index.html が返る） */
+async function hasPdfData(base: string, signal: AbortSignal): Promise<boolean> {
+  try {
+    const response = await fetch(`${base}${PDF_DATA_DIRS.iccUrl}/CGATS001Compat-v2-micro.icc`, {
+      method: "HEAD",
+      credentials: "same-origin",
+      signal,
+    });
+    return response.ok && !(response.headers.get("content-type") ?? "").startsWith("text/html");
+  } catch {
+    // 届かない（オフライン）。PDF.js が取りにいっても取れないので、場所を渡さずに開く
+    return false;
   }
 }
 
-/** PDF を開き、ページの大きさを読む。開けない（壊れている、PDF でない、PDF.js が動かない）なら投げる */
-export async function openPdf(data: Uint8Array, signal: AbortSignal): Promise<PdfDocument> {
+/**
+ * PDF を開き、ページの大きさを読む。開けない（壊れている、PDF でない、PDF.js やワーカーが動かない）なら
+ * 投げる。開いたあとにワーカーが落ちたら onBroken を呼ぶ
+ */
+export async function openPdf(
+  data: Uint8Array,
+  signal: AbortSignal,
+  onBroken: () => void,
+): Promise<PdfDocument> {
   signal.throwIfAborted();
   const base = pdfDataBase(version);
+  const withData = await hasPdfData(base, signal);
+  signal.throwIfAborted();
   const worker = new Worker(trustedScriptUrl(workerUrl), { type: "module", name: "pdfjs" });
   const pdfWorker = new PDFWorker({ port: worker as never });
   let task: PDFDocumentLoadingTask | null = null;
+  let opened = false;
   const destroy = () => {
     void task?.destroy();
     pdfWorker.destroy();
     worker.terminate();
   };
+  // port を渡すと、PDF.js はワーカーの失敗を見ない。読み込めない（古い版のタブで index.html が返る、
+  // 届かない）、落ちたときに、開くのを待ち続けないようにする
+  const broken = Promise.withResolvers<never>();
+  const onError = () => {
+    if (opened) onBroken();
+    else broken.reject(new Error("PDF.js のワーカーを読み込めなかった"));
+  };
+  worker.addEventListener("error", onError);
+  worker.addEventListener("messageerror", onError);
   signal.addEventListener("abort", destroy, { once: true });
   try {
     // PDF.js はバイト列を手放させる（ワーカーに移す）。画面が持つ PDF は残す
     task = getDocument({
       data: data.slice(),
       worker: pdfWorker,
-      cMapUrl: `${base}${PDF_DATA_DIRS.cMapUrl}/`,
-      cMapPacked: true,
-      standardFontDataUrl: `${base}${PDF_DATA_DIRS.standardFontDataUrl}/`,
-      wasmUrl: `${base}${PDF_DATA_DIRS.wasmUrl}/`,
-      iccUrl: `${base}${PDF_DATA_DIRS.iccUrl}/`,
-      useWorkerFetch: false,
-      BinaryDataFactory: SameOriginDataFactory,
+      ...(withData
+        ? {
+            cMapUrl: `${base}${PDF_DATA_DIRS.cMapUrl}/`,
+            cMapPacked: true,
+            standardFontDataUrl: `${base}${PDF_DATA_DIRS.standardFontDataUrl}/`,
+            wasmUrl: `${base}${PDF_DATA_DIRS.wasmUrl}/`,
+            iccUrl: `${base}${PDF_DATA_DIRS.iccUrl}/`,
+          }
+        : {}),
+      useWorkerFetch: true,
       // 埋め込んでいない標準の 14 のフォントは、付属の標準フォントをバイト列で読む。端末のフォントに任せると、
       // PDF.js は付属の標準フォントを URL（CSS の url()）で読もうとし、CSP の font-src（未設定）で止まる
       useSystemFonts: false,
@@ -118,21 +135,29 @@ export async function openPdf(data: Uint8Array, signal: AbortSignal): Promise<Pd
       enableXfa: false,
       disableWorkerRendering: true,
     });
-    const opened = await task.promise;
+    const pdf = await Promise.race([task.promise, broken.promise]);
     signal.throwIfAborted();
-    const pages: PdfPageSize[] = [];
-    for (let number = 1; number <= opened.numPages; number++) {
-      const page = await opened.getPage(number);
-      signal.throwIfAborted();
-      const viewport = page.getViewport({ scale: 1 });
-      pages.push({ width: viewport.width, height: viewport.height });
-      page.cleanup();
-    }
+    // ページのない PDF は、描けないものとして扱う（抜いた文字の全文に落とす）
+    if (pdf.numPages === 0) throw new Error("PDF にページがない");
+    // ページの大きさは、ワーカーにまとめて頼む（1 ページずつ待つと、ページの多い PDF で枠が出るのが遅い）
+    const pages = await Promise.race([
+      Promise.all(
+        Array.from({ length: pdf.numPages }, async (_, index) => {
+          const page = await pdf.getPage(index + 1);
+          const viewport = page.getViewport({ scale: 1 });
+          page.cleanup();
+          return { width: viewport.width, height: viewport.height };
+        }),
+      ),
+      broken.promise,
+    ]);
+    signal.throwIfAborted();
     signal.removeEventListener("abort", destroy);
+    opened = true;
     return {
       pages,
-      render: (index, canvas, width) => renderPage(opened, index, canvas, width),
-      links: (index) => pageLinks(opened, index),
+      render: (index, canvas, width) => renderPage(pdf, index, canvas, width),
+      links: (index) => pageLinks(pdf, index),
       destroy,
     };
   } catch (error) {

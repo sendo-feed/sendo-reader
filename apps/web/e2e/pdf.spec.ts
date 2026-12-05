@@ -315,6 +315,76 @@ test("PDF.js を読み込めないとき（古い版のタブなど）は、抜�
   await expect(view.locator(".pdf-page")).toHaveCount(0);
 });
 
+test("PDF.js のワーカーを読み込めないとき（古い版のタブで index.html が返る）は、抜いた文字の全文に落とす", async ({
+  page,
+  context,
+}) => {
+  const seeded = seed([{ text: "Page one" }], { text: "<p>抜いた文字</p>" });
+  await context.route("**/assets/pdf.worker.min-*.mjs", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "text/html",
+      body: "<!doctype html><title>Sendo</title>",
+    }),
+  );
+  const view = await open(page, context, seeded);
+  await expect(view.locator(".body")).toHaveText("抜いた文字");
+  await expect(view.getByText("PDF を読み込んでいます…")).toHaveCount(0);
+});
+
+for (const [name, bytes] of [
+  ["壊れた PDF", new TextEncoder().encode("%PDF-1.4\nbroken")],
+  ["ページのない PDF", pdfFixture([])],
+] as const) {
+  test(`${name}は描けないので、抜いた文字の全文に落とす`, async ({ page, context }) => {
+    const seeded = seed([{ text: "Page one" }], { text: "<p>抜いた文字</p>" });
+    seeded.server.pdfs.set(seeded.pdfArticle.id, bytes);
+    const view = await open(page, context, seeded);
+    await expect(view.locator(".body")).toHaveText("抜いた文字");
+    await expect(view.locator(".pdf-page")).toHaveCount(0);
+  });
+}
+
+test("PDF を取っている途中に次の記事へ移ったら、届いた PDF を使わない。戻ったら取り直して描く", async ({
+  page,
+  context,
+}) => {
+  const seeded = seed([{ text: "Page one" }], { text: "<p>抜いた文字</p>" });
+  let release!: () => void;
+  const blocked = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let first = true;
+  await routeFakeSendo(context, seeded.server);
+  await context.route(
+    (url) => url.pathname.endsWith("/pdf"),
+    async (route) => {
+      if (first) {
+        first = false;
+        await blocked;
+      }
+      await route.fallback();
+    },
+  );
+  await page.goto("/");
+  await signIn(page);
+  await page.locator(".article-list .item", { hasText: "PDF の記事" }).click();
+  const view = page.locator(".article-view");
+  await expect(view.getByText("PDF を読み込んでいます…")).toBeVisible();
+  await page.keyboard.press("j");
+  await expect(view.getByRole("heading", { name: "次の記事" })).toBeVisible();
+  release();
+  await expect.poll(() => seeded.server.pdfRequests.length).toBe(1);
+  await page.waitForTimeout(300);
+  await expect(view.locator(".pdf-page")).toHaveCount(0);
+  await expect(view.getByRole("heading", { name: "次の記事" })).toBeVisible();
+
+  await page.keyboard.press("k");
+  await expect(view.getByRole("heading", { name: "PDF の記事" })).toBeVisible();
+  await expect(drawn(view)).toHaveCount(1);
+  expect(seeded.server.pdfRequests).toEqual([seeded.pdfArticle.id, seeded.pdfArticle.id]);
+});
+
 test("More actions で、PDF と抜いた文字の表示を切り替えられる", async ({ page, context }) => {
   const view = await open(
     page,
@@ -361,6 +431,8 @@ test("PDF の中の http ／ https のリンクを押すと開いて、本文の
         links: [
           { uri: "https://example.com/linked", y: 600 },
           { uri: "javascript:alert(1)", y: 500 },
+          // PDF.js は通すが、http ／ https ではない
+          { uri: "mailto:someone@example.com", y: 300 },
           { javascript: "app.alert(1)", y: 400 },
         ],
       },

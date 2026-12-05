@@ -43,7 +43,7 @@
   let width = $state(0);
   let root = $state<HTMLElement>();
 
-  let document: PdfDocument | null = null;
+  let pdf: PdfDocument | null = null;
   const controller = new AbortController();
   let failed = false;
 
@@ -54,13 +54,13 @@
   }
 
   onMount(() => {
-    openPdf(data, controller.signal).then(
+    openPdf(data, controller.signal, () => fail()).then(
       async (opened) => {
         if (controller.signal.aborted) {
           opened.destroy();
           return;
         }
-        document = opened;
+        pdf = opened;
         pages = opened.pages;
         await tick();
         if (!controller.signal.aborted) onready();
@@ -71,8 +71,8 @@
 
   onDestroy(() => {
     controller.abort();
-    document?.destroy();
-    document = null;
+    pdf?.destroy();
+    pdf = null;
   });
 
   /** 描くページ：見えているページと、その前後 1 ページ */
@@ -89,12 +89,12 @@
   // 描くページのリンクを読む（一度読んだら覚えておく。小さいので捨てない）
   $effect(() => {
     for (const index of near) {
-      if (links.has(index) || document === null) continue;
-      const current = document;
+      if (links.has(index) || pdf === null) continue;
+      const current = pdf;
       links = new Map([...links, [index, []]]);
       current.links(index).then(
         (found) => {
-          if (document === current) links = new Map([...links, [index, found]]);
+          if (pdf === current) links = new Map([...links, [index, found]]);
         },
         () => {
           // リンクを読めなくても、ページは描く
@@ -135,8 +135,8 @@
     let rendering: PdfRendering | null = null;
     const start = (index: number, pixels: number) => {
       rendering?.cancel();
-      if (document === null) return;
-      const current = document.render(index, canvas, pixels);
+      if (pdf === null) return;
+      const current = pdf.render(index, canvas, pixels);
       rendering = current;
       current.done.then(
         () => {

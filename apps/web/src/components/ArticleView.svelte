@@ -341,7 +341,9 @@
       pdfBytes = bytes;
     } catch (error) {
       if (request !== pdfRequest) return;
-      pdfFailed = error instanceof ApiError && error.kind === "network" ? "network" : "other";
+      // オフラインでは、PdfView を読み込めなかったときも、つながったら取り直す
+      const network = (error instanceof ApiError && error.kind === "network") || !navigator.onLine;
+      pdfFailed = network ? "network" : "other";
     } finally {
       if (pdfAbort === controller) pdfAbort = null;
     }
@@ -432,6 +434,14 @@
       if (translatedState === "unavailable" && openedTranslation !== null) {
         void loadTranslatedContent(articleId, openedTranslation.translatedAt);
       }
+      // 届かなくて出せなかった PDF を取り直す（フィード本文か要約に落としていたら、全文から出し直す）
+      if (pdfFailed === "network") {
+        pdfFailed = null;
+        if (pdfLinkNote && !pageLoading) {
+          pdfLinkNote = false;
+          void loadFullText(articleId);
+        }
+      }
       if (pageLoading) return;
       if (contentState === "unavailable") {
         // 要約を残してフィード本文を取り直し、そのあとで全文の自動取得を再開する
@@ -442,14 +452,6 @@
         // もう一度、自動で取らせる
         autoPageFailed = false;
         pageAttempted = false;
-      }
-      // 届かなくて出せなかった PDF を取り直す（フィード本文か要約に落としていたら、全文から出し直す）
-      if (pdfFailed === "network") {
-        pdfFailed = null;
-        if (pdfLinkNote) {
-          pdfLinkNote = false;
-          void loadFullText(articleId);
-        }
       }
     };
     window.addEventListener("online", retry);
