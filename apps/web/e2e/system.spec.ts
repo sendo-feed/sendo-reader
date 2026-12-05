@@ -729,7 +729,8 @@ test("今の判定を返さない古い sendo と、指標が 1 つもないと�
   await expect(main.getByRole("region", { name: "Health" })).toHaveCount(0);
   await expect(main.getByRole("region", { name: "Recent issues" })).toBeVisible();
 
-  // 指標が 1 つもなければ、区画ごと出さない
+  // 指標が 1 つもなければ、区画ごと出さない（前の版の応答への差し替えを外す）
+  server.breakResponses("GET /admin/status", null);
   server.adminStatus = { ...server.defaultAdminStatus(), health: [] };
   await page.reload();
   await expect(main.getByRole("region", { name: "Backlogs" })).toContainText("feed-fetch");
