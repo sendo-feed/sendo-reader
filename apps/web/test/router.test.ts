@@ -235,6 +235,33 @@ describe("openNotified：通知から記事を開く", () => {
     expect(history.length).toBe(2);
   });
 
+  it("PDF の読書位置（ページと、その中の割合）を項目に書き、読み込み直したら返す。形の違うものは捨てる", async () => {
+    const first = await open("/");
+    const { history, listeners, positionOf } = first;
+    first.router.openArticle("a1");
+    const pdf = { page: 3, offset: 0.25 };
+    first.router.remember({ article: { id: "a1", top: 2400, pdf } });
+    expect(positionOf(history.state).article).toEqual({ id: "a1", top: 2400, pdf });
+    expect((await boot(history, listeners)).router.takeArticle("a1")).toEqual({
+      id: "a1",
+      top: 2400,
+      pdf,
+    });
+    for (const broken of [
+      { page: -1, offset: 0 },
+      { page: 1.5, offset: 0 },
+      { page: 1, offset: 1.5 },
+      { page: 1, offset: Number.NaN },
+      { page: "1", offset: 0 },
+      null,
+    ]) {
+      expect(positionOf({ article: { id: "a1", top: 10, pdf: broken } }).article).toEqual({
+        id: "a1",
+        top: 10,
+      });
+    }
+  });
+
   it("置き換えた項目に、前の記事の位置を残さない", async () => {
     const { router, history, positionOf } = await open("/");
     router.openArticle("a1");

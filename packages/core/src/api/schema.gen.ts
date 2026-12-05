@@ -1066,6 +1066,7 @@ export interface paths {
          * @description 記事の本文（HTML）を返す。出どころは 2 つあり、source で選ぶ。
          *     - feed（既定）：フィードに入っていた本文。記事の hasContent が true のときだけ、取りにいく。
          *     - page：全文。記事のページから抜いた本文で、まだ抜いていなければ、このリクエストの中でページを取りにいって抜く（数秒かかることがある）。抜けなかったら 404（page_content_unavailable）で、1 日たつまで取りにいき直さない。Discord の投稿では、ページを取りにいかず、フィードの本文（投稿のテキストと埋め込み）を全文として返す。本文がなければ 404（page_content_unavailable）。
+         *     記事の URL が PDF で、Sendo が PDF を保管した記事では、page の応答に hasPdf（true）が付く。PDF は GET /api/v1/articles/{id}/pdf で取る。PDF から文字が抜けていなければ、404 にせず、html を空の文字列にして返す。
          *     HTML は Sendo がサニタイズしてある（決めたタグと属性だけ。スクリプトやスタイルはない）。それでも外部から来たデータなので、クライアントの側でも、信頼できない HTML として扱う。
          *     本文の中の画像は、中継を通る URL（/api/v1/images?…。オリジンは付けない）に書き換えてある。リンクは絶対の URL。
          *     引用（blockquote）の data-x-post 属性は、X の投稿の引用の印で、値は投稿の ID（数字だけの文字列）。Sendo が、引用の中の投稿のリンクから付けたもので、そのリンクと同じ投稿を指す。
@@ -1097,6 +1098,69 @@ export interface paths {
                 /** @description 記事がない（not_found）か、その記事にフィードの本文がない（no_content）か、全文が取れなかった（page_content_unavailable。ページから本文を抜けなかったか、Discord の投稿に本文がない） */
                 404: {
                     headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/articles/{id}/pdf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 記事の URL の PDF
+         * @description 記事の URL を取りにいって PDF が返った記事の、Sendo が保管した PDF を返す。全文（GET /api/v1/articles/{id}/content?source=page）の応答に hasPdf が付いた記事だけ、取りにいく。
+         *     保管したバイト列をそのまま、いつも全体で返す（Range 要求は受けない）。中身はあとから変わらない。
+         *     PDF は外部から来た信頼できないデータ。ブラウザーの PDF ビューアーで開かせず、クライアントの側で描く。
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description PDF */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/pdf": string;
+                    };
+                };
+                /** @description 記事がない（not_found）か、その記事に保管した PDF がない（no_pdf） */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description 同時に送っている PDF の応答の数が上限（同じ利用者で 4 本、全体で 32 本）に達した（too_many_pdf_responses）。Retry-After の秒数のあとで取り直す */
+                429: {
+                    headers: {
+                        /** @description 取り直すまで待つ秒数 */
+                        "Retry-After": string;
                         [name: string]: unknown;
                     };
                     content: {
@@ -4282,6 +4346,11 @@ export interface components {
              * @enum {string}
              */
             source: "feed" | "page";
+            /**
+             * @description 記事の URL が PDF で、Sendo が PDF を保管してある（source が page のときだけ付く。PDF のない記事では付かない）。PDF は GET /api/v1/articles/{id}/pdf で取る
+             * @enum {boolean}
+             */
+            hasPdf?: true;
         };
         Article: {
             id: string;

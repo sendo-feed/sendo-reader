@@ -426,6 +426,11 @@ const migrations: readonly (readonly string[])[] = [
     "alter table feed_fetch_times add column sitemap_baseline_at integer",
     "alter table feed_fetch_times add column sitemap_url_count integer",
   ],
+  [
+    // 全文の応答に PDF があることを示す項目が付いた記事（docs/decisions/pdf.md の 1）。PDF そのものは置かない
+    // （同じく 3）。この列を足す前に置いた全文は 0（PDF の記事と分からない。決定の見直す条件）
+    "alter table article_page_contents add column has_pdf integer not null default 0",
+  ],
 ];
 
 export const SCHEMA_VERSION = migrations.length;

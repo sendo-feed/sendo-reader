@@ -18,6 +18,7 @@
   },
   "dependencies": {
     "@sendo-reader/core": "workspace:*",
+    "pdfjs-dist": "6.5.438",
     "svelte": "5.57.3"
   },
   "devDependencies": {

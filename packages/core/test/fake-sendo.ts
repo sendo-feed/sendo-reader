@@ -1231,6 +1231,14 @@ export class FakeSendo {
   /** 元ページから抜いた全文（sendo は全文の抽出を常に動かす） */
   readonly pageContents = new Map<string, string>();
   readonly pageContentRequests: string[] = [];
+  /**
+   * 保管した PDF（sendo の docs/decisions/content.md の 28〜30）。ある記事の全文の応答に hasPdf を付け、
+   * GET /articles/{id}/pdf で返す。全文（pageContents）がなければ、全文は空の html にする（文字が抜けて
+   * いない PDF）
+   */
+  readonly pdfs = new Map<string, Uint8Array>();
+  /** PDF を取りに来たリクエスト（記事の ID） */
+  readonly pdfRequests: string[] = [];
   /** hasContent は true のまま、本文だけがなくなったことにする記事（片付けの途中など） */
   readonly contentGone = new Set<string>();
   /** 本文の出どころとして返す値（あとで、記事のページから抜いた本文の値が増える） */
@@ -2139,6 +2147,7 @@ export class FakeSendo {
             errorBody("not_found", "article does not exist"),
           );
         const html = this.pageContents.get(id);
+        if (this.pdfs.has(id)) return json(200, { html: html ?? "", source: "page", hasPdf: true });
         if (html === undefined) {
           return respond(
             "/articles/{id}/content",
@@ -2149,6 +2158,7 @@ export class FakeSendo {
         }
         return respond("/articles/{id}/content", "get", 200, { html, source: "page" });
       }
+
       this.contentRequests.push(id);
       const row = this.inbox.get(id);
       if (row === undefined)
@@ -2169,6 +2179,27 @@ export class FakeSendo {
       return respond("/articles/{id}/content", "get", 200, {
         html: row.content,
         source: this.contentSource,
+      });
+    }
+
+    const pdfMatch = /^\/articles\/([^/]+)\/pdf$/.exec(path);
+    if (request.method === "GET" && pdfMatch !== null) {
+      const id = decodeURIComponent(pdfMatch[1] ?? "");
+      this.pdfRequests.push(id);
+      const pdf = this.pdfs.get(id);
+      if (!this.inbox.has(id)) return error(404, "not_found", "article does not exist");
+      if (pdf === undefined) return error(404, "no_pdf", "article has no pdf");
+      return new Response(pdf.slice(), {
+        status: 200,
+        headers: {
+          "content-type": "application/pdf",
+          "x-content-type-options": "nosniff",
+          "content-security-policy": "default-src 'none'; sandbox",
+          "cross-origin-resource-policy": "same-origin",
+          "referrer-policy": "no-referrer",
+          "content-disposition": `attachment; filename="${id}.pdf"`,
+          "cache-control": "private, max-age=31536000, immutable",
+        },
       });
     }
 

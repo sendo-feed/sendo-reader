@@ -16,6 +16,7 @@
     "security-headers.ts",
     "sendo-paths.ts",
     "embed-origin.ts",
+    "pdfjs-data.ts",
     "x-embed/embed.js",
     "x-embed/youtube.js",
     "x-embed/speakerdeck.js"

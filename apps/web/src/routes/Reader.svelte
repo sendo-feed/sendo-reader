@@ -491,12 +491,15 @@
     }
     if (articleId !== null && articleView !== undefined) {
       const xPosts = articleView.xPostSizes();
+      const pdf = articleView.pdfPosition();
       position.article = {
         id: articleId,
         top: articleView.scrollTop(),
         // X の投稿を出していない記事では、今までと同じ形で書く
         ...(xPosts.length > 0 ? { xPosts } : {}),
         ...(articleView.showingOriginal() ? { original: true as const } : {}),
+        // PDF は、何ページ目かとその中の割合で戻す（docs/decisions/pdf.md の 8）
+        ...(pdf !== null ? { pdf } : {}),
       };
     }
     return Object.keys(position).length > 0 ? position : null;
