@@ -2,6 +2,7 @@ import { describe, expect, test, vi } from "vitest";
 import { ACCOUNT_CHANGED, ApiError, ReaderCore, type Table, type TagCandidateAction } from "../src";
 import { getSetting } from "../src/db/settings";
 import { TAGS_BACKFILL_KEY, TAGS_BACKFILL_PROGRESS_KEY } from "../src/db/tags";
+import { breakResponseBody } from "./broken-response";
 import { FakeSendo, USER } from "./fake-sendo";
 import { DAY, openMemoryDb, setup } from "./helpers";
 
@@ -1296,7 +1297,11 @@ describe("Manage semantic tags（候補とタグを作る）", () => {
 
   test("候補の応答の形が違えば server として失敗する", async () => {
     const { server, core } = await subscribed();
-    server.tagCandidates = [{ key: "ai", label: "AI", count: "many" as unknown as number }];
+    server.tagCandidates = [{ key: "ai", label: "AI", count: 1 }];
+    breakResponseBody(server, "GET /tags/candidates", (body) => ({
+      ...body,
+      items: [{ key: "ai", label: "AI", count: "many" }],
+    }));
     await expect(core.listTagCandidates()).rejects.toMatchObject({ kind: "server" });
   });
 

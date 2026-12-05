@@ -1,5 +1,15 @@
 import { expect, test } from "@playwright/test";
-import { FakeSendo, routeFakeSendo, signIn, USER } from "./fake-sendo";
+import type { components } from "../../../packages/core/src/api/schema.gen";
+import {
+  breakResponseBody,
+  breakRows,
+  FakeSendo,
+  routeFakeSendo,
+  signIn,
+  USER,
+} from "./fake-sendo";
+
+type HealthEvent = components["schemas"]["AdminHealthEvent"];
 
 /**
  * System の画面（docs/decisions/system.md）。管理者にだけサイドバーの Dashboard の下に入口を出し、sendo の今の状態を、
@@ -59,11 +69,11 @@ test("管理者はサイドバーの入口から開き、今の状態を 15 秒�
   expect(statusRequests(server)).toBe(1);
 
   // 15 秒たつと読み直し、届いた値で出し直す
-  const body = server.defaultAdminStatus();
+  const body: Record<string, unknown> = server.defaultAdminStatus();
   body.backlogs = [
     { name: "new-mechanism", pending: 7, oldestPendingAt: null, lastProgressAt: null },
   ];
-  server.adminStatus = body;
+  breakResponseBody(server, "GET /admin/status", () => body);
   await page.clock.runFor(14_000);
   await page.clock.runFor(1_000);
   await expect(backlogs.locator("tbody tr")).toHaveCount(1);
@@ -100,7 +110,7 @@ test("Backlogs は Due と Waited と、sendo が決めた遅れの状態を出�
     state: "idle",
     ...fields,
   });
-  const body = server.defaultAdminStatus();
+  const body: Record<string, unknown> = server.defaultAdminStatus();
   // 集めた時刻は、偽の sendo の今の 5 秒前
   body.backlogs = [
     row("feed-fetch", {
@@ -136,7 +146,7 @@ test("Backlogs は Due と Waited と、sendo が決めた遅れの状態を出�
     },
     { name: "discord-fetch", pending: 2, oldestPendingAt: null, lastProgressAt: null },
   ];
-  server.adminStatus = body;
+  breakResponseBody(server, "GET /admin/status", () => body);
   await routeFakeSendo(context, server);
   await page.clock.install();
   await page.goto("/system");
@@ -301,7 +311,7 @@ test("Recent issues は Health のすぐ下に、sendo が返した健全性の�
   const server = new FakeSendo();
   server.adminEmails.add(USER.email);
   const at = (ms: number) => new Date(server.now - ms).toISOString();
-  const event = (fields: Record<string, unknown>) => ({
+  const event = (fields: Partial<HealthEvent>): HealthEvent => ({
     id: crypto.randomUUID(),
     metric: "backlog-delay",
     target: "feed-fetch",
@@ -312,7 +322,15 @@ test("Recent issues は Health のすぐ下に、sendo が返した健全性の�
     endedAt: null,
     worstValue: 45,
     unit: "minutes",
+    description: null,
     ...fields,
+  });
+  const unknownState = event({
+    metric: "storage-pressure",
+    target: "",
+    startedAt: at(5 * 3_600_000),
+    worstValue: 91,
+    unit: "items",
   });
   server.adminHealthEvents.push(
     // 続いている（最後は注意）
@@ -326,16 +344,8 @@ test("Recent issues は Health のすぐ下に、sendo が返した健全性の�
       endedAt: at(3 * 3_600_000 - 90 * 60_000),
       worstValue: 25,
     }),
-    // 知らない指標・状態・単位、空の対象
-    event({
-      metric: "storage-pressure",
-      target: "",
-      state: "severe",
-      lastState: "severe",
-      startedAt: at(5 * 3_600_000),
-      worstValue: 91,
-      unit: "items",
-    }),
+    // 知らない指標・単位、空の対象（知らない状態は、下で応答を替えて渡す）
+    unknownState,
     // 値のない行
     event({
       target: "translation",
@@ -372,6 +382,9 @@ test("Recent issues は Health のすぐ下に、sendo が返した健全性の�
       unit: "runs",
     }),
   );
+  breakRows(server, "GET /admin/health-events", "events", {
+    [unknownState.id]: { state: "severe", lastState: "severe" },
+  });
   await routeFakeSendo(context, server);
   await page.clock.install();
   await page.goto("/system");
@@ -581,7 +594,7 @@ test("Health は、悪い指標を数えて結論にし、言葉と色で出す�
 }) => {
   const server = new FakeSendo();
   server.adminEmails.add(USER.email);
-  const body = server.defaultAdminStatus();
+  const body: Record<string, unknown> = server.defaultAdminStatus();
   const collectedAt = body.collectedAt as string;
   body.health = [
     healthItem(server, {
@@ -624,7 +637,7 @@ test("Health は、悪い指標を数えて結論にし、言葉と色で出す�
   ];
   // 89.9% は、Health の値と同じく切り捨てて 89% と出す
   body.storage = { usedBytes: 899_000_000, limitBytes: 1_000_000_000, databaseBytes: 1 };
-  server.adminStatus = body;
+  breakResponseBody(server, "GET /admin/status", () => body);
   await routeFakeSendo(context, server);
   await page.goto("/system");
   await signIn(page);
@@ -707,7 +720,7 @@ test("今の判定を返さない古い sendo と、指標が 1 つもないと�
   const server = new FakeSendo();
   server.adminEmails.add(USER.email);
   const { health: _, ...old } = server.defaultAdminStatus();
-  server.adminStatus = old;
+  breakResponseBody(server, "GET /admin/status", () => old);
   await routeFakeSendo(context, server);
   await page.goto("/system");
   await signIn(page);
@@ -716,7 +729,8 @@ test("今の判定を返さない古い sendo と、指標が 1 つもないと�
   await expect(main.getByRole("region", { name: "Health" })).toHaveCount(0);
   await expect(main.getByRole("region", { name: "Recent issues" })).toBeVisible();
 
-  // 指標が 1 つもなければ、区画ごと出さない
+  // 指標が 1 つもなければ、区画ごと出さない（前の版の応答への差し替えを外す）
+  server.breakResponses("GET /admin/status", null);
   server.adminStatus = { ...server.defaultAdminStatus(), health: [] };
   await page.reload();
   await expect(main.getByRole("region", { name: "Backlogs" })).toContainText("feed-fetch");
@@ -743,7 +757,7 @@ test("今の判定を返さない古い sendo と、指標が 1 つもないと�
 test("スマートフォンの幅では、Health を 2 列に並べ、横に流れない", async ({ page, context }) => {
   const server = new FakeSendo();
   server.adminEmails.add(USER.email);
-  const body = server.defaultAdminStatus();
+  const body: Record<string, unknown> = server.defaultAdminStatus();
   body.health = [
     healthItem(server, {
       metric: "a-very-long-metric-name-that-sendo-might-add-someday-without-any-spaces",
@@ -751,7 +765,7 @@ test("スマートフォンの幅では、Health を 2 列に並べ、横に流�
     }),
     ...(body.health as unknown[]),
   ];
-  server.adminStatus = body;
+  breakResponseBody(server, "GET /admin/status", () => body);
   await page.setViewportSize({ width: 390, height: 844 });
   await routeFakeSendo(context, server);
   await page.goto("/system");
@@ -871,7 +885,7 @@ test("Health のカードは、どれも同じ 3 行・同じ高さで、バッ�
 }) => {
   const server = new FakeSendo();
   server.adminEmails.add(USER.email);
-  const body = server.defaultAdminStatus();
+  const body: Record<string, unknown> = server.defaultAdminStatus();
   const old = new Date(server.now - 4 * 60_000).toISOString();
   // 知っている呼び名と、知っている状態と単位の組のうち、幅を取るもの
   body.health = [
@@ -923,7 +937,7 @@ test("Health のカードは、どれも同じ 3 行・同じ高さで、バッ�
       unit: "very-long-unit-name-for-testing",
     }),
   ];
-  server.adminStatus = body;
+  breakResponseBody(server, "GET /admin/status", () => body);
   await page.setViewportSize({ width: 390, height: 844 });
   await routeFakeSendo(context, server);
   await page.goto("/system");
@@ -1002,7 +1016,7 @@ test("スマートフォンの幅と既定の文字の大きさで、知って�
 }) => {
   const server = new FakeSendo();
   server.adminEmails.add(USER.email);
-  const body = server.defaultAdminStatus();
+  const body: Record<string, unknown> = server.defaultAdminStatus();
   // 幅を取る状態（Unknown がいちばん広い）と、単位ごとに幅を取る値の組
   const values = [
     { metric: "memory", value: 9999, unit: "mebibytes" },
@@ -1024,7 +1038,7 @@ test("スマートフォンの幅と既定の文字の大きさで、知って�
       unit: "minutes",
     }),
   ];
-  server.adminStatus = body;
+  breakResponseBody(server, "GET /admin/status", () => body);
   await page.setViewportSize({ width: 390, height: 844 });
   await routeFakeSendo(context, server);
   await page.goto("/system");
@@ -1049,7 +1063,7 @@ test("Health は、sendo の説明の文を、カードの並びのすぐ下に�
 }) => {
   const server = new FakeSendo();
   server.adminEmails.add(USER.email);
-  const body = server.defaultAdminStatus();
+  const body: Record<string, unknown> = server.defaultAdminStatus();
   const search = "検索の索引が遅れています。新しい記事が検索で見つかるまでに時間がかかっています。";
   body.health = [
     healthItem(server, {
@@ -1085,7 +1099,7 @@ test("Health は、sendo の説明の文を、カードの並びのすぐ下に�
       description: "保存容量が残り少なくなっています。",
     }),
   ];
-  server.adminStatus = body;
+  breakResponseBody(server, "GET /admin/status", () => body);
   await routeFakeSendo(context, server);
   await page.goto("/system");
   await signIn(page);
@@ -1132,7 +1146,7 @@ test("Health は、説明の文のある指標と対象がないときと、説�
 }) => {
   const server = new FakeSendo();
   server.adminEmails.add(USER.email);
-  const body = server.defaultAdminStatus();
+  const body: Record<string, unknown> = server.defaultAdminStatus();
   // 既定（すべて ok で description は null）に、項目のない古い sendo の悪い指標を足す
   body.health = [
     ...(body.health as unknown[]),
@@ -1144,9 +1158,10 @@ test("Health は、説明の文のある指標と対象がないときと、説�
       targets: [{ target: "feed-fetch", state: "critical", value: 32, unit: "minutes" }],
     }),
   ];
-  server.adminStatus = body;
+  breakResponseBody(server, "GET /admin/status", () => body);
+  const eventId = crypto.randomUUID();
   server.adminHealthEvents.push({
-    id: crypto.randomUUID(),
+    id: eventId,
     metric: "backlog-delay",
     target: "feed-fetch",
     state: "critical",
@@ -1156,6 +1171,11 @@ test("Health は、説明の文のある指標と対象がないときと、説�
     endedAt: null,
     worstValue: 45,
     unit: "minutes",
+    description: null,
+  });
+  // 記録も、説明の項目のない古い sendo の形で返す
+  breakRows(server, "GET /admin/health-events", "events", {
+    [eventId]: { description: undefined },
   });
   await routeFakeSendo(context, server);
   await page.goto("/system");
@@ -1177,7 +1197,7 @@ test("Recent issues は、説明の文のある記録のすぐ下に、6 列を�
   const server = new FakeSendo();
   server.adminEmails.add(USER.email);
   const at = (ms: number) => new Date(server.now - ms).toISOString();
-  const event = (fields: Record<string, unknown>) => ({
+  const event = (fields: Partial<HealthEvent>): HealthEvent => ({
     id: crypto.randomUUID(),
     metric: "backlog-delay",
     target: "article-search",
@@ -1238,7 +1258,7 @@ test("スマートフォンの幅で、Health の説明の文の一覧と、Rece
   server.adminEmails.add(USER.email);
   const long = `${"検索の索引が遅れています。".repeat(8)}${"x".repeat(120)}`;
   const longTarget = "a-very-long-target-name-without-any-spaces-that-sendo-might-return-xx";
-  const body = server.defaultAdminStatus();
+  const body: Record<string, unknown> = server.defaultAdminStatus();
   body.health = [
     healthItem(server, {
       metric: "backlog-delay",
@@ -1250,7 +1270,7 @@ test("スマートフォンの幅で、Health の説明の文の一覧と、Rece
       ],
     }),
   ];
-  server.adminStatus = body;
+  breakResponseBody(server, "GET /admin/status", () => body);
   server.adminHealthEvents.push({
     id: crypto.randomUUID(),
     metric: "backlog-delay",

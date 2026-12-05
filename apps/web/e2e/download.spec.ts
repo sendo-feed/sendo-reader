@@ -1,6 +1,8 @@
 import { readFile } from "node:fs/promises";
 import { expect, type Page, test } from "@playwright/test";
-import { FakeSendo, routeFakeSendo, signIn } from "./fake-sendo";
+import { FakeSendo, type FakeTranslation, routeFakeSendo, signIn } from "./fake-sendo";
+
+type Translation = NonNullable<FakeTranslation>;
 
 /**
  * 取得した全文を、HTML か Markdown の 1 つのファイルでダウンロードする。画像は data: URI で
@@ -134,7 +136,7 @@ test("訳文を出していれば、訳したタイトルと訳した本文を�
 }) => {
   const server = new FakeSendo();
   const feed = server.subscribe({ url: "https://example.com/feed", title: "Blog" });
-  const translation = (translatedAt: string) => ({
+  const translation = (translatedAt: string): Translation => ({
     language: "en",
     status: "translated",
     title: "訳したタイトル",
@@ -260,7 +262,7 @@ test("形式を選んでいる途中に、頼んだ訳文が届いて書き出�
 }) => {
   const server = new FakeSendo();
   const feed = server.subscribe({ url: "https://example.com/feed", title: "Blog" });
-  const queued = {
+  const queued: Translation = {
     language: "en",
     status: "queued",
     title: null,

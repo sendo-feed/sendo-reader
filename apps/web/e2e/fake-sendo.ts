@@ -1,6 +1,12 @@
 import type { BrowserContext, Page } from "@playwright/test";
 import { FakeSendo, USER } from "../../../packages/core/test/fake-sendo";
 
+export {
+  breakResponseBody,
+  breakRows,
+  breakSyncRows,
+} from "../../../packages/core/test/broken-response";
+export type { FakeTranslation } from "../../../packages/core/test/fake-sendo";
 export { FakeSendo, USER };
 
 /**

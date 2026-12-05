@@ -1,5 +1,8 @@
 import { expect, type Page, test } from "@playwright/test";
+import type { components } from "../../../packages/core/src/api/schema.gen";
 import { FakeSendo, routeFakeSendo, signIn, USER } from "./fake-sendo";
+
+type BacklogName = components["schemas"]["AdminSampleBacklog"]["name"];
 
 /**
  * System の画面の、時間の変化のグラフ（docs/decisions/system.md の 4）。期間を選べ、欠けた区間は線を
@@ -21,8 +24,17 @@ function admin(): FakeSendo {
   return server;
 }
 
-function backlog(name: string, pending: number) {
-  return { name, pending, oldestPendingAt: null, lastProgressAt: null };
+function backlog(name: BacklogName, pending: number) {
+  return {
+    name,
+    pending,
+    oldestPendingAt: null,
+    lastProgressAt: null,
+    perRunCount: null,
+    waitedSince: null,
+    delayAfterMinutes: null,
+    state: null,
+  };
 }
 
 /** 画面が出した管理者の API の求めを、出した順に覚える（偽の sendo に届くのは、横取りの処理のあと） */
@@ -79,13 +91,13 @@ test("24h の標本を、仕組み・種類ごとの小さなグラフと、保�
   page,
 }) => {
   const server = admin();
-  // 6 時間前から 10 分ごと。2 時間前の 1 つだけ欠ける。新しい仕組みは 30 分前から出てくる
+  // 6 時間前から 10 分ごと。2 時間前の 1 つだけ欠ける。あとから出てきた仕組み（page-article）は 30 分前から出てくる
   for (let minutes = 360; minutes >= 10; minutes -= 10) {
     if (minutes === 120) continue;
     server.addAdminSample(NOW - minutes * MINUTE, {
       backlogs: [
         backlog("feed-fetch", minutes),
-        ...(minutes <= 30 ? [backlog("new-mechanism", 1)] : []),
+        ...(minutes <= 30 ? [backlog("page-article", 1)] : []),
       ],
     });
   }
@@ -99,7 +111,7 @@ test("24h の標本を、仕組み・種類ごとの小さなグラフと、保�
   // 2 時間前の欠けで、線が 2 本に分かれる
   await expect(chart(page, "feed-fetch").locator("path.line")).toHaveCount(2);
   // 新しい仕組みは、出てきてからの 3 点だけを描く
-  await expect(chart(page, "new-mechanism").locator("path.line")).toHaveCount(1);
+  await expect(chart(page, "page-article").locator("path.line")).toHaveCount(1);
   await expect(chart(page, "fetch-feed").locator(".legend li")).toHaveText(["Due", "Retry due"]);
   await expect(chart(page, "Storage").locator(".legend li")).toHaveText([
     "Used",
@@ -209,12 +221,12 @@ test("期間を変えたら、前の期間の遅れた答えは使わない", as
   await expect(history.getByRole("status").first()).toHaveText("読み込んでいます…");
 
   // 24h の答えが遅れている間に 7d を選ぶ。7d の答えが先に届く
-  server.addAdminSample(NOW - 60 * MINUTE, { backlogs: [backlog("from-7d", 1)] });
+  server.addAdminSample(NOW - 60 * MINUTE, { backlogs: [backlog("tag-judge", 1)] });
   await history.getByRole("button", { name: "7d" }).click();
-  await expect(chart(page, "from-7d")).toBeVisible();
+  await expect(chart(page, "tag-judge")).toBeVisible();
   // 遅れた 24h の答え（中身が違う）を、偽の sendo が返し終えてから確かめる
   server.adminSamples.length = 0;
-  server.addAdminSample(NOW - 60 * MINUTE, { backlogs: [backlog("from-24h", 1)] });
+  server.addAdminSample(NOW - 60 * MINUTE, { backlogs: [backlog("tag-rejudge", 1)] });
   // 画面は前の求めを中断しているので、応答は画面に届かない。偽の sendo が答え終えたことで待つ
   releaseFirst();
   await expect
@@ -223,8 +235,8 @@ test("期間を変えたら、前の期間の遅れた答えは使わない", as
     )
     .toBe(2);
   await barrier(page);
-  await expect(chart(page, "from-7d")).toBeVisible();
-  await expect(chart(page, "from-24h")).toHaveCount(0);
+  await expect(chart(page, "tag-judge")).toBeVisible();
+  await expect(chart(page, "tag-rejudge")).toHaveCount(0);
 });
 
 test("標本がなければその旨を出し、読めなければ Retry で同じ端のまま読み直す", async ({ page }) => {
