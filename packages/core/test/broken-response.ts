@@ -6,9 +6,10 @@ import { brokenResponse, type FakeSendo } from "./fake-sendo";
  */
 
 /**
- * route（"GET /admin/status" の形）への成功の応答（2xx で本文のあるもの）の JSON を edit で書き換えた、
- * 壊した応答にする。edit の戻り値が新しい本文になる。誤りの応答（failNext などで注入したものも）と
- * 本文のない応答は替えずに返す。戻すときは server.breakResponses(route, null)
+ * route（"GET /admin/status" の形）への成功の応答（2xx で JSON の本文のあるもの）の JSON を edit で
+ * 書き換えた、壊した応答にする。edit の戻り値が新しい本文になる。誤りの応答と、JSON でない応答（本文の
+ * ない 204、画像など）は替えずに返す（failNext で注入した失敗は、書き換えの前に返る）。戻すときは
+ * server.breakResponses(route, null)
  */
 export function breakResponseBody(
   server: FakeSendo,
@@ -16,7 +17,7 @@ export function breakResponseBody(
   edit: (body: Record<string, unknown>) => unknown,
 ): void {
   server.breakResponses(route, async (response) =>
-    !response.ok || response.status === 204
+    !response.ok || response.headers.get("content-type") !== "application/json"
       ? response
       : brokenResponse(response.status, edit((await response.json()) as Record<string, unknown>)),
   );
