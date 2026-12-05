@@ -66,6 +66,7 @@ export {
   adminStatusUpdatesUrl,
 } from "./admin-status-updates";
 export { ApiError, type ApiErrorKind } from "./api/errors";
+export { type ArticlePdfApi, createArticlePdfApi } from "./article-pdf";
 export {
   BELL_WORDS_PROBLEMS,
   type BellWords,

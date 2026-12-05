@@ -19,6 +19,10 @@ export const REQUEST_TIMEOUT_MS = 30_000;
 // 未抽出の全文では、記事ページを取ったあと、Sendo が画像の取得と照合を終えるまで待つ。
 const PAGE_CONTENT_TIMEOUT_MS = 90_000;
 
+// PDF は 20MiB（sendo の PDF_MAX_MIB の既定）まであり、sendo は送り始めてから 5 分で打ち切る
+// （sendo の docs/decisions/content.md の 29）。それまで待つ
+const PDF_TIMEOUT_MS = 300_000;
+
 export interface SendoApiOptions {
   /** API の入口。画面では同じオリジンの "/api/v1"（reader Worker が sendo に中継する） */
   baseUrl: string;
@@ -33,6 +37,7 @@ export function createSendoApi(options: SendoApiOptions) {
   const baseUrl = resolveBase(options.baseUrl.replace(/\/+$/, ""));
   const requestTimeoutMs = options.timeoutMs ?? REQUEST_TIMEOUT_MS;
   const pageContentTimeoutMs = options.timeoutMs ?? PAGE_CONTENT_TIMEOUT_MS;
+  const pdfTimeoutMs = options.timeoutMs ?? PDF_TIMEOUT_MS;
 
   /**
    * 送る。届かない、時間切れ、中断は ApiError("network") にする。
@@ -127,7 +132,7 @@ export function createSendoApi(options: SendoApiOptions) {
       id: string,
       signal?: AbortSignal,
       source: "feed" | "page" = "feed",
-    ): Promise<{ html: string; source: string } | null> {
+    ): Promise<{ html: string; source: string; hasPdf?: boolean } | null> {
       const timeoutMs = source === "page" ? pageContentTimeoutMs : requestTimeoutMs;
       const { data, error, response } = await client(signal, timeoutMs).GET(
         "/articles/{id}/content",
@@ -137,12 +142,29 @@ export function createSendoApi(options: SendoApiOptions) {
       );
       if (response.status === 404) return null;
       if (data === undefined) throw errorFromBody(response.status, error);
-      const body = data as { html?: unknown; source?: unknown } | null;
+      const body = data as { html?: unknown; source?: unknown; hasPdf?: unknown } | null;
       if (typeof body?.html !== "string" || typeof body.source !== "string") {
         throw new ApiError("server", "sendo の本文の応答の形が違う");
       }
       if (body.html.length > MAX_CONTENT_LENGTH) return null;
-      return { html: body.html, source: body.source.slice(0, 100) };
+      // PDF があることは、全文の応答にだけ付く（sendo の docs/decisions/content.md の 30）
+      const hasPdf = source === "page" && body.hasPdf === true;
+      return { html: body.html, source: body.source.slice(0, 100), ...(hasPdf ? { hasPdf } : {}) };
+    },
+
+    /**
+     * 記事の PDF（GET /articles/{id}/pdf。sendo の docs/decisions/content.md の 29）。PDF がない（404。
+     * 記事がない not_found も、PDF がない no_pdf も）なら null。PDF は信頼できないデータとして扱う。
+     * ブラウザーのキャッシュに置かない（docs/decisions/pdf.md の 3）
+     */
+    async articlePdf(id: string, signal?: AbortSignal): Promise<Uint8Array<ArrayBuffer> | null> {
+      const url = `${baseUrl}/articles/${encodeURIComponent(id)}/pdf`;
+      const response = await send(new Request(url, { cache: "no-store" }), signal, pdfTimeoutMs);
+      if (response.status === 404) return null;
+      if (!response.ok) throw await toApiError(response);
+      const body = new Uint8Array(await response.arrayBuffer());
+      if (body.byteLength === 0) throw new ApiError("server", "sendo の PDF の応答が空", 200);
+      return body;
     },
 
     /**

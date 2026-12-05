@@ -301,6 +301,11 @@ export interface ArticleContent {
   nodes: ContentNode[];
   /** 出どころ。"feed" はフィードの本文、"page" は元ページの全文。知らない値も本文として出す */
   source: string;
+  /**
+   * PDF の記事の全文（全文の応答に PDF があることを示す項目が付いていた。docs/decisions/pdf.md の 1）。
+   * nodes は sendo が PDF から抜いた文字で、抜けていなければ空の配列
+   */
+  pdf?: true;
 }
 
 /**
