@@ -2147,7 +2147,13 @@ export class FakeSendo {
             errorBody("not_found", "article does not exist"),
           );
         const html = this.pageContents.get(id);
-        if (this.pdfs.has(id)) return json(200, { html: html ?? "", source: "page", hasPdf: true });
+        if (this.pdfs.has(id)) {
+          return respond("/articles/{id}/content", "get", 200, {
+            html: html ?? "",
+            source: "page",
+            hasPdf: true,
+          });
+        }
         if (html === undefined) {
           return respond(
             "/articles/{id}/content",
@@ -2187,19 +2193,25 @@ export class FakeSendo {
       const id = decodeURIComponent(pdfMatch[1] ?? "");
       this.pdfRequests.push(id);
       const pdf = this.pdfs.get(id);
-      if (!this.inbox.has(id)) return error(404, "not_found", "article does not exist");
-      if (pdf === undefined) return error(404, "no_pdf", "article has no pdf");
-      return new Response(pdf.slice(), {
-        status: 200,
-        headers: {
-          "content-type": "application/pdf",
-          "x-content-type-options": "nosniff",
-          "content-security-policy": "default-src 'none'; sandbox",
-          "cross-origin-resource-policy": "same-origin",
-          "referrer-policy": "no-referrer",
-          "content-disposition": `attachment; filename="${id}.pdf"`,
-          "cache-control": "private, max-age=31536000, immutable",
-        },
+      if (!this.inbox.has(id)) {
+        return respond(
+          "/articles/{id}/pdf",
+          "get",
+          404,
+          errorBody("not_found", "article does not exist"),
+        );
+      }
+      if (pdf === undefined) {
+        return respond("/articles/{id}/pdf", "get", 404, errorBody("no_pdf", "article has no pdf"));
+      }
+      return respond("/articles/{id}/pdf", "get", 200, pdf.slice(), {
+        "content-type": "application/pdf",
+        "x-content-type-options": "nosniff",
+        "content-security-policy": "default-src 'none'; sandbox",
+        "cross-origin-resource-policy": "same-origin",
+        "referrer-policy": "no-referrer",
+        "content-disposition": `attachment; filename="${id}.pdf"`,
+        "cache-control": "private, max-age=31536000, immutable",
       });
     }
 
