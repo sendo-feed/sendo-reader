@@ -12,7 +12,10 @@ import { FAKE_UPDATES_PORT } from "./e2e/fake-updates";
  */
 export default defineConfig({
   testDir: "e2e",
-  fullyParallel: false,
+  // --shard がファイルではなくテストで組を分けるようにする（1 つの長いファイルが 1 つの組に偏らない）。
+  // そのため、テストは同じファイルのほかのテストに頼らず、どの組・どの順で流れても通るようにする
+  // （beforeAll で起こすものは、組ごと・ワーカーごとに起こし直される）
+  fullyParallel: true,
   // 時間を測るテストがあるので、1 つずつ動かす
   workers: 1,
   retries: process.env.CI ? 1 : 0,
