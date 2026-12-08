@@ -137,9 +137,10 @@ jobs:
         run: pnpm size
 
   # 画面を通したテストと、起動から記事が出るまでの時間・操作の反応の関所
-  # （docs/decisions/performance.md）。テストのファイルを、テストの数がそろうように 4 つの機械に
-  # 分けて動かす（ファイルは途中で分けない）。時間はそろわない（版の切り替えのテストが入る 1 つめが長い）ので、
-  # いちばん長いものが、準備を含めて上限に収まるようにする
+  # （docs/decisions/performance.md）。テストを 1 本ずつ順に 4 つの機械へ配って動かす
+  # （scripts/e2e-test-list.mjs）。1 つのファイルのテストが 4 つに散るので、重いファイル（版の切り替えの
+  # テストなど）が 1 つに偏らず、長さがそろう。--shard はファイル名の順のまま数で区切り、重いファイルが
+  # 1 つにまとまるので使わない。一覧は仕事ごとに作るので、テストを足しても手で直さない
   e2e:
     name: End-to-end tests (${{ matrix.shard }}/4)
     needs: changes
@@ -171,8 +172,15 @@ jobs:
       - name: Build
         run: pnpm build
 
+      # 一覧（--list）を JSON で書き出し、この仕事の組のテストの一覧を作って流す
       - name: End-to-end tests
-        run: pnpm e2e --shard=${{ matrix.shard }}/4
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          list="$RUNNER_TEMP/e2e-list.json"
+          PLAYWRIGHT_JSON_OUTPUT_FILE="$list" pnpm e2e --list --reporter=json > /dev/null
+          node scripts/e2e-test-list.mjs "$list" "$SHARD/4" > "$RUNNER_TEMP/e2e-shard.txt"
+          pnpm e2e --test-list="$RUNNER_TEMP/e2e-shard.txt"
 
       # 時間切れ（timeout-minutes）は取り消しになり failure() に当たらないので、cancelled() も見る
       - name: Upload Playwright results
