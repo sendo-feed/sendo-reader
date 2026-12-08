@@ -19,7 +19,7 @@
 // 配ったあとに、同じ当て方で、どのテストもちょうど 1 つの組に当たることを確かめ、外れたら落とす。
 //
 // 1 行は「›」で区切り、前後の空白を落として読まれるので、タイトルに「›」や改行を含むテストと、前後に
-// 空白のあるタイトルは、正しく当てられない。そのときは書き出さずに落とす（タイトルを直す）。
+// 空白のあるタイトル、空のタイトルは、正しく当てられない。そのときは書き出さずに落とす（タイトルを直す）。
 //
 // CI では依存を入れたあとに動かすが、読み込むのは Node の組み込みだけにする。
 import { readFileSync } from "node:fs";
@@ -36,7 +36,9 @@ export function collectTests(report) {
         tests.push({ project: test.projectName, file: spec.file, titles: [...titles, spec.title] });
       }
     }
-    for (const child of suite.suites ?? []) visit(child, [...titles, child.title]);
+    // 名前のない describe は、Playwright のタイトルの並びに入らない（Suite.titlePath が飛ばす）
+    for (const child of suite.suites ?? [])
+      visit(child, child.title === "" ? titles : [...titles, child.title]);
   };
   // いちばん外の suite はファイル（タイトルはファイルの名前）なので、タイトルの並びに入れない
   for (const file of report.suites ?? []) visit(file, []);
@@ -45,9 +47,14 @@ export function collectTests(report) {
 
 function checkTitles(test) {
   for (const title of test.titles) {
-    if (title.includes(SEPARATOR) || /[\r\n]/.test(title) || title !== title.trim()) {
+    if (
+      title === "" ||
+      title.includes(SEPARATOR) ||
+      /[\r\n]/.test(title) ||
+      title !== title.trim()
+    ) {
       throw new Error(
-        `--test-list で当てられないタイトル（「${SEPARATOR}」、改行、前後の空白を含む）: ${test.file} › ${test.titles.join(" › ")}`,
+        `--test-list で当てられないタイトル（空、「${SEPARATOR}」、改行、前後の空白を含む）: ${test.file} › ${test.titles.join(" › ")}`,
       );
     }
   }

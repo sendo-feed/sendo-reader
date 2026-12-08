@@ -156,6 +156,13 @@ describe("組への配り方", () => {
     ]);
   });
 
+  it("名前のない describe は、タイトルの並びに入れない（Playwright と同じ）", () => {
+    const report: Report = {
+      suites: [{ title: "a.spec.ts", suites: [{ title: "", specs: [spec("a.spec.ts", "t")] }] }],
+    };
+    expect(split(report, 1)).toEqual([["[chromium] › a.spec.ts › t"]]);
+  });
+
   it("別のファイルの同じタイトルは、別の組に配ってよい", () => {
     const report: Report = {
       suites: [
@@ -183,6 +190,7 @@ describe("落とすとき", () => {
   }
 
   it.each([
+    ["空", ""],
     ["区切りの文字", "a › b"],
     ["改行", "a\nb"],
     ["前の空白", " a"],
