@@ -10,14 +10,14 @@ export interface IssuesRequest {
 }
 
 /**
- * 読めなかったわけ（8）。unauthorized はログインし直す、unavailable は指標の API のない古い sendo（404）、
- * rejected は入力を断られた（400）、unreachable は届かない（オフライン、sendo の失敗、応答の形の誤り）
+ * 読めなかったわけ（8）。unauthorized はログインし直す、rejected は入力を断られた（400）、unreachable は
+ * 届かない（オフライン、sendo の失敗、応答の形の誤り。404 などほかの失敗もここ）
  */
 export type IssuesFailure = ReadingFailure;
 
 /**
  * Issues のタブの読み込み（dashboard-issues.md の 3・8）。手元に置かず、画面のメモリーにだけ持つ。読み方は
- * Reading（reading-summary.svelte.ts）と同じで、期間がないことと、404 のあとは読まないことが違う。
+ * Reading（reading-summary.svelte.ts）と同じで、期間がないことが違う。
  *
  * - 範囲（か、ユーザー）が変わったら、前の表示を消して読み直す
  * - 購読の所属を変える操作が送られていない間（pending が true）は読まず、表示を消す。まだ分からない間（null）
@@ -25,7 +25,6 @@ export type IssuesFailure = ReadingFailure;
  * - 同じ範囲を読み直す（裏から前に戻った、つながった、Retry）ときは、前の表示を残す
  * - 前の読み込みの途中で次を始めたら、前の答えは使わない
  * - 届かずに失敗したら前の表示を残して失敗を添え、400・401 は表示を消して文に替える
- * - 404（指標の API のない古い sendo）は、表示を消し、この画面を出している間は読み直さない（画面はタブごと消す）
  * - ユーザーが替わったと分かった（account_changed）ら、表示を消して読み込み中のままにする（画面は、新しい
  *   ユーザーで作り直される）
  */
@@ -67,16 +66,10 @@ export class IssuesLoader {
     this.#read = read;
   }
 
-  /** 指標の API のない古い sendo だった（タブごと出さない） */
-  get unavailable(): boolean {
-    return this.failure === "unavailable";
-  }
-
   /** 読む頼み。null は読まない（範囲が決まらない、0 件選択など。画面は文を出す） */
   setRequest(request: IssuesRequest | null): void {
     if ((request?.key ?? null) === (this.#request?.key ?? null)) return;
     this.#request = request;
-    if (this.unavailable) return;
     this.#clear();
     void this.#load();
   }
@@ -85,8 +78,7 @@ export class IssuesLoader {
   setPending(pending: boolean | null): void {
     const was = this.#pending;
     this.#pending = pending;
-    this.waitingForOps = pending === true && !this.unavailable;
-    if (this.unavailable) return;
+    this.waitingForOps = pending === true;
     if (pending === true) {
       // 表示している間にその操作が積まれたときも、出していた表示を消す
       if (was !== true) this.#clear();
@@ -155,7 +147,6 @@ export class IssuesLoader {
     this.#hidden.clear();
     this.#publishHidden();
     this.subscribedUrls = new Set();
-    if (this.unavailable) return;
     this.#clear();
   }
 
@@ -169,7 +160,7 @@ export class IssuesLoader {
 
   async #load(): Promise<void> {
     const request = this.#request;
-    if (request === null || this.#pending !== false || this.unavailable) return;
+    if (request === null || this.#pending !== false) return;
     const generation = ++this.#generation;
     const started = ++this.#started;
     this.loading = true;
@@ -193,7 +184,6 @@ export class IssuesLoader {
         return;
       }
       if (failure !== "unreachable") this.health = null;
-      if (failure === "unavailable") this.waitingForOps = false;
       this.failure = failure;
       this.error = error;
     }

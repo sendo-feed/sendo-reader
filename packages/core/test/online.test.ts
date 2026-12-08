@@ -1,5 +1,6 @@
 import { describe, expect, test, vi } from "vitest";
 import type { ApiError } from "../src";
+import { breakResponseBody } from "./broken-response";
 import { setup } from "./helpers";
 
 function must<T>(value: T | null): T {
@@ -74,21 +75,6 @@ describe("サイトマップの方式のフィードの基準（sendo の page-f
       baselineAt: server.now,
       urlCount: 0,
       prefixes: ["/inside/"],
-    });
-  });
-
-  test("基準を返さない前の版の sendo では、基準なしとして取得時刻だけを置く", async () => {
-    const { server, core } = await setup();
-    const feed = server.subscribe({ url: "https://block.example/news" });
-    feed.sitemap = { baselineAt: server.now, urlCount: 266, prefixes: ["/inside/"] };
-    feed.lastFetchedAt = server.now;
-    server.sitemapBaselineSupported = false;
-    await core.sync();
-
-    expect(await core.refreshFeedFetchTimes(feed.id)).toEqual({
-      lastFetchedAt: server.now,
-      lastSuccessfulFetchAt: null,
-      sitemap: null,
     });
   });
 
@@ -217,6 +203,26 @@ describe("購読する前のプレビュー", () => {
     expect(await core.listFeeds()).toEqual([]);
   });
 
+  test.each([
+    ["autoTagging", "autoTagging"],
+    ["subscriptionId", "subscriptionId"],
+  ])(
+    "購読の応答に %s がなければ、形の違う応答として server の失敗にし、手元に書かない",
+    async (_, field) => {
+      const { server, core } = await setup();
+      server.fetchable.set("https://blog.example/feed.xml", "Blog");
+      breakResponseBody(server, "POST /feeds", (body) => {
+        const { [field]: _removed, ...feed } = body.feed as Record<string, unknown>;
+        return { ...body, feed };
+      });
+      const error = (await core
+        .subscribe("https://blog.example/feed.xml")
+        .catch((e) => e)) as ApiError;
+      expect(error.kind).toBe("server");
+      expect(await core.listFeeds()).toEqual([]);
+    },
+  );
+
   test("ふつうのフィードが見つかる URL では、そのフィードを返す", async () => {
     const { server, core } = await setup();
     server.fetchable.set("https://blog.example/feed.xml", "Blog");
@@ -246,11 +252,14 @@ describe("購読する前のプレビュー", () => {
     expect(await failure("http://127.0.0.1/")).toEqual(["invalid", "url_not_allowed"]);
   });
 
-  test("プレビューの API のない sendo（404）では null を返す", async () => {
+  test("404 は null にせず、ほかの失敗と同じく not_found のまま投げる", async () => {
     const { server, core } = await setup();
-    server.previewSupported = false;
     server.previewable.set("https://news.example/", listPage);
-    expect(await core.previewSubscription("https://news.example/")).toBeNull();
+    server.failNext(404);
+    const error = (await core
+      .previewSubscription("https://news.example/")
+      .catch((e) => e)) as ApiError;
+    expect(error.kind).toBe("not_found");
   });
 
   test("知らない項目（あとの版の sendo が足すもの）があっても、無視して記事を返す", async () => {
@@ -285,14 +294,17 @@ describe("購読する前のプレビュー", () => {
     });
   });
 
-  test("サイトマップの区切りを返す前の版の sendo（sitemap の項目がない）でも、区切りなしで記事を返す", async () => {
+  test("page の sitemap の項目がない応答は、形の違う応答として server の失敗にする", async () => {
     const { server, core } = await setup();
-    server.sitemapPreviewSupported = false;
     server.previewable.set("https://news.example/", listPage);
-    expect(await core.previewSubscription("https://news.example/")).toMatchObject({
-      kind: "page",
-      page: { url: listPage.url, sitemap: null },
+    breakResponseBody(server, "GET /feeds/preview", (body) => {
+      const { sitemap: _, ...page } = body.page as Record<string, unknown>;
+      return { ...body, page };
     });
+    const error = (await core
+      .previewSubscription("https://news.example/")
+      .catch((e) => e)) as ApiError;
+    expect(error.kind).toBe("server");
   });
 
   test("応答の形が違えば、server の失敗にする", async () => {

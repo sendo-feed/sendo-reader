@@ -17,16 +17,15 @@ export interface ReadingRequest {
 }
 
 /**
- * 読めなかったわけ（8）。unauthorized はログインし直す、unavailable は集計の API のない古い sendo（404）、
- * rejected は入力を断られた（400）、unreachable は届かない（オフライン、sendo の失敗、応答の形の誤り）
+ * 読めなかったわけ（8）。unauthorized はログインし直す、rejected は入力を断られた（400）、unreachable は
+ * 届かない（オフライン、sendo の失敗、応答の形の誤り。404 などほかの失敗もここ）
  */
-export type ReadingFailure = "unauthorized" | "unavailable" | "rejected" | "unreachable";
+export type ReadingFailure = "unauthorized" | "rejected" | "unreachable";
 
 export function readingFailure(error: unknown): ReadingFailure | "accountChanged" {
   if (error instanceof ApiError) {
     if (error.code === ACCOUNT_CHANGED) return "accountChanged";
     if (error.kind === "unauthorized") return "unauthorized";
-    if (error.kind === "not_found") return "unavailable";
     if (error.status === 400) return "rejected";
   }
   return "unreachable";

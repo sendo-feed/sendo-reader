@@ -104,11 +104,7 @@
       // 順番を守るので、時間がかかることがある）
       progress = "フィードが見つからないため、記事の一覧のページとして読んでいます…";
       const preview = await reader.client.previewSubscription(target);
-      if (preview === null) {
-        // プレビューの API のない sendo
-        candidates = [];
-        message = "この URL にはフィードが見つかりませんでした。";
-      } else if (preview.kind === "feed") {
+      if (preview.kind === "feed") {
         candidates = [preview.feed];
         chosen = preview.feed.url;
       } else {
@@ -331,7 +327,7 @@
         {/each}
       </select>
       {#if !reader.workspacesAvailable}
-        <p>購読するには、ワークスペースに対応した Sendo と同期してください。</p>
+        <p>購読するには、先に Sendo と同期してください。</p>
       {:else if destinations.length === 0 && !supportsDefault}
         <p>購読するには、Manage feeds の Workspaces で先にワークスペースを作成してください。</p>
       {:else}

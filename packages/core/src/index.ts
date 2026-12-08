@@ -51,7 +51,6 @@ export {
   createAdminApi,
   FailedJobRuns,
   isAdminRequired,
-  isAdminUnavailable,
   jobAttempts,
   RECENT_HEALTH_EVENTS,
 } from "./admin";

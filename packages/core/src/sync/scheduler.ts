@@ -18,13 +18,12 @@ export interface SyncStatus {
   /** ログアウトを sendo に送れていない（送り直している） */
   logoutPending: boolean;
   /** Sendo が受け付けなかった保存操作の理由 */
-  savedPageError: "limit" | "unsupported" | "rejected" | null;
+  savedPageError: "limit" | "rejected" | null;
   workspaceError?:
     | "not_empty"
     | "exists"
     | "is_default"
     | "default_target_missing"
-    | "default_unavailable"
     | "rejected"
     | null;
 }
@@ -107,12 +106,7 @@ export class SyncScheduler {
         return;
       }
       if (op.kind !== "setSavedPage") return;
-      const savedPageError =
-        error.code === "saved_limit_reached"
-          ? "limit"
-          : error.kind === "not_found"
-            ? "unsupported"
-            : "rejected";
+      const savedPageError = error.code === "saved_limit_reached" ? "limit" : "rejected";
       this.#update({ user: core.currentUser(), savedPageError });
     });
   }

@@ -317,17 +317,16 @@ test("ワークスペースへ移す操作を送り終えるまで読まず、�
   expect(summaryRequests(server).length).toBe(3);
 });
 
-test("集計の API のない sendo ではその文を出し、届かなければ文と Retry を出す", async ({
-  page,
-}) => {
+test("404 と届かないときは、文と Retry を出す", async ({ page }) => {
   const { server } = seed();
-  server.activitySummarySupported = false;
+  server.activitySummaryStatus = 404;
   await open(page, server, "/dashboard");
   await expect(
-    main(page).getByText("この Sendo は読書の記録の集計に対応していません。"),
+    main(page).getByText("Sendo に届かないため、読書の記録を表示できません。"),
   ).toBeVisible();
+  await expect(main(page).getByRole("button", { name: "Retry", exact: true })).toBeVisible();
 
-  server.activitySummarySupported = true;
+  server.activitySummaryStatus = null;
   server.onRequest = async (path) => {
     if (path === "GET /activity/summary") throw new TypeError("offline");
   };
@@ -461,9 +460,7 @@ test("sendo が入力を断ったら（400）その文を出す", async ({ page 
   await expect(main(page).locator(".articles")).toHaveCount(0);
 });
 
-test("ワークスペースの範囲の文：指定を知らない sendo、sendo で当たらなかった、手元から消えた", async ({
-  page,
-}) => {
+test("ワークスペースの範囲の文：sendo で当たらなかった、手元から消えた", async ({ page }) => {
   const server = new FakeSendo();
   const work = server.createWorkspace("Public");
   server.createWorkspace("Personal");
@@ -479,7 +476,6 @@ test("ワークスペースの範囲の文：指定を知らない sendo、sendo
     activeSeconds: 120,
     depth: 50,
   });
-  server.activitySummaryWorkspacesSupported = false;
   await open(page, server);
   const nav = page.getByRole("navigation", { name: "Feeds", exact: true });
   const choice = nav.getByRole("button", { name: /^Workspaces:/ });
@@ -490,17 +486,12 @@ test("ワークスペースの範囲の文：指定を知らない sendo、sendo
     await dialog.getByRole("button", { name: "Close", exact: true }).click();
   };
   await page.getByRole("link", { name: "Dashboard", exact: true }).click();
-  // All なら、指定を知らない sendo でも出す
   await expect(main(page).locator(".articles li")).toHaveText([/Public article/]);
 
   await choose("Only Public");
-  await expect(
-    main(page).getByText("この Sendo はワークスペースで絞った集計に対応していません。"),
-  ).toBeVisible();
-  await expect(main(page).locator(".articles")).toHaveCount(0);
+  await expect(main(page).locator(".articles li")).toHaveText([/Public article/]);
 
   // sendo ではもう削除されている（まだ同期で届いていない）。応答の workspaces が空
-  server.activitySummaryWorkspacesSupported = true;
   work.deletedAt = server.now;
   await period(page, "7d").click();
   await expect(main(page).getByText("選んだワークスペースがありません。")).toBeVisible();

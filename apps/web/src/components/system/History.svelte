@@ -22,8 +22,8 @@
    * 切る）、描くのは LineChart.svelte。
    *
    * 開いたときと、期間（range）が変わったときに読む。自動では読み直さない。期間が変わったら、読みかけの
-   * 求めを中断し、届いても使わない。Retry も同じ端で読む。管理者でない（403）か古い sendo（404）なら、
-   * onFatal で画面全体を替えてもらう（6）
+   * 求めを中断し、届いても使わない。Retry も同じ端で読む。管理者でない（403）なら、onFatal で
+   * 画面全体を替えてもらう（6）
    */
   let { range, onFatal }: { range: AdminRange; onFatal: (fatal: AdminFatal) => void } = $props();
 

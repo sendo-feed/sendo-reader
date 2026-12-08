@@ -139,9 +139,8 @@
     rowErrors = setRow(rowErrors, feed.id, null);
     rowNotices = setRow(rowNotices, feed.id, null);
     try {
-      // 未割り当て（null）なら、購読の追加の画面と同じく、sendo が所属先の省略に対応しているかを確かめてから省く
-      // （対応していない sendo に、意図しない未割り当ての購読を作らない）。ワークスペースを知らない sendo
-      // （undefined）には、何も指定しない
+      // 未割り当て（null）なら、購読の追加の画面と同じく、所属先を省いて sendo のデフォルトに入れる。所属を
+      // 持たない手元の行（undefined。check-old-sendo: 手元に残った行）には、何も指定しない
       const added = await reader.client.subscribe(
         url,
         null,

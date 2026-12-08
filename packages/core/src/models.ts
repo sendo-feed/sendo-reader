@@ -123,7 +123,9 @@ export interface Article {
   starredAt: number | null;
   /**
    * sendo の翻訳（sendo の docs/decisions/translation.md の 14、docs/decisions/translation.md）。
-   * 訳さない記事、訳すかどうかがまだ決まっていない記事、翻訳に対応する前の sendo からの記事は null
+   * 訳さない記事と、訳すかどうかがまだ決まっていない記事は null。
+   * check-old-sendo: 手元に残った行
+   * 翻訳に対応する前の sendo から受けて手元に残った記事も null
    */
   translation: ArticleTranslation | null;
   /**
@@ -161,14 +163,16 @@ export interface ArticleTranslation {
   retranslated: boolean;
   /**
    * 訳せなかった理由（sendo の docs/decisions/translation.md の 17）。sendo は untranslated の記事に
-   * だけ付けて配る。理由に対応する前の sendo と、理由のない記事は null。版の違うタブが代表のときは
-   * undefined のこともある
+   * だけ付けて配る。理由のない記事は null。
+   * check-old-sendo: 手元に残った行
+   * 理由に対応する前の sendo から受けて手元に残った記事も null。版の違うタブが代表のときは undefined のこともある
    */
   failure?: TranslationFailure | null;
   /**
    * 訳したモデルの ID（claude-haiku-5-5 など。sendo の docs/decisions/translation.md の 18）。sendo が
-   * 配ったまま持ち、知らない ID も捨てない。訳文のない記事、条件に対応する前の sendo か reader の版で
-   * 受けた記事は null。訳し直しの最中は、もとの訳文のモデル。版の違うタブが代表のときは undefined の
+   * 配ったまま持ち、知らない ID も捨てない。訳文のない記事は null。
+   * check-old-sendo: 手元に残った行
+   * 条件に対応する前の sendo か reader の版で受けて手元に残った記事も null。訳し直しの最中は、もとの訳文のモデル。版の違うタブが代表のときは undefined の
    * こともある
    */
   model?: string | null;

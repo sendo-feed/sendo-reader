@@ -80,7 +80,6 @@ describe("summarizeReading", () => {
     expect(sent[0]?.get("until")).toBe(TODAY.until);
 
     expect(summary.totals).toEqual({ views: 2, activeSeconds: 630, articles: 3, linkOpens: 1 });
-    expect(summary.workspacesKnown).toBe(true);
     expect(summary.workspaces).toBeNull();
     expect(summary.articles.map((a) => a.articleId)).toEqual([long.id, short.id, linked.id]);
     expect(summary.articles[0]).toMatchObject({
@@ -139,24 +138,14 @@ describe("summarizeReading", () => {
     expect(summary.totals.views).toBe(1);
   });
 
-  test("ワークスペースの指定を知らない sendo では、workspacesKnown が false", async () => {
+  test("404 は not_found のまま投げ、入力を断られたら 400、ログインが切れていたら unauthorized", async () => {
     const { server, core } = await withRecords();
-    server.activitySummaryWorkspacesSupported = false;
-    const summary = await core.summarizeReading("user-1", { ...TODAY, workspaceIds: ["w"] });
-    expect(summary.workspacesKnown).toBe(false);
-    expect(summary.workspaces).toBeNull();
-    // 指定は無視され、すべての記録を数えている
-    expect(summary.totals.articles).toBe(3);
-  });
-
-  test("集計の API のない sendo では not_found、入力を断られたら 400、ログインが切れていたら unauthorized", async () => {
-    const { server, core } = await withRecords();
-    server.activitySummarySupported = false;
+    server.activitySummaryStatus = 404;
     await expect(core.summarizeReading("user-1", TODAY)).rejects.toMatchObject({
       kind: "not_found",
     });
 
-    server.activitySummarySupported = true;
+    server.activitySummaryStatus = null;
     await expect(
       core.summarizeReading("user-1", { ...TODAY, timeZone: "Not/AZone" }),
     ).rejects.toMatchObject({ kind: "invalid", status: 400 });
@@ -169,7 +158,7 @@ describe("summarizeReading", () => {
     expect(core.currentUser()?.id).toBe("user-1");
   });
 
-  test("届かなければ network。届かないものと 404 が混ざったら 404、401 と 400 なら 401 を出す", async () => {
+  test("届かなければ network。404 と 400 が混ざったら 400、401 と 400 なら 401 を出す（404 はそのほかの失敗）", async () => {
     const { server, core } = await withRecords();
     server.onRequest = async (path) => {
       if (path === "GET /activity/summary") throw new TypeError("offline");
@@ -178,21 +167,26 @@ describe("summarizeReading", () => {
       kind: "network",
     });
 
-    // 1 回目（article）は届かず、2 回目（feed）から 404
-    let count = 0;
-    server.onRequest = async (path) => {
-      if (path !== "GET /activity/summary") return;
-      count += 1;
-      if (count === 1) throw new TypeError("offline");
-      server.activitySummarySupported = false;
-    };
-    await expect(core.summarizeReading("user-1", TODAY)).rejects.toMatchObject({
-      kind: "not_found",
-    });
     server.onRequest = null;
-    server.activitySummarySupported = true;
 
-    // 偽の sendo の答えを、切り口ごとに替える（article は 400、feed は 401）
+    // 偽の sendo の答えを、切り口ごとに替える（article は 404、feed は 400）
+    const mixed = new Map<string, Response>([
+      ["article", jsonResponse(404, { error: { code: "not_found", message: "no" } })],
+      ["feed", jsonResponse(400, { error: { code: "invalid_request", message: "bad" } })],
+    ]);
+    const mixedApi = createSendoApi({
+      baseUrl: "https://sendo.test/api/v1",
+      fetch: async (input) => {
+        const url = new URL(input instanceof Request ? input.url : String(input));
+        return mixed.get(url.searchParams.get("groupBy") ?? "") ?? server.fetch(input);
+      },
+    });
+    await expect(readReadingSummary(mixedApi, TODAY)).rejects.toMatchObject({
+      kind: "invalid",
+      status: 400,
+    });
+
+    // article は 400、feed は 401
     const responses = new Map<string, Response>([
       ["article", jsonResponse(400, { error: { code: "invalid_request", message: "bad" } })],
       ["feed", jsonResponse(401, { error: { code: "unauthorized", message: "no" } })],
@@ -254,11 +248,10 @@ describe("readReadingSummary の応答の確かめ", () => {
   const totals = { views: 1, activeSeconds: 61, articles: 1, linkOpens: 0 };
   const base = { totals, workspaces: null, articles: null, feeds: null, slots: null };
 
-  test("知らない項目は無視し、http ／ https でない URL は null にする。workspaces がなければ指定を知らない sendo", async () => {
+  test("知らない項目は無視し、http ／ https でない URL は null にする", async () => {
     const api = apiReturning({
       article: {
         ...base,
-        workspaces: undefined,
         extra: "ignored",
         articles: [
           {
@@ -279,7 +272,6 @@ describe("readReadingSummary の応答の確かめ", () => {
       weekday_hour: { ...base, slots: [], truncated: false },
     });
     const summary = await readReadingSummary(api, TODAY);
-    expect(summary.workspacesKnown).toBe(false);
     expect(summary.workspaces).toBeNull();
     expect(summary.articlesTruncated).toBe(true);
     expect(summary.articles).toEqual([
@@ -335,6 +327,10 @@ describe("readReadingSummary の応答の確かめ", () => {
     ["どこまで読んだかが 100 を超える", { article: { ...base, articles: [{ maxDepth: 101 }] } }],
     ["曜日が 1〜7 の外", { weekday_hour: { ...base, slots: [{ weekday: 0, hour: 1 }] } }],
     ["切り口の答えがない", { feed: { ...base, truncated: false } }],
+    [
+      "workspaces の項目がない",
+      { article: { ...base, workspaces: undefined, articles: [], truncated: false } },
+    ],
     [
       "記事の ID が重なる",
       { article: { ...base, articles: [articleRow("a1"), articleRow("a1")] } },

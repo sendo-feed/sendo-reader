@@ -1,5 +1,5 @@
 import { type BrowserContext, expect, type Page, test } from "@playwright/test";
-import { FakeSendo, routeFakeSendo, signIn, USER } from "./fake-sendo";
+import { brokenResponse, FakeSendo, routeFakeSendo, signIn, USER } from "./fake-sendo";
 import { leading, openOtherVersion } from "./other-version";
 
 /**
@@ -388,13 +388,24 @@ test("Web Push を使えない Sendo では使えないと出し、登録が残�
   await turnOffButton(page).click();
   await expect(turnOffButton(page)).toHaveCount(0);
   expect((await stubState(page))?.subscription).toBeNull();
+});
 
-  // Web Push に対応する前の Sendo（404）も同じ
-  server.push = "unsupported";
-  await page.reload();
-  await page.getByRole("tab", { name: "Notifications", exact: true }).click();
-  await expect(page.getByText("この Sendo では通知を使えません。")).toBeVisible();
-  await expect(turnOnButton(page)).toHaveCount(0);
+test("GET /push の 404 は、届かないときと同じく確かめられないことと Retry を出す", async ({
+  page,
+  context,
+}) => {
+  const server = new FakeSendo();
+  server.breakResponses("GET /push", () =>
+    brokenResponse(404, { error: { code: "not_found", message: "not found" } }),
+  );
+  await routeFakeSendo(context, server);
+  await stubPush(context);
+  await openNotifications(page);
+  await expect(page.getByText("通知を使えるかを確かめられませんでした。")).toBeVisible();
+  await expect(page.getByText("この Sendo では通知を使えません。")).toHaveCount(0);
+  server.breakResponses("GET /push", null);
+  await page.getByRole("button", { name: "Retry", exact: true }).click();
+  await expect(turnOnButton(page)).toBeEnabled();
 });
 
 test("Sendo に届かなければ、確かめられないことと Retry を出し、押すと確かめ直す", async ({

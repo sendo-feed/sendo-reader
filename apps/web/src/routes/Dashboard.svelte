@@ -1,6 +1,6 @@
 <script lang="ts">
   import { type ActivityArticle, ApiError, toSafeHttpUrl } from "@sendo-reader/core";
-  import { tick, untrack } from "svelte";
+  import { untrack } from "svelte";
   import IssuesContent from "../components/dashboard/IssuesContent.svelte";
   import Icon from "../components/Icon.svelte";
   import Problem from "../components/settings/Problem.svelte";
@@ -45,7 +45,7 @@
    *   書き方、When のマスの濃さは lib/dashboard.ts
    * - Reading の読む時機、前の表示を消すか残すか、失敗の出し分けは lib/reading-summary.svelte.ts（ReadingLoader）
    * - Issues のタブの中身は components/dashboard/IssuesContent.svelte、呼び名・数・行の書き方とタブの上の範囲の
-   *   表示は lib/issues.ts、読む時機と失敗の出し分け（404 でタブごと消す）は lib/issues-loader.svelte.ts
+   *   表示は lib/issues.ts、読む時機と失敗の出し分けは lib/issues-loader.svelte.ts
    *   （IssuesLoader）。結論の行と状態のバッジは System の Health と同じ lib/health-summary.ts を使う
    * - Articles から開く手元の記事は、一覧を持たない記事の画面（/dashboard?article=<id>）。routes/Reader.svelte が
    *   ArticleView を standalone で出し、前後の記事への移動はない
@@ -68,24 +68,9 @@
 
   const period = $derived(parsePeriod(router.url.searchParams.get("period")));
 
-  /**
-   * 出しているタブ（1）。URL のクエリに持つ（知らない値は Reading）。指標の API のない古い sendo（404）では、
-   * Issues のタブごと出さない（dashboard-issues.md の 8）
-   */
-  const tab = $derived<DashboardTab>(
-    issuesLoader.unavailable ? "reading" : parseTab(router.url.searchParams.get("tab")),
-  );
+  /** 出しているタブ（1）。URL のクエリに持つ（知らない値は Reading） */
+  const tab = $derived<DashboardTab>(parseTab(router.url.searchParams.get("tab")));
 
-  // 404 を受けたら、URL の tab=issues を外す（履歴の項目は置き換える。dashboard-issues.md の 8）。消える Issues の
-  // タブに焦点があったら、Reading のタブに移す（読み上げの位置を失わないように）
-  $effect(() => {
-    if (!issuesLoader.unavailable) return;
-    const strip =
-      router.view.kind === "dashboard" &&
-      router.articleId === null &&
-      router.url.searchParams.get("tab") === "issues";
-    if (strip) untrack(() => router.setDashboardTab(null));
-  });
   // 知らない期間（?period=24h など）は Today として出し、URL も Today の形に置き換える（履歴は足さない）
   $effect(() => {
     const raw = router.url.searchParams.get("period");
@@ -93,17 +78,6 @@
       return;
     }
     untrack(() => router.setDashboardPeriod(null));
-  });
-
-  // 焦点は、タブとパネルが DOM から消える前に確かめる
-  $effect.pre(() => {
-    if (!issuesLoader.unavailable) return;
-    const focused = document.activeElement;
-    const inIssues =
-      focused?.id === "dashboard-tab-issues" ||
-      (focused !== null && document.getElementById("dashboard-panel-issues")?.contains(focused));
-    if (!inIssues) return;
-    void tick().then(() => document.getElementById("dashboard-tab-reading")?.focus());
   });
 
   /**
@@ -256,9 +230,7 @@
     else issuesLoader.refresh();
   }
 
-  const tabs = $derived<DashboardTab[]>(
-    issuesLoader.unavailable ? ["reading"] : ["reading", "issues"],
-  );
+  const tabs: DashboardTab[] = ["reading", "issues"];
 
   function selectTab(next: DashboardTab) {
     if (next === tab) return;
@@ -300,9 +272,7 @@
 
   /** タブの上の範囲の表示（3）。出しているタブの答えを先にする */
   const readingAnswer = $derived(
-    loader.summary !== null && (loader.summary.workspacesKnown || scope?.kind === "all")
-      ? { workspaces: loader.summary.workspaces }
-      : null,
+    loader.summary === null ? null : { workspaces: loader.summary.workspaces },
   );
   const issuesAnswer = $derived(
     issuesLoader.health === null ? null : { workspaces: issuesLoader.health.workspaces },
@@ -372,10 +342,6 @@
       summary.totals.views === 0 &&
       summary.totals.articles === 0 &&
       summary.totals.linkOpens === 0,
-  );
-  /** 範囲が集合なのに、sendo がワークスペースの指定を知らない（3） */
-  const scopeUnsupported = $derived(
-    summary !== null && scope?.kind === "ids" && !summary.workspacesKnown,
   );
 
   /** When のマスで、乗せた・押した・フォーカスしたマス（曜日と時） */
@@ -554,8 +520,6 @@
 {#snippet reading()}
   {#if scopeMessage(scope) !== null}
     <!-- 読まない範囲。文はタブの上に出している -->
-  {:else if loader.failure === "unavailable"}
-    <p class="message">この Sendo は読書の記録の集計に対応していません。</p>
   {:else if loader.failure === "rejected"}
     <p class="message">読書の記録を集計できませんでした。</p>
   {:else if loader.failure === "unauthorized"}
@@ -570,8 +534,6 @@
     {:else}
       <p class="muted" role="status">読み込んでいます…</p>
     {/if}
-  {:else if scopeUnsupported}
-    <p class="message">この Sendo はワークスペースで絞った集計に対応していません。</p>
   {:else}
     {#if loader.failure === "unreachable"}
       <!-- 前の表示を残し、読み直せなかったことを添える（5） -->

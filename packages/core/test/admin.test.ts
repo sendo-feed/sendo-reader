@@ -8,7 +8,6 @@ import {
   createAdminApi,
   FailedJobRuns,
   isAdminRequired,
-  isAdminUnavailable,
   jobAttempts,
   RECENT_HEALTH_EVENTS,
 } from "../src";
@@ -35,10 +34,17 @@ describe("管理者か（GET /me の isAdmin）", () => {
     expect((await setup({ admin: false }).account.meAdmin()).isAdmin).toBe(false);
   });
 
-  test("isAdmin のない古い sendo では false", async () => {
+  test.each([
+    ["ない", undefined],
+    ["真偽でない", "true"],
+  ])("isAdmin が%s応答は、形の違う応答として server", async (_, value) => {
     const { server, account } = setup();
-    server.adminSupported = false;
-    expect((await account.meAdmin()).isAdmin).toBe(false);
+    breakResponseBody(server, "GET /me", (body) => {
+      const { isAdmin: _isAdmin, ...rest } = body;
+      return value === undefined ? rest : { ...rest, isAdmin: value };
+    });
+    const error = (await account.meAdmin().catch((e: unknown) => e)) as ApiError;
+    expect(error.kind).toBe("server");
   });
 
   test("ログインしていなければ unauthorized", async () => {
@@ -102,7 +108,16 @@ describe("今の状態（GET /admin/status）", () => {
     const { server, admin } = setup();
     const body: Record<string, unknown> = server.defaultAdminStatus();
     body.backlogs = [
-      { name: "new-mechanism", pending: 1, oldestPendingAt: null, lastProgressAt: null },
+      {
+        name: "new-mechanism",
+        pending: 1,
+        oldestPendingAt: null,
+        lastProgressAt: null,
+        perRunCount: null,
+        waitedSince: null,
+        delayAfterMinutes: null,
+        state: null,
+      },
     ];
     body.jobQueue = [
       {
@@ -139,7 +154,7 @@ describe("今の状態（GET /admin/status）", () => {
     expect((await admin.status()).backlogs[0]?.state).toBe("paused");
   });
 
-  test("前の版の sendo（1 回に拾える数、遅れとみなす長さ、起点、状態を返さない）では null にし、起点はいちばん古い待ちの時刻で代える", async () => {
+  test("遅れの値が null の積み残しは、null のまま受ける（起点を代えない）", async () => {
     const { server, admin } = setup();
     const body: Record<string, unknown> = server.defaultAdminStatus();
     body.backlogs = [
@@ -148,8 +163,11 @@ describe("今の状態（GET /admin/status）", () => {
         pending: 3,
         oldestPendingAt: new Date(server.now - 120_000).toISOString(),
         lastProgressAt: null,
+        perRunCount: null,
+        waitedSince: null,
+        delayAfterMinutes: null,
+        state: null,
       },
-      { name: "translation", pending: 0, oldestPendingAt: null, lastProgressAt: null },
     ];
     breakResponseBody(server, "GET /admin/status", () => body);
     expect((await admin.status()).backlogs).toEqual([
@@ -157,16 +175,6 @@ describe("今の状態（GET /admin/status）", () => {
         name: "feed-fetch",
         pending: 3,
         oldestPendingAt: server.now - 120_000,
-        lastProgressAt: null,
-        perRunCount: null,
-        waitedSince: server.now - 120_000,
-        delayAfterMinutes: null,
-        state: null,
-      },
-      {
-        name: "translation",
-        pending: 0,
-        oldestPendingAt: null,
         lastProgressAt: null,
         perRunCount: null,
         waitedSince: null,
@@ -191,7 +199,6 @@ describe("今の状態（GET /admin/status）", () => {
     const error = (await admin.status().catch((e: unknown) => e)) as ApiError;
     expect(error.kind).toBe("unauthorized");
     expect(isAdminRequired(error)).toBe(false);
-    expect(isAdminUnavailable(error)).toBe(false);
   });
 
   test("空の一覧と、標本がまだないとき", async () => {
@@ -229,6 +236,10 @@ describe("今の状態（GET /admin/status）", () => {
     ["遅れとみなす長さが負", { delayAfterMinutes: -1 }],
     ["1 回に拾える数が小数", { perRunCount: 1.5 }],
     ["起点が読めない", { waitedSince: "yesterday" }],
+    ["1 回に拾える数がない", { perRunCount: undefined }],
+    ["遅れとみなす長さがない", { delayAfterMinutes: undefined }],
+    ["起点がない", { waitedSince: undefined }],
+    ["遅れの状態がない", { state: undefined }],
   ])("積み残しの形が違えば server（%s）", async (_, field: Record<string, unknown>) => {
     const { server, admin } = setup();
     breakResponseBody(server, "GET /admin/status", () => ({
@@ -333,13 +344,12 @@ describe("今の状態（GET /admin/status）", () => {
     ]);
   });
 
-  test("今の判定を返さない前の版の sendo では health が null で、ほかはそのまま受ける", async () => {
+  test("今の判定（health）の項目がない応答は、形の違う応答として server", async () => {
     const { server, admin } = setup();
-    const { health: _, ...old } = server.defaultAdminStatus();
-    breakResponseBody(server, "GET /admin/status", () => old);
-    const status = await admin.status();
-    expect(status.health).toBeNull();
-    expect(status.backlogs.length).toBeGreaterThan(0);
+    const { health: _, ...rest } = server.defaultAdminStatus();
+    breakResponseBody(server, "GET /admin/status", () => rest);
+    const error = (await admin.status().catch((e: unknown) => e)) as ApiError;
+    expect(error.kind).toBe("server");
   });
 
   const longText = (points: number) => `${"あ".repeat(points - 1)}😀`;
@@ -358,7 +368,7 @@ describe("今の状態（GET /admin/status）", () => {
     ["null は null", null, null],
     ["数は null", 3, null],
     ["オブジェクトは null", { text: "x" }, null],
-    ["項目がない（前の版の sendo）", undefined, null],
+    ["項目がない", undefined, null],
   ])("今の判定の指標と対象の説明の文（%s）", async (_, input, expected) => {
     const { server, admin } = setup();
     const target = { target: "a", state: "critical", value: 1, unit: "minutes" };
@@ -429,15 +439,15 @@ describe("今の状態（GET /admin/status）", () => {
     const { admin } = setup({ admin: false });
     const error = await admin.status().catch((e: unknown) => e);
     expect(isAdminRequired(error)).toBe(true);
-    expect(isAdminUnavailable(error)).toBe(false);
   });
 
-  test("管理者の API のない古い sendo では not_found", async () => {
+  test("404 は、ほかの失敗と同じく not_found のまま投げる（管理者でないとはしない）。次の求めは届く", async () => {
     const { server, admin } = setup();
-    server.adminSupported = false;
-    const error = await admin.status().catch((e: unknown) => e);
-    expect(isAdminUnavailable(error)).toBe(true);
+    server.adminStatusFailures = { status: 404, count: 1 };
+    const error = (await admin.status().catch((e: unknown) => e)) as ApiError;
+    expect(error.kind).toBe("not_found");
     expect(isAdminRequired(error)).toBe(false);
+    await expect(admin.status()).resolves.toMatchObject({ lastSampleAt: server.now - 300_000 });
   });
 
   test("sendo の失敗は server。次の求めは届く", async () => {
@@ -475,7 +485,7 @@ describe("標本（GET /admin/samples）", () => {
     expect(result.samples[0]?.backlogs[0]?.name).toBe("feed-fetch");
   });
 
-  test("新しい sendo が返す前の版の標本の行（4 つが null）は、起点も null のまま受ける", async () => {
+  test("遅れの状態を持つ前に取った標本の行（4 つが null）は、起点も null のまま受ける", async () => {
     const { server, admin } = setup();
     const until = Date.parse("2026-11-01T00:00:00.000Z");
     server.addAdminSample(until - 10 * MINUTE, {
@@ -555,15 +565,17 @@ describe("標本（GET /admin/samples）", () => {
     expect(error.kind).toBe("server");
   });
 
-  test("管理者でなければ 403、古い sendo では not_found", async () => {
+  test("管理者でなければ 403。404 は not_found のまま（管理者でないとはしない）", async () => {
     const range = { since: 0, until: 60 * MINUTE };
     const notAdmin = setup({ admin: false });
     expect(isAdminRequired(await notAdmin.admin.samples(range).catch((e: unknown) => e))).toBe(
       true,
     );
-    const old = setup();
-    old.server.adminSupported = false;
-    expect(isAdminUnavailable(await old.admin.samples(range).catch((e: unknown) => e))).toBe(true);
+    const other = setup();
+    other.server.adminSamplesFailures = { status: 404, count: 1 };
+    const error = (await other.admin.samples(range).catch((e: unknown) => e)) as ApiError;
+    expect(error.kind).toBe("not_found");
+    expect(isAdminRequired(error)).toBe(false);
   });
 });
 
@@ -858,13 +870,13 @@ describe("健全性の記録（GET /admin/health-events）", () => {
     ["空白だけは null", "   ", null],
     ["null は null", null, null],
     ["真偽値は null", true, null],
-    ["項目がない（前の版の sendo）", undefined, null],
+    ["項目がない", undefined, null],
   ])("記録の説明の文（%s）", async (_, input, expected) => {
     const { server, admin } = setup();
     if (typeof input === "string" || input === null) {
       server.adminHealthEvents.push(event({ description: input }));
     } else {
-      // 真偽値と、項目のない前の版は OpenAPI の外なので、応答を替えて渡す
+      // 真偽値と、項目のない応答は OpenAPI の外なので、応答を替えて渡す
       const { description: _, ...withoutDescription } = event();
       sendRawEvents(server, [
         input === undefined ? withoutDescription : { ...withoutDescription, description: input },
@@ -915,12 +927,12 @@ describe("健全性の記録（GET /admin/health-events）", () => {
     expect(error.kind).toBe("server");
   });
 
-  test("記録の API のない古い sendo（404）と、管理者でない（403）を見分ける", async () => {
+  test("404 は not_found のまま投げ、管理者でない（403）と見分ける", async () => {
     const { server, admin } = setup();
-    server.adminHealthEventsSupported = false;
-    expect(isAdminUnavailable(await admin.recentHealthEvents().catch((e: unknown) => e))).toBe(
-      true,
-    );
+    server.adminHealthEventsFailures = { status: 404, count: 1 };
+    const error = (await admin.recentHealthEvents().catch((e: unknown) => e)) as ApiError;
+    expect(error.kind).toBe("not_found");
+    expect(isAdminRequired(error)).toBe(false);
     const other = setup({ admin: false });
     expect(isAdminRequired(await other.admin.recentHealthEvents().catch((e: unknown) => e))).toBe(
       true,

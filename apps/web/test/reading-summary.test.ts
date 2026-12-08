@@ -12,7 +12,6 @@ import { ReadingLoader, type ReadingRequest } from "../src/lib/reading-summary.s
 function summary(views: number): ReadingSummary {
   return {
     totals: { views, activeSeconds: views * 60, articles: views, linkOpens: 0 },
-    workspacesKnown: true,
     workspaces: null,
     articles: [],
     articlesTruncated: false,
@@ -130,14 +129,13 @@ describe("ReadingLoader", () => {
     expect(calls).toHaveLength(3);
   });
 
-  test("404・400・401 は表示を消して文に替える", async () => {
+  test("400・401 は表示を消して文に替える", async () => {
     const { loader, calls } = harness();
     loader.setPending(false);
     loader.setRequest(ALL);
     calls[0]?.resolve(summary(1));
     await flush();
     const cases: [ApiError, string][] = [
-      [new ApiError("not_found", "gone", 404), "unavailable"],
       [new ApiError("invalid", "bad", 400), "rejected"],
       [new ApiError("unauthorized", "signed out", 401), "unauthorized"],
     ];
@@ -148,6 +146,24 @@ describe("ReadingLoader", () => {
       expect(loader.summary).toBeNull();
       expect(loader.failure).toBe(failure);
     }
+  });
+
+  test("404 は届かないときと同じに、前の表示を残して失敗を添え、つながったら読み直す", async () => {
+    const { loader, calls } = harness();
+    loader.setPending(false);
+    loader.setRequest(ALL);
+    calls[0]?.resolve(summary(1));
+    await flush();
+    loader.refresh();
+    calls[1]?.reject(new ApiError("not_found", "gone", 404));
+    await flush();
+    expect(loader.summary?.totals.views).toBe(1);
+    expect(loader.failure).toBe("unreachable");
+    loader.refreshIfUnreachable();
+    calls[2]?.resolve(summary(2));
+    await flush();
+    expect(loader.summary?.totals.views).toBe(2);
+    expect(loader.failure).toBeNull();
   });
 
   test("ユーザーが替わったと分かったら、表示を消し、読み込み中のままにする", async () => {

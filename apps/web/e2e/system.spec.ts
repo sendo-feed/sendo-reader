@@ -13,7 +13,7 @@ type HealthEvent = components["schemas"]["AdminHealthEvent"];
 
 /**
  * System の画面（docs/decisions/system.md）。管理者にだけサイドバーの Dashboard の下に入口を出し、sendo の今の状態を、
- * 見えている間だけ 15 秒ごとに読み直して出す。管理者でない（403）か古い sendo（404）なら中身を出さない
+ * 見えている間だけ 15 秒ごとに読み直して出す。管理者でない（403）なら中身を出さない
  */
 function statusRequests(server: FakeSendo): number {
   return server.requests.filter((request) => request === "GET /admin/status").length;
@@ -71,7 +71,16 @@ test("管理者はサイドバーの入口から開き、今の状態を 15 秒�
   // 15 秒たつと読み直し、届いた値で出し直す
   const body: Record<string, unknown> = server.defaultAdminStatus();
   body.backlogs = [
-    { name: "new-mechanism", pending: 7, oldestPendingAt: null, lastProgressAt: null },
+    {
+      name: "new-mechanism",
+      pending: 7,
+      oldestPendingAt: null,
+      lastProgressAt: null,
+      perRunCount: null,
+      waitedSince: null,
+      delayAfterMinutes: null,
+      state: null,
+    },
   ];
   breakResponseBody(server, "GET /admin/status", () => body);
   await page.clock.runFor(14_000);
@@ -92,7 +101,7 @@ test("管理者はサイドバーの入口から開き、今の状態を 15 秒�
   await expect.poll(() => statusRequests(server)).toBe(3);
 });
 
-test("Backlogs は Due と Waited と、sendo が決めた遅れの状態を出す。前の版の sendo と知らない状態も出す", async ({
+test("Backlogs は Due と Waited と、sendo が決めた遅れの状態を出す。状態のない行と知らない状態も出す", async ({
   page,
   context,
 }) => {
@@ -137,14 +146,15 @@ test("Backlogs は Due と Waited と、sendo が決めた遅れの状態を出�
     row("storage-measure", { pending: 1, waitedSince: at(5_000 + 30_000), state: "paused" }),
     row("tag-rejudge", { pending: 1, waitedSince: at(5_000), state: "constructor" }),
     row("x-long", { pending: 1, state: "s".repeat(70) }),
-    // 前の版の sendo（2 つの値、起点、状態を返さない）
-    {
-      name: "article-language",
+    // 2 つの値と状態が null の行
+    row("article-language", {
       pending: 4,
       oldestPendingAt: at(5_000 + 80 * 60_000),
-      lastProgressAt: null,
-    },
-    { name: "discord-fetch", pending: 2, oldestPendingAt: null, lastProgressAt: null },
+      waitedSince: at(5_000 + 80 * 60_000),
+      delayAfterMinutes: null,
+      state: null,
+    }),
+    row("discord-fetch", { pending: 2, delayAfterMinutes: null, state: null }),
   ];
   breakResponseBody(server, "GET /admin/status", () => body);
   await routeFakeSendo(context, server);
@@ -171,7 +181,7 @@ test("Backlogs は Due と Waited と、sendo が決めた遅れの状態を出�
   // 知らない状態は 64 文字で切る
   await expect(rows.nth(6).locator(".badge")).toHaveText(`${"s".repeat(64)}…`);
   await expect(cells(7)).toHaveText(["article-language", "4", "1h 20m", "—"]);
-  // 前の版の sendo で、いちばん古い待ちの時刻もなければ —
+  // 起点もなければ —
   await expect(cells(8)).toHaveText(["discord-fetch", "2", "—", "—"]);
   // 色は CSS のクラスで付け、言葉は必ず出す。正常（On schedule）は緑
   await expect(rows.nth(0).locator(".badge")).toHaveClass(/success/);
@@ -246,29 +256,28 @@ test("管理者でなければ入口を出さず、直接開いても中身を�
   await expect(main.getByRole("table")).toHaveCount(0);
 });
 
-test("管理者の API のない古い sendo では入口を出さず、直接開くと対応していないと出す", async ({
+test("今の状態の 404 は、ほかの失敗と同じく失敗と Retry を出し、画面全体は替えずに読み直しを続ける", async ({
   page,
   context,
 }) => {
   const server = new FakeSendo();
   server.adminEmails.add(USER.email);
-  server.adminSupported = false;
+  server.adminStatusFailures = { status: 404, count: 1 };
   await routeFakeSendo(context, server);
-  await page.goto("/");
-  await signIn(page);
-  await expect(page.getByRole("link", { name: "Manage semantic tags" })).toBeVisible();
-  // 起動したときに入口を出すかを聞く（GET /me）。読み込み直して、サイドバーが答えを受け取ってから確かめる
-  // （ワーカーも同期の前に /me を送るので、/me の応答では、サイドバーの答えかが分からない）
-  await page.reload();
-  await expect(page.locator("[data-admin-entry]")).toHaveAttribute("data-admin-entry", "answered");
-  await expect(page.getByRole("link", { name: /^System/ })).toHaveCount(0);
-
+  await page.clock.install();
   await page.goto("/system");
+  await signIn(page);
+
   const main = page.locator("main.system");
-  await expect(main.getByRole("alert")).toHaveText(
-    "この sendo は System の画面に対応していません。",
-  );
-  await expect(main.getByRole("table")).toHaveCount(0);
+  await expect(main.getByRole("alert")).toHaveCount(1);
+  await expect(main.getByRole("button", { name: "Retry" })).toBeVisible();
+  await expect(main.getByText("この画面は管理者だけが見られます。")).toHaveCount(0);
+  // Recent issues は読めている
+  await expect(main.getByRole("region", { name: "Recent issues" })).toBeVisible();
+  // 読み直しは続き、届けば出す
+  await page.clock.runFor(15_000);
+  await expect(main.getByRole("region", { name: "Backlogs" })).toContainText("feed-fetch");
+  await expect(main.getByRole("alert")).toHaveCount(0);
 });
 
 test("狭い画面では、メニューの中の同じ場所に入口を出す", async ({ page, context }) => {
@@ -501,31 +510,32 @@ test("Recent issues は、記録がなければ空の文を出し、今の状態
   expect(order[0]).toBe("Recent issues");
 });
 
-test("記録の API のない sendo では、Recent issues を区画ごと出さず、画面全体は替えず、読み直さない", async ({
+test("Recent issues の 404 は、その区画に失敗と Retry を出し、画面全体は替えずに読み直しを続ける", async ({
   page,
   context,
 }) => {
   const server = new FakeSendo();
   server.adminEmails.add(USER.email);
-  server.adminHealthEventsSupported = false;
+  server.adminHealthEventsFailures = { status: 404, count: 1 };
   await routeFakeSendo(context, server);
   await page.clock.install();
   await page.goto("/system");
   await signIn(page);
   const main = page.locator("main.system");
+  const issues = main.getByRole("region", { name: "Recent issues" });
   await expect(main.getByRole("region", { name: "Backlogs" })).toContainText("feed-fetch");
-  await expect(main.getByRole("region", { name: "Recent issues" })).toHaveCount(0);
-  await expect(main.getByRole("alert")).toHaveCount(0);
+  await expect(issues.getByRole("alert")).toHaveCount(1);
+  await expect(issues.getByRole("button", { name: "Retry" })).toBeVisible();
+  await expect(main.getByText("この画面は管理者だけが見られます。")).toHaveCount(0);
   const healthRequests = () =>
     server.requests.filter((request) => request.startsWith("GET /admin/health-events")).length;
   await expect.poll(healthRequests).toBe(1);
 
-  // 今の状態は読み直し続け、記録は読み直さない
+  // 記録も読み直し続け、届けば失敗を消す
   await page.clock.runFor(15_000);
-  await expect.poll(() => statusRequests(server)).toBe(2);
-  await page.clock.runFor(15_000);
-  await expect.poll(() => statusRequests(server)).toBe(3);
-  expect(healthRequests()).toBe(1);
+  await expect.poll(healthRequests).toBe(2);
+  await expect(issues).toContainText("記録された問題はありません。");
+  await expect(issues.getByRole("alert")).toHaveCount(0);
 });
 
 test("Recent issues の 403 では、画面全体を管理者だけの文にする", async ({ page, context }) => {
@@ -713,14 +723,13 @@ test("Health の指標を押すと、その区画まで送って焦点を移す�
   }
 });
 
-test("今の判定を返さない古い sendo と、指標が 1 つもないときは Health を出さず、今の状態が読めないときも出さない", async ({
+test("指標が 1 つもないときは Health を出さず、今の状態が読めないときも出さない", async ({
   page,
   context,
 }) => {
   const server = new FakeSendo();
   server.adminEmails.add(USER.email);
-  const { health: _, ...old } = server.defaultAdminStatus();
-  breakResponseBody(server, "GET /admin/status", () => old);
+  server.adminStatus = { ...server.defaultAdminStatus(), health: [] };
   await routeFakeSendo(context, server);
   await page.goto("/system");
   await signIn(page);
@@ -728,13 +737,6 @@ test("今の判定を返さない古い sendo と、指標が 1 つもないと�
   await expect(main.getByRole("region", { name: "Backlogs" })).toContainText("feed-fetch");
   await expect(main.getByRole("region", { name: "Health" })).toHaveCount(0);
   await expect(main.getByRole("region", { name: "Recent issues" })).toBeVisible();
-
-  // 指標が 1 つもなければ、区画ごと出さない（前の版の応答への差し替えを外す）
-  server.breakResponses("GET /admin/status", null);
-  server.adminStatus = { ...server.defaultAdminStatus(), health: [] };
-  await page.reload();
-  await expect(main.getByRole("region", { name: "Backlogs" })).toContainText("feed-fetch");
-  await expect(main.getByRole("region", { name: "Health" })).toHaveCount(0);
 
   // 今の状態が読めないときは、時刻と表示の場所に失敗の文を出し、Health は出さない
   const failing = new FakeSendo();
@@ -1140,14 +1142,14 @@ test("Health は、sendo の説明の文を、カードの並びのすぐ下に�
   await expect(health.locator(".descriptions")).not.toHaveAttribute("role", /.*/);
 });
 
-test("Health は、説明の文のある指標と対象がないときと、説明の文を返さない古い sendo では、一覧を出さない", async ({
+test("Health は、説明の文のある指標と対象がないとき（説明の項目が形の違う値のときも）は、一覧を出さない", async ({
   page,
   context,
 }) => {
   const server = new FakeSendo();
   server.adminEmails.add(USER.email);
   const body: Record<string, unknown> = server.defaultAdminStatus();
-  // 既定（すべて ok で description は null）に、項目のない古い sendo の悪い指標を足す
+  // 既定（すべて ok で description は null）に、説明の項目のない悪い指標を足す（形の違う値は null として受ける）
   body.health = [
     ...(body.health as unknown[]),
     healthItem(server, {
@@ -1173,7 +1175,7 @@ test("Health は、説明の文のある指標と対象がないときと、説�
     unit: "minutes",
     description: null,
   });
-  // 記録も、説明の項目のない古い sendo の形で返す
+  // 記録も、説明の項目のない形で返す
   breakRows(server, "GET /admin/health-events", "events", {
     [eventId]: { description: undefined },
   });

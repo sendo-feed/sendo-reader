@@ -313,21 +313,22 @@ describe("IssuesLoader", () => {
     expect(loader.failure).toBe("unauthorized");
   });
 
-  test("404 のあとは、範囲を替えても、操作を送り終えても、読み直しても読まない", async () => {
+  test("404 は届かないときと同じに、前の表示を残して失敗を添え、読み直せば読む", async () => {
     const { loader, calls } = harness();
     loader.setPending(false);
     loader.setRequest(ALL);
-    calls[0]?.reject(new ApiError("not_found", "nope"));
+    calls[0]?.resolve(health("warning"));
     await flush();
-    expect(loader.unavailable).toBe(true);
-    loader.setRequest(WORK);
-    loader.setPending(true);
-    loader.setPending(false);
     loader.refresh();
-    loader.discard();
-    expect(calls).toHaveLength(1);
-    expect(loader.unavailable).toBe(true);
-    expect(loader.waitingForOps).toBe(false);
+    calls[1]?.reject(new ApiError("not_found", "nope", 404));
+    await flush();
+    expect(loader.health).not.toBeNull();
+    expect(loader.failure).toBe("unreachable");
+    loader.setRequest(WORK);
+    expect(calls).toHaveLength(3);
+    calls[2]?.resolve(health("ok"));
+    await flush();
+    expect(loader.failure).toBeNull();
   });
 
   test("購読の所属を変える操作が積まれたら表示を消して待ち、送り終えたら読む", async () => {

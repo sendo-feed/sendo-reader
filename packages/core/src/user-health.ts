@@ -7,8 +7,8 @@ import { ApiError, errorFromBody, type SendoApi } from "./api/client";
  * GET /api/v1/health。sendo の docs/decisions/user-health.md の 6・7）。
  *
  * sendo のその時の判定なので、ネットワークが要り、結果は手元の DB に置かない（dashboard-issues.md の 8）。同期と
- * 同じ API の窓口（api/client.ts）を通し、タイムアウト、中断、失敗の分け方を揃える。指標の API のない古い sendo
- * なら ApiError（not_found）、入力を断られたら ApiError（invalid、status 400）。
+ * 同じ API の窓口（api/client.ts）を通し、タイムアウト、中断、失敗の分け方を揃える。入力を断られたら
+ * ApiError（invalid、status 400）。
  *
  * 応答は外から来たデータとして、ここで形を確かめる。指標の名前、状態、単位、対象の名前は、知らない値も文字のまま
  * 受ける。説明の文は、System の画面の今の判定と同じに受ける（500 文字で切り、空や空白だけ、ほかの型は null）。

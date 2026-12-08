@@ -6,11 +6,11 @@ import { ApiError, createSendoApi, errorFromBody, type SendoApiOptions } from ".
  *
  * sendo のその時の値なので、ネットワークが要り、結果は手元の DB に置かない（docs/decisions/system.md の 2）。
  * 同期と同じ API の窓口（api/client.ts）を通し、タイムアウト、中断、失敗の分け方を揃える。管理者でなければ
- * ApiError（invalid、status 403、code admin_required）、管理者の API のない古い sendo なら ApiError（not_found）。
+ * ApiError（invalid、status 403、code admin_required）。
  *
  * 応答は外から来たデータとして、ここで形を確かめる。仕組みの名前、仕事の種類、積み残しの遅れの状態は sendo が
  * 足していくので、知っている値に限らず、文字のまま受ける（system.md の 2）。時刻はミリ秒の数にする。
- * 前の版の sendo が返さない積み残しの値は null にする（遅れを測る起点だけは、いちばん古い待ちの時刻で代える）。
+ * 今の sendo が必ず返す項目がなければ、形の違う応答として失敗にする（docs/decisions/container.md の 10）。
  *
  * 窓口は createAdminApi。管理者かどうかは、account の窓口の isAdmin（GET /me）で聞く。
  */
@@ -24,18 +24,15 @@ export interface AdminBacklog {
   oldestPendingAt: number | null;
   /** 最後に進んだ時刻。まだ進んでいなければ null */
   lastProgressAt: number | null;
-  /** 1 回の区切りで拾える上限。1 回の上限のない仕組みと、返さない前の版の sendo では null */
+  /** 1 回の区切りで拾える上限。1 回の上限のない仕組みと、sendo が遅れの状態を持つ前に取った標本では null */
   perRunCount: number | null;
-  /** 遅れとみなす長さ（分）。返さない前の版の sendo では null */
+  /** 遅れとみなす長さ（分）。sendo が遅れの状態を持つ前に取った標本では null */
   delayAfterMinutes: number | null;
-  /**
-   * 遅れを測る起点の時刻（待ちがないか、分からなければ null）。返さない前の版の sendo では、いちばん古い待ちの
-   * 時刻で代える（system.md の 3）
-   */
+  /** 遅れを測る起点の時刻。待ちがないか、分からないか、sendo が遅れの状態を持つ前に取った標本では null */
   waitedSince: number | null;
   /**
-   * sendo が決めた遅れの状態（idle・on_schedule・delay_expected・delayed。知らない値もそのまま）。返さない
-   * 前の版の sendo では null
+   * sendo が決めた遅れの状態（idle・on_schedule・delay_expected・delayed。知らない値もそのまま）。sendo が
+   * 遅れの状態を持つ前に取った標本では null
    */
   state: string | null;
 }
@@ -84,7 +81,7 @@ export interface AdminCurrentHealthTarget {
   state: string;
   value: number | null;
   unit: string | null;
-  /** sendo の説明の文（system-status.md の 6、14）。ない・空・形が違う・返さない前の版の sendo では null */
+  /** sendo の説明の文（system-status.md の 6、14）。ない・空・形が違うときは null */
   description: string | null;
 }
 
@@ -103,7 +100,7 @@ export interface AdminCurrentHealth {
   judgedAt: number | null;
   /**
    * sendo の説明の文（system-status.md の 6、14）。対象を分ける指標では使わない（system.md の 8）。ない・空・
-   * 形が違う・返さない前の版の sendo では null
+   * 形が違うときは null
    */
   description: string | null;
   /** ok でない対象（sendo が返した順。悪い順、値の大きい順、名前の順） */
@@ -121,8 +118,8 @@ export interface AdminStatus {
   memory: AdminMemory;
   /** 最後に取った標本の時刻。まだなければ null */
   lastSampleAt: number | null;
-  /** 健全性の指標ごとの今の判定（sendo の順）。返さない前の版の sendo では null */
-  health: AdminCurrentHealth[] | null;
+  /** 健全性の指標ごとの今の判定（sendo の順） */
+  health: AdminCurrentHealth[];
 }
 
 /** 標本（sendo の system-status.md の 3）。10 分の区切りの定期実行が取る */
@@ -219,7 +216,7 @@ export interface AdminHealthEvent {
   worstValue: number | null;
   /** 値の単位（minutes など）。値がなければ null */
   unit: string | null;
-  /** sendo の説明の文（system-status.md の 10、14）。ない・空・形が違う・返さない前の版の sendo では null */
+  /** sendo の説明の文（system-status.md の 10、14）。ない・空・形が違うときは null */
   description: string | null;
 }
 
@@ -272,10 +269,7 @@ export function createAdminApi(options: SendoApiOptions) {
       return toJobRunPage(data);
     },
 
-    /**
-     * 健全性の指標の直近の記録（新しい順に 20 件。続きは読まない）。記録の API のない古い sendo では
-     * ApiError（not_found）
-     */
+    /** 健全性の指標の直近の記録（新しい順に 20 件。続きは読まない） */
     async recentHealthEvents(signal?: AbortSignal): Promise<AdminHealthEvent[]> {
       const { data, error, response } = await api.client(signal).GET("/admin/health-events", {
         params: { query: { limit: RECENT_HEALTH_EVENTS } },
@@ -454,11 +448,6 @@ export function isAdminRequired(error: unknown): boolean {
   return error instanceof ApiError && error.status === 403 && error.code === "admin_required";
 }
 
-/** 管理者の API がない（古い sendo の 404）か */
-export function isAdminUnavailable(error: unknown): boolean {
-  return error instanceof ApiError && error.kind === "not_found";
-}
-
 class ShapeError extends ApiError {
   constructor(what: string) {
     super("server", `sendo の管理者の API の応答の形が違う（${what}）`);
@@ -475,8 +464,7 @@ function toAdminStatus(body: unknown): AdminStatus {
     storage: toStorage(value.storage),
     memory: toMemory(value.memory),
     lastSampleAt: nullableTime(value.lastSampleAt, "lastSampleAt"),
-    // 今の判定を返さない前の版の sendo では null（docs/decisions/system.md の 8）
-    health: value.health === undefined ? null : list(value.health, "health").map(toCurrentHealth),
+    health: list(value.health, "health").map(toCurrentHealth),
   };
 }
 
@@ -597,15 +585,10 @@ function toBacklog(item: unknown): AdminBacklog {
     pending: count(value.pending, "backlog.pending"),
     oldestPendingAt,
     lastProgressAt: nullableTime(value.lastProgressAt, "backlog.lastProgressAt"),
-    // 前の版の sendo は、次の 4 つを返さない（system.md の 3）
-    perRunCount: optionalCount(value.perRunCount, "backlog.perRunCount"),
-    delayAfterMinutes: optionalCount(value.delayAfterMinutes, "backlog.delayAfterMinutes"),
-    waitedSince:
-      value.waitedSince === undefined
-        ? oldestPendingAt
-        : nullableTime(value.waitedSince, "backlog.waitedSince"),
-    state:
-      value.state === undefined || value.state === null ? null : text(value.state, "backlog.state"),
+    perRunCount: nullableCount(value.perRunCount, "backlog.perRunCount"),
+    delayAfterMinutes: nullableCount(value.delayAfterMinutes, "backlog.delayAfterMinutes"),
+    waitedSince: nullableTime(value.waitedSince, "backlog.waitedSince"),
+    state: value.state === null ? null : text(value.state, "backlog.state"),
   };
 }
 
@@ -708,8 +691,8 @@ export const DESCRIPTION_MAX_CODE_POINTS = 500;
 
 /**
  * sendo の説明の文（docs/decisions/system.md の 7、8）。文字列は 500 code point で切る（文字の途中で切らない。
- * 切った印は付けない）。空・空白だけの文字列、ほかの型、項目のない応答（前の版の sendo）は、応答を失敗に
- * せずに null にする
+ * 切った印は付けない）。空・空白だけの文字列、ほかの型（項目がないときも）は、応答を失敗にせずに null に
+ * する
  */
 export function toHealthDescription(value: unknown): string | null {
   if (typeof value !== "string") return null;
@@ -724,9 +707,8 @@ export function toHealthDescription(value: unknown): string | null {
   return result.trim() === "" ? null : result;
 }
 
-/** ないか null なら null。前の版の sendo が返さない数に使う */
-function optionalCount(value: unknown, what: string): number | null {
-  return value === undefined || value === null ? null : count(value, what);
+function nullableCount(value: unknown, what: string): number | null {
+  return value === null ? null : count(value, what);
 }
 
 function time(value: unknown, what: string): number {

@@ -6,14 +6,15 @@ import { toSafeHttpUrl } from "./url";
  * GET /api/v1/activity/summary。sendo の docs/decisions/activity.md の 8）。
  *
  * sendo のその時の値なので、ネットワークが要り、結果は手元の DB に置かない（dashboard.md の 2）。同期と同じ
- * API の窓口（api/client.ts）を通し、タイムアウト、中断、失敗の分け方を揃える。集計の API のない古い sendo なら
- * ApiError（not_found）、入力を断られたら ApiError（invalid、status 400）。
+ * API の窓口（api/client.ts）を通し、タイムアウト、中断、失敗の分け方を揃える。入力を断られたら
+ * ApiError（invalid、status 400）。
  *
  * 応答は外から来たデータとして、ここで形を確かめる。記事のタイトルと URL、フィードとワークスペースの名前は
  * 信頼できないデータで、画面はプレーンテキストで出す。URL は http ／ https のものだけを残す。知らない項目は
- * 無視する。時刻はミリ秒の数にする。workspaces の項目がなければ、ワークスペースの指定を知らない sendo。
+ * 無視する。時刻はミリ秒の数にする。今の sendo が必ず返す項目（workspaces など）がなければ、形の違う応答として
+ * 失敗にする（docs/decisions/container.md の 10）。
  *
- * 切り口ごとの 3 回を 1 つの読み込みにし、失敗が混ざったら 401、404、400、届かないの順で 1 つを返す。
+ * 切り口ごとの 3 回を 1 つの読み込みにし、失敗が混ざったら 401、400、届かないの順で 1 つを返す。
  * 画面は ReaderCore の summarizeReading で読み、読む前に /me で同じユーザーかを確かめる（違えば手元を消して
  * そのユーザーに替え、code が account_changed の失敗にする。ワーカーはそのあと同期を頼む）。購読の所属を
  * 変える操作（moveFeedToWorkspace、unsubscribe）が操作キューに残っているかは hasPendingScopeChanges。
@@ -92,15 +93,7 @@ export interface ActivitySlot {
  */
 export interface ReadingSummary {
   totals: ActivityTotals;
-  /**
-   * sendo がワークスペースの指定を知っているか（応答に workspaces の項目があるか）。false なら、指定を知らない
-   * 前の版の sendo で、渡した workspaceIds は無視されている
-   */
-  workspacesKnown: boolean;
-  /**
-   * 渡したワークスペースのうち、本人の有効なものに当たったもの（名前の順）。絞らなかったときと、
-   * workspacesKnown が false のときは null
-   */
+  /** 渡したワークスペースのうち、本人の有効なものに当たったもの（名前の順）。絞らなかったときは null */
   workspaces: ActivityWorkspace[] | null;
   /** 読んでいた時間の長い順（sendo の順のまま） */
   articles: ActivityArticle[];
@@ -123,7 +116,6 @@ type GroupBy = "article" | "feed" | "weekday_hour";
 /** 1 つの切り口の答え（形を確かめたあと） */
 interface SummaryPart {
   totals: ActivityTotals;
-  workspacesKnown: boolean;
   workspaces: ActivityWorkspace[] | null;
   articles: ActivityArticle[] | null;
   feeds: ActivityFeed[] | null;
@@ -133,7 +125,7 @@ interface SummaryPart {
 
 /**
  * 切り口ごとの 3 回（article、feed、weekday_hour）を読み、1 つの読み込みにする（dashboard.md の 5）。どれかが
- * 失敗したら、全体を失敗にする。失敗が混ざったら、401、404、400、そのほか（届かない、sendo の失敗、形の誤り）の
+ * 失敗したら、全体を失敗にする。失敗が混ざったら、401、400、そのほか（届かない、sendo の失敗、形の誤り）の
  * 順に先のものを投げる。件数は article と feed にだけ渡す
  */
 export async function readReadingSummary(
@@ -162,7 +154,6 @@ export async function readReadingSummary(
   if (slot.slots === null) throw new ShapeError("slots");
   return {
     totals: article.totals,
-    workspacesKnown: article.workspacesKnown,
     workspaces: article.workspaces,
     articles: article.articles,
     articlesTruncated: article.truncated,
@@ -174,11 +165,10 @@ export async function readReadingSummary(
 
 /** 失敗の出す順（小さいほど先）。dashboard.md の 5 */
 function failureRank(error: unknown): number {
-  if (!(error instanceof ApiError)) return 3;
+  if (!(error instanceof ApiError)) return 2;
   if (error.kind === "unauthorized") return 0;
-  if (error.kind === "not_found") return 1;
-  if (error.status === 400) return 2;
-  return 3;
+  if (error.status === 400) return 1;
+  return 2;
 }
 
 async function fetchSummaryPart(
@@ -214,8 +204,6 @@ function toSummaryPart(body: unknown): SummaryPart {
   const value = record(body, "summary");
   const totals = record(value.totals, "totals");
   if (typeof value.truncated !== "boolean") throw new ShapeError("truncated");
-  // 指定を知らない前の版の sendo は、workspaces の項目を返さない（sendo の activity.md の 8）
-  const workspacesKnown = value.workspaces !== undefined;
   return {
     totals: {
       views: count(totals.views, "totals.views"),
@@ -223,11 +211,8 @@ function toSummaryPart(body: unknown): SummaryPart {
       articles: count(totals.articles, "totals.articles"),
       linkOpens: count(totals.linkOpens, "totals.linkOpens"),
     },
-    workspacesKnown,
     workspaces:
-      !workspacesKnown || value.workspaces === null
-        ? null
-        : list(value.workspaces, "workspaces").map(toWorkspace),
+      value.workspaces === null ? null : list(value.workspaces, "workspaces").map(toWorkspace),
     articles:
       value.articles == null
         ? null

@@ -242,13 +242,6 @@ for (const [label, pattern, status, code, message] of [
     "admin_required",
     "この画面は管理者だけが見られます。",
   ],
-  [
-    "失敗の一覧",
-    (url: URL) => url.pathname === "/api/v1/admin/job-runs",
-    404,
-    "not_found",
-    "この sendo は System の画面に対応していません。",
-  ],
 ] as const) {
   test(`${label}の読み込みが ${status} なら、画面全体を替える`, async ({ page }) => {
     const server = admin();
@@ -268,6 +261,20 @@ for (const [label, pattern, status, code, message] of [
     await expect(main.getByRole("region", { name: "History" })).toHaveCount(0);
   });
 }
+
+test("失敗の一覧の 404 は、ほかの失敗と同じく区画に失敗と Retry を出し、画面全体は替えない", async ({
+  page,
+}) => {
+  const server = admin();
+  server.adminJobRunsFailures.set("retrying", { status: 404, count: 1 });
+  await open(page, server);
+  const failed = page.locator("main.system .job-runs .group").filter({ hasText: "Failed runs" });
+  await expect(failed.getByRole("alert")).toHaveCount(1);
+  await expect(page.getByRole("region", { name: "History" })).toBeVisible();
+  await expect(page.getByText("この画面は管理者だけが見られます。")).toHaveCount(0);
+  await failed.getByRole("button", { name: "Retry" }).click();
+  await expect(page.getByText("この期間に失敗した実行はありません。")).toBeVisible();
+});
 
 test("グラフ、集計、失敗の一覧は、同じ期間の端で読む", async ({ page }) => {
   const server = admin();

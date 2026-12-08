@@ -105,6 +105,21 @@ describe("同期の予定", () => {
     scheduler.stop();
   });
 
+  test("保存の操作が 404 で断られたら、ほかの断りと同じく rejected", async () => {
+    const { server, core, scheduler } = await scheduled();
+    await core.savePage("https://example.com/page");
+    server.onRequest = async (path) => {
+      if (path !== "PUT /saved") return;
+      server.onRequest = null;
+      server.failNext(404);
+    };
+
+    await scheduler.syncNow();
+    expect(scheduler.status.savedPageError).toBe("rejected");
+    expect(await core.listSavedPages()).toEqual([]);
+    scheduler.stop();
+  });
+
   test("セッションが切れたら止め、ログインし直したら再開する", async () => {
     const { server, core, scheduler, statuses } = await scheduled();
     server.expireSession();

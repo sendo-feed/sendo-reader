@@ -116,14 +116,13 @@ describe("checkUserHealth", () => {
     expect(none.workspaces).toEqual([]);
   });
 
-  test("指標の API のない sendo では not_found、入力を断られたら 400、ログインが切れていたら unauthorized、届かなければ network", async () => {
+  test("404 はほかの失敗と同じく not_found のまま、入力を断られたら 400、ログインが切れていたら unauthorized、届かなければ network", async () => {
     const { server, core } = await setup();
-    server.userHealthSupported = false;
+    server.userHealthStatus = 404;
     await expect(core.checkUserHealth("user-1", {})).rejects.toMatchObject({
       kind: "not_found",
     });
 
-    server.userHealthSupported = true;
     server.userHealthStatus = 400;
     await expect(core.checkUserHealth("user-1", {})).rejects.toMatchObject({
       kind: "invalid",

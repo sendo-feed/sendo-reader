@@ -31,7 +31,6 @@
     is_default: "削除するには、先に別のワークスペースをデフォルトにしてください。",
     default_target_missing:
       "選んだワークスペースが見つからなかったため、デフォルトを変更できませんでした。",
-    default_unavailable: "接続先の Sendo はデフォルトの設定に対応していません。",
     rejected: "ワークスペースの変更を同期できませんでした。",
   };
   const syncMessage = $derived(workspaceError == null ? "" : workspaceMessages[workspaceError]);

@@ -225,7 +225,8 @@ describe("この端末を確かめる", () => {
   test.each([
     ["届かない", new ApiError("network", "x"), { kind: "unreachable" }],
     ["5xx", new ApiError("server", "x", 503), { kind: "unreachable" }],
-    ["401 と 404 以外の 4xx", new ApiError("invalid", "x", 400), { kind: "unreachable" }],
+    ["401 以外の 4xx", new ApiError("invalid", "x", 400), { kind: "unreachable" }],
+    ["404", new ApiError("not_found", "x", 404), { kind: "unreachable" }],
     ["形の読めない応答", new SyntaxError("JSON"), { kind: "unreachable" }],
   ])("GET /api/v1/push が %s なら、使えるかが分からない", async (_name, failure, expected) => {
     expect(await checkDevice(setup({ status: failure }).env)).toEqual(expected);
@@ -239,7 +240,7 @@ describe("この端末を確かめる", () => {
     });
   });
 
-  test("Web Push を使えない Sendo（available が false か 404）では、受けている登録があれば外す操作を出す", async () => {
+  test("Web Push を使えない Sendo（available が false）では、受けている登録があれば外す操作を出す", async () => {
     expect(await checkDevice(setup({ status: { available: false } }).env)).toEqual({
       kind: "unavailable",
       subscribed: false,
