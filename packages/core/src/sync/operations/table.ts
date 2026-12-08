@@ -38,8 +38,8 @@ import { type UnsubscribeOp, unsubscribe } from "./unsubscribe";
  * 2. このファイルの Operation に型を、OP_TABLE に項目を足す。どちらかだけだと型の検査で落ちる
  * 3. ワークスペースへの操作なら、WorkspaceOperation と WORKSPACE_KINDS にも足す（どちらかだけだと
  *    型の検査で落ちる。同期の頼み方と、断られたときに知らせる表が変わる）
- * 4. 積む側（../../reader.ts の書き込みのメソッド）を足し、断られたときに知らせる表
- *    （../queue.ts の push の changed）を見直す
+ * 4. 積む側（../../reader/ の書き込みのファイルのメソッドと、../../reader.ts の 1 行の窓口）を足し、
+ *    断られたときに知らせる表（../queue.ts の push の changed）を見直す
  *
  * 表にない kind の行に出会うことがある。版の違うタブが混ざると（docs/decisions/local-first.md の 5）、
  * 手元の DB は共有され、新しい版のタブが足した kind の操作を、古い版のタブが代表になって読む（kind を

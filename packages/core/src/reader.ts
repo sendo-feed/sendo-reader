@@ -6,36 +6,21 @@
  * （docs/decisions/pdf.md の 3）。
  *
  * 処理は関心ごとに packages/core/src/reader/ の下に分けていく（記事の本文は reader/content.ts、翻訳を頼むのは
- * reader/translation.ts、記事のタグを補うのは reader/tag-backfill.ts）。分けた処理の ReaderCore のメソッドは、
+ * reader/translation.ts、記事のタグを補うのは reader/tag-backfill.ts、書き込みは reader/article-writes.ts・
+ * reader/feed-writes.ts・reader/activity.ts、設定は reader/settings.ts）。分けた処理の ReaderCore のメソッドは、
  * 分けた先に任せる窓口だけにし、名前・引数・答えを変えない（ワーカーが名前で呼ぶ。READER_METHODS）。メソッドの
  * 説明は分けた先に書く。分けた先と共有するもの（ログインしている人とセッション、書き込みの列、変更の通知など）は
  * 入れ物（reader/context.ts の CoreContext）にだけ置く。決まりはそのファイルの先頭のコメント
  */
 import { disconnectDiscord, getDiscord, unsubscribeDiscord } from "./account";
-import { type LinkKind, linkEventId, normalizeLinkUrl } from "./activity-links";
 import {
   type ReadingSummary,
   type ReadingSummaryQuery,
   readReadingSummary,
 } from "./activity-summary";
 import { ApiError, createSendoApi } from "./api/client";
-import { BELL_WORDS_PROBLEMS, type BellWords, parseBellWords } from "./bell-words";
-import {
-  type BellChange,
-  bellRemoval,
-  bellTarget,
-  feedBellChange,
-  feedBellWordsChange,
-  wordBellChange,
-} from "./bells";
 import type { ContentStorage } from "./content/storage";
-import {
-  type ArticleViewMemo,
-  beginArticleView,
-  clearArticleViews,
-  pruneArticleViews,
-  updateArticleView,
-} from "./db/article-views";
+import { clearArticleViews } from "./db/article-views";
 import { clearBells, listBells } from "./db/bells";
 import type { ContentSource } from "./db/content";
 import type { Database, Executor } from "./db/database";
@@ -54,22 +39,16 @@ import {
   listFolders,
   listLatestArticleDates,
 } from "./db/queries";
-import { clearSavedPages, countSavedPages, getSavedPage, listSavedPages } from "./db/saved-pages";
+import { clearSavedPages, getSavedPage, listSavedPages } from "./db/saved-pages";
 import { migrate } from "./db/schema";
 import { deleteSetting, getSetting, setSetting } from "./db/settings";
 import { CURSOR_KEY } from "./db/synced";
-import {
-  getSettingsSeed,
-  hasSyncedSetting,
-  listSyncedSettings,
-  setSettingsSeed,
-} from "./db/synced-settings";
+import { getSettingsSeed, hasSyncedSetting, setSettingsSeed } from "./db/synced-settings";
 import { clearTags, listArticleTagViews, listTags } from "./db/tags";
 import {
   defaultWorkspaceOnSubscribe,
   effectiveWorkspaceDefault,
   listWorkspaces,
-  workspaceSubscriptions,
   workspacesAvailable,
 } from "./db/workspaces";
 import {
@@ -77,7 +56,6 @@ import {
   type ArticleContent,
   type ArticleTagView,
   type Bell,
-  DEVICE_TYPES,
   type DeviceType,
   type Feed,
   type FeedFetchTimes,
@@ -115,31 +93,22 @@ import {
   type TagCandidateResult,
 } from "./online";
 import {
-  ArticleContents,
-  CONTENT_STORAGE_LIMIT_KEY,
-  LAST_OPENED_KEY,
-  type OpenedList,
-} from "./reader/content";
+  type ArticleViewStart,
+  type ArticleViewValues,
+  type LinkOpenInput,
+  ReadingActivity,
+} from "./reader/activity";
+import { ArticleWrites, type MarkAllReadOptions } from "./reader/article-writes";
+import { ArticleContents, CONTENT_STORAGE_LIMIT_KEY, type OpenedList } from "./reader/content";
 import { type ChangeListener, CoreContext, throwIfSessionEnded } from "./reader/context";
+import { FeedWrites, requireLocalWorkspace } from "./reader/feed-writes";
+import { FolderIdRemaps } from "./reader/folder-ids";
+import { enqueueListSettingsRemoval, ReaderSettings } from "./reader/settings";
 import { TagBackfill } from "./reader/tag-backfill";
 import { ArticleTranslations } from "./reader/translation";
-import {
-  normalizeSavedUrl,
-  SAVED_ID_PATTERN,
-  SAVED_PAGE_LIMIT,
-  SAVED_TITLE_LIMIT,
-  savedPageId,
-} from "./saved";
-import { feedListPath, folderListPath, listSettingName, normalizeSettingsChange } from "./settings";
-import {
-  type ArticleTagState,
-  FOLDER_ID_PATTERN,
-  getFolderIdRemaps,
-  type MarkReadScope,
-  type Operation,
-  scopeCondition,
-  type WorkspaceOperation,
-} from "./sync/ops";
+import { normalizeSavedUrl, savedPageId } from "./saved";
+import { feedListPath } from "./settings";
+import { type ArticleTagState, getFolderIdRemaps, type MarkReadScope } from "./sync/ops";
 import {
   confirmAutoTagging,
   confirmFetchState,
@@ -158,8 +127,16 @@ import {
 import { isTagInputProblem, parseTagInput } from "./tag-input";
 import { readUserHealth, type UserHealth, type UserHealthQuery } from "./user-health";
 
+export type { ArticleViewStart, ArticleViewValues, LinkOpenInput } from "./reader/activity";
+export type { MarkAllReadOptions } from "./reader/article-writes";
 export { DEFAULT_PREFETCH_CONTENTS, type OpenedList } from "./reader/content";
 export type { ChangeListener } from "./reader/context";
+export {
+  MAX_BELLS,
+  MAX_FEED_DISPLAY_NAME_LENGTH,
+  MAX_FOLDER_NAME_LENGTH,
+  normalizeFolderName,
+} from "./reader/feed-writes";
 
 /** ログインしたユーザー（JSON）を置く設定の鍵 */
 const USER_KEY = "auth.user";
@@ -176,38 +153,6 @@ const LOGOUT_PENDING_KEY = "auth.logoutPending";
  * 消しても残す。画面が、登録がないと確かめてから消す。置いたことだけを入れる
  */
 const PUSH_UNSUBSCRIBE_PENDING_KEY = "push.unsubscribePending";
-
-/** 閲覧を始めたときに返す、閲覧の覚え（docs/decisions/activity.md の 4）と、そのときのユーザー */
-export interface ArticleViewStart extends ArticleViewMemo {
-  userId: string;
-}
-
-/**
- * 画面が積む閲覧の値。読んでいた時間は「覚えの値＋画面で数えた分」、どこまで読んだかは「覚えの値と
- * 測った値の大きいほう」。touchedAt は覚えの更新した時刻（ふつうは今。操作のない 10 分で終えたときは
- * 最後の操作の時刻）
- */
-export interface ArticleViewValues {
-  userId: string;
-  articleId: string;
-  eventId: string;
-  startedAt: number;
-  activeMs: number;
-  depth: number;
-  touchedAt: number;
-}
-
-/** 元の記事を開いたこと、本文のリンクを押したこと（docs/decisions/activity.md の 6） */
-export interface LinkOpenInput {
-  articleId: string;
-  kind: LinkKind;
-  /** 開いた先の URL（整える前） */
-  url: string;
-  /** 閲覧の中で開いたなら、その閲覧のイベント ID。閲覧がなければ null */
-  viewEventId: string | null;
-  /** 閲覧を始めたときのユーザー。null なら今のユーザー */
-  userId: string | null;
-}
 
 const ALL_TABLES: ReadonlySet<Table> = new Set<Table>(TABLES);
 
@@ -244,27 +189,6 @@ export interface SyncResult {
   pull: PullResult;
 }
 
-/** フォルダ名の長さの上限（sendo と同じ） */
-export const MAX_FOLDER_NAME_LENGTH = 200;
-
-/** Sendo の購読更新 API に合わせた表示名の上限（UTF-16） */
-export const MAX_FEED_DISPLAY_NAME_LENGTH = 200;
-
-/** 有効なベルの数の上限（sendo の docs/decisions/notifications.md の 3） */
-export const MAX_BELLS = 100;
-
-/** まとめて既読にする記事を、範囲の一部に絞る（どれも渡さなければ、範囲のすべて） */
-export interface MarkAllReadOptions {
-  /** 省略はすべて、空配列は表示対象なし。 */
-  workspaceIds?: readonly string[] | undefined;
-  /** 画面の表示中の購読を、ワーカーへ頼んだ瞬間に固定する場合に渡す。 */
-  subscriptionIds?: readonly string[] | undefined;
-  /** 最後に画面へ出した未読数と同じ時点のカーソル。 */
-  expectedCursor?: string | null | undefined;
-  /** この時刻（ミリ秒）より前に公開された記事だけ */
-  publishedBefore?: number;
-}
-
 /**
  * sendo-reader の中核。手元の DB の読み書きと、sendo との同期をまとめる。
  *
@@ -280,11 +204,11 @@ export class ReaderCore {
   readonly #tagBackfill: TagBackfill;
   readonly #onDataCleared: ((reason: DataClearReason) => Promise<void>) | undefined;
   #syncing: Promise<SyncResult> | null = null;
-  /**
-   * 手元で作ったフォルダの ID から、まとめた先（sendo にあった、同じ名前のフォルダ）の ID へ
-   * （画面がまとめる前の ID を持ったままでも使えるように）
-   */
-  readonly #folderIds = new Map<string, string>();
+  readonly #folderIds: FolderIdRemaps;
+  readonly #articles: ArticleWrites;
+  readonly #feeds: FeedWrites;
+  readonly #activity: ReadingActivity;
+  readonly #settings: ReaderSettings;
   readonly #feedTimesRefreshes = new Map<string, Promise<FeedFetchTimes | null>>();
   /**
    * 自動のタグを付けるかの値のない購読を、sendo から取り直し終えたセッション（の中断の合図）。セッションに 1 回
@@ -312,9 +236,13 @@ export class ReaderCore {
     this.#content = new ArticleContents(this.#ctx, options.prefetchContents ?? 0);
     this.#translations = new ArticleTranslations(this.#ctx);
     this.#tagBackfill = new TagBackfill(this.#ctx);
+    this.#folderIds = new FolderIdRemaps(this.#ctx);
+    this.#articles = new ArticleWrites(this.#ctx);
+    this.#feeds = new FeedWrites(this.#ctx, this.#folderIds);
+    this.#activity = new ReadingActivity(this.#ctx);
+    this.#settings = new ReaderSettings(this.#ctx);
     this.#ctx.onSessionEnd(() => {
       this.#syncing = null;
-      this.#folderIds.clear();
       this.#feedTimesRefreshes.clear();
     });
   }
@@ -326,7 +254,7 @@ export class ReaderCore {
     core.#ctx.setUser(parseUser(await getSetting(options.db, USER_KEY)));
     core.#ctx.resumeOperations(await lastPendingId(options.db));
     for (const [from, to] of Object.entries(await getFolderIdRemaps(options.db))) {
-      core.#folderIds.set(from, to);
+      core.#folderIds.remember(from, to);
     }
     return core;
   }
@@ -594,7 +522,7 @@ export class ReaderCore {
     return push(this.#ctx.db, this.#ctx.api, signal, {
       onChange: (tables) => this.#ctx.emit(tables),
       onReject: (rejection) => this.#ctx.emitRejection(rejection),
-      onRemap: ({ from, to }) => this.#folderIds.set(from, to),
+      onRemap: ({ from, to }) => this.#folderIds.remember(from, to),
       allow,
     });
   }
@@ -613,382 +541,78 @@ export class ReaderCore {
     return countPending(this.#ctx.db);
   }
 
-  // --- 書き込み（手元にすぐ反映し、操作キューに積む。送るのは sync()） ---
+  // --- 書き込み（reader/article-writes.ts、feed-writes.ts、activity.ts。送るのは sync()） ---
 
-  /** 購読していないページも、URL から手元に保存してあとで同期する。 */
-  async savePage(rawUrl: string, rawTitle?: string): Promise<SavedPage> {
-    this.#ctx.requireSignedIn();
-    const session = this.#ctx.session;
-    const url = normalizeSavedUrl(rawUrl);
-    if (url === null)
-      throw new ApiError("invalid", "保存には HTTP または HTTPS の URL を入れてください。");
-    const title = rawTitle?.trim() || null;
-    if (title !== null && title.length > SAVED_TITLE_LIMIT) {
-      throw new ApiError("invalid", `タイトルは ${SAVED_TITLE_LIMIT} 文字までです。`);
-    }
-    const id = await savedPageId(url);
-    const page = await this.#ctx.db.transaction(async (tx) => {
-      throwIfSessionEnded(session);
-      const existing = await getSavedPage(tx, id);
-      if (existing !== null) return existing;
-      if ((await countSavedPages(tx)) >= SAVED_PAGE_LIMIT) {
-        throw new ApiError("invalid", `保存できるページは ${SAVED_PAGE_LIMIT} 件までです。`);
-      }
-      const saved = { id, url, title, savedAt: this.#ctx.now() };
-      await this.#ctx.enqueue(tx, { kind: "setSavedPage", id, page: saved });
-      return saved;
-    });
-    this.#ctx.emit(new Set<Table>(["savedPages"]));
-    return page;
+  savePage(rawUrl: string, rawTitle?: string): Promise<SavedPage> {
+    return this.#articles.savePage(rawUrl, rawTitle);
   }
 
   unsavePage(id: string): Promise<void> {
-    if (!SAVED_ID_PATTERN.test(id)) throw new RangeError("保存ページの ID が正しくありません。");
-    return this.#write({ kind: "setSavedPage", id, page: null }, ["savedPages"]);
+    return this.#articles.unsavePage(id);
   }
 
-  /**
-   * 記事の閲覧を始める（docs/decisions/activity.md の 1、4）。最後に開いた記事（いま開いている記事）
-   * として手元に覚え、その本文を上限のために消さない（docs/decisions/local-first.md の「記事の本文」）。
-   * 10 分以内に同じ記事の覚えがあれば、その続きを返す。なければ新しい閲覧を作る。操作は積まない
-   */
-  async beginArticleView(
-    articleId: string,
-    eventId: string = crypto.randomUUID(),
-  ): Promise<ArticleViewStart> {
-    this.#ctx.requireSignedIn();
-    const session = this.#ctx.session;
-    const user = this.#ctx.user;
-    if (user === null) throw new Error("ログインしていない");
-    return this.#ctx.db.transaction(async (tx) => {
-      throwIfSessionEnded(session);
-      await setSetting(tx, LAST_OPENED_KEY, articleId);
-      const memo = await beginArticleView(tx, { articleId, eventId, now: this.#ctx.now() });
-      return { userId: user.id, ...memo };
-    });
+  beginArticleView(articleId: string, eventId?: string): Promise<ArticleViewStart> {
+    return this.#activity.beginArticleView(articleId, eventId);
   }
 
-  /**
-   * 閲覧の覚えの値と更新した時刻だけを書き、操作は積まない（積む値が増えていないときの 60 秒ごと。
-   * docs/decisions/activity.md の 4）。閲覧を始めたときと違うユーザーなら、何もしない
-   */
-  async touchArticleView(view: ArticleViewValues): Promise<void> {
-    await this.#writeArticleView(view, false);
+  touchArticleView(view: ArticleViewValues): Promise<void> {
+    return this.#activity.touchArticleView(view);
   }
 
-  /**
-   * 閲覧の値を、覚えと操作キューの両方に書く（docs/decisions/activity.md の 5）。閲覧を始めたときと
-   * 違うユーザーなら、何もしない
-   */
-  async recordArticleView(view: ArticleViewValues): Promise<void> {
-    await this.#writeArticleView(view, true);
+  recordArticleView(view: ArticleViewValues): Promise<void> {
+    return this.#activity.recordArticleView(view);
   }
 
-  /**
-   * 元の記事を開いたこと、本文のリンクを押したことを積む（docs/decisions/activity.md の 6）。
-   * URL は整えた文字列にし、http ／ https でないものと 2,048 文字を超えるものは積まない。閲覧の中で
-   * 開いたなら（viewEventId がある）、イベント ID は閲覧のイベント ID と URL から決め、同じ組なら
-   * 同じ ID にする。閲覧がなければ、押すたびに新しい ID（eventId。代表が入れ替わって送り直すときも
-   * 同じ ID になるよう、画面の窓口が作って渡す）にする。userId を渡したら、そのユーザーのときだけ
-   * 積む（閲覧を始めたときのユーザー）
-   */
-  async recordLinkOpen(input: LinkOpenInput, eventId: string = crypto.randomUUID()): Promise<void> {
-    const url = normalizeLinkUrl(input.url);
-    if (url === null || this.#ctx.user === null) return;
-    const userId = input.userId ?? this.#ctx.user.id;
-    if (this.#ctx.user.id !== userId) return;
-    const id = input.viewEventId === null ? eventId : await linkEventId(input.viewEventId, url);
-    const openedAt = new Date(this.#ctx.now()).toISOString();
-    const session = this.#ctx.session;
-    await this.#ctx.db.transaction(async (tx) => {
-      if (session.aborted || this.#ctx.user?.id !== userId) return;
-      await this.#ctx.enqueue(tx, {
-        kind: "recordActivity",
-        events: [
-          { id, type: "link_opened", articleId: input.articleId, openedAt, kind: input.kind, url },
-        ],
-      });
-    });
+  recordLinkOpen(input: LinkOpenInput, eventId?: string): Promise<void> {
+    return this.#activity.recordLinkOpen(input, eventId);
   }
 
-  async #writeArticleView(input: ArticleViewValues, enqueue: boolean): Promise<void> {
-    if (this.#ctx.user === null || this.#ctx.user.id !== input.userId) return;
-    // 画面は単調な時計で数えるので、ミリ秒に端数がある。手元の表は整数だけを受ける
-    const whole = (value: number) => (Number.isFinite(value) ? Math.max(0, Math.floor(value)) : 0);
-    const view: ArticleViewValues = {
-      ...input,
-      startedAt: whole(input.startedAt),
-      activeMs: whole(input.activeMs),
-      depth: Math.min(100, whole(input.depth)),
-      touchedAt: whole(input.touchedAt),
-    };
-    const session = this.#ctx.session;
-    const userId = view.userId;
-    await this.#ctx.db.transaction(async (tx) => {
-      // 書き込みが列で待っている間にユーザーが替わったら、前の人の閲覧を書かない
-      if (session.aborted || this.#ctx.user?.id !== userId) return;
-      await updateArticleView(tx, {
-        articleId: view.articleId,
-        eventId: view.eventId,
-        startedAt: view.startedAt,
-        activeMs: view.activeMs,
-        depth: view.depth,
-        updatedAt: view.touchedAt,
-      });
-      await pruneArticleViews(tx, this.#ctx.now());
-      if (!enqueue) return;
-      await this.#ctx.enqueue(tx, {
-        kind: "recordActivity",
-        events: [
-          {
-            id: view.eventId,
-            type: "article_opened",
-            articleId: view.articleId,
-            startedAt: new Date(view.startedAt).toISOString(),
-            activeSeconds: Math.floor(view.activeMs / 1000),
-            depth: view.depth,
-          },
-        ],
-      });
-    });
-  }
-
-  /** 記事を既読（true）／未読（false）にする */
   setRead(articleId: string, read: boolean): Promise<void> {
-    return this.#write({ kind: "setArticleState", articleId, read, at: this.#ctx.now() }, [
-      "articles",
-    ]);
+    return this.#articles.setRead(articleId, read);
   }
 
-  /**
-   * いくつかの記事を、まとめて既読（true）／未読（false）にする（一覧を動かして通り過ぎた記事
-   * など）。1 つのトランザクションで積み、変わったことは 1 回だけ知らせる。sendo へは記事ごとに送る
-   */
-  async setReadMany(articleIds: readonly string[], read: boolean): Promise<void> {
-    if (articleIds.length === 0) return;
-    this.#ctx.requireSignedIn();
-    const session = this.#ctx.session;
-    await this.#ctx.db.transaction(async (tx) => {
-      // 書き込みが DB の列で待っている間にログインし直したら、前のアカウントの操作を積まない
-      throwIfSessionEnded(session);
-      for (const articleId of new Set(articleIds)) {
-        await this.#ctx.enqueue(tx, {
-          kind: "setArticleState",
-          articleId,
-          read,
-          at: this.#ctx.now(),
-        });
-      }
-    });
-    this.#ctx.emit(new Set<Table>(["articles"]));
+  setReadMany(articleIds: readonly string[], read: boolean): Promise<void> {
+    return this.#articles.setReadMany(articleIds, read);
   }
 
-  /** 記事にスターを付ける（true）／外す（false） */
   setStarred(articleId: string, starred: boolean): Promise<void> {
-    return this.#write({ kind: "setArticleState", articleId, starred, at: this.#ctx.now() }, [
-      "articles",
-    ]);
+    return this.#articles.setStarred(articleId, starred);
   }
 
-  /**
-   * まとめて既読にする。押した時点で手元で未読だった記事だけを既読にし、sendo にも同期済みの
-   * 範囲（最後まで同期し終えたカーソル）までだけを頼む（sync.md の 6）。カーソルの範囲に入らない
-   * 記事（そのあとに届いた、そのあとに手元で既読・未読を変えた）は、ID で頼む。未読がなければ
-   * 何もしない。
-   *
-   * 既読にした記事の ID を返す（取り消すときは、setReadMany で未読に戻す）。options で、範囲の
-   * 一部に絞れる（「1 日より古いもの」）。
-   */
-  async markAllRead(scope: MarkReadScope, options: MarkAllReadOptions = {}): Promise<string[]> {
-    this.#ctx.requireSignedIn();
-    if (options.workspaceIds !== undefined || options.subscriptionIds !== undefined)
-      return this.#markWorkspaceRead(scope, options);
-    const session = this.#ctx.session;
-    const narrowed: string[] = [];
-    const bounds: (number | string)[] = [];
-    if (options.publishedBefore !== undefined) {
-      narrowed.push("published_at < ?");
-      bounds.push(options.publishedBefore);
-    }
-    const op = await this.#ctx.db.transaction(async (tx) => {
-      // 書き込みが DB の列で待っている間にログインし直したら、前のアカウントの操作を積まない
-      throwIfSessionEnded(session);
-      // 範囲の一部だけのときは、カーソルでは頼めない（カーソルは範囲のすべてを既読にする）。
-      // すべて ID で頼む
-      const cursor = narrowed.length === 0 ? await getCompleteCursor(tx) : null;
-      const [condition, params] = scopeCondition(scope);
-      const unread = await tx.all<{ id: string; read_synced: number }>(
-        `select id, read_synced from articles
-         where ${["read_at is null", condition, ...narrowed].join(" and ")}`,
-        [...params, ...bounds],
-      );
-      if (unread.length === 0) return null;
-      const op: Operation = {
-        kind: "markRead",
-        scope,
-        articleIds: unread.map((row) => row.id),
-        cursor,
-        extraIds: unread
-          .filter((row) => cursor === null || row.read_synced === 0)
-          .map((row) => row.id),
-        at: this.#ctx.now(),
-      };
-      await this.#ctx.enqueue(tx, op);
-      return op;
-    });
-    if (op === null) return [];
-    this.#ctx.emit(new Set<Table>(["articles"]));
-    return op.articleIds;
+  markAllRead(scope: MarkReadScope, options?: MarkAllReadOptions): Promise<string[]> {
+    return this.#articles.markAllRead(scope, options);
   }
 
-  async #markWorkspaceRead(
-    scope: MarkReadScope,
-    { workspaceIds = [], subscriptionIds, publishedBefore, expectedCursor }: MarkAllReadOptions,
-  ): Promise<string[]> {
-    if (workspaceIds.length === 0 || subscriptionIds?.length === 0) return [];
-    const session = this.#ctx.session;
-    const ids = await this.#ctx.db.transaction(async (tx) => {
-      throwIfSessionEnded(session);
-      const subscriptions =
-        subscriptionIds === undefined
-          ? await workspaceSubscriptions(tx, workspaceIds, "all" in scope ? {} : scope)
-          : await tx.all<{ id: string; subscription_id: string }>(
-              `select id, subscription_id from feeds
-             where subscription_id in (select value from json_each(?)) order by subscription_id`,
-              [JSON.stringify(subscriptionIds)],
-            );
-      if (subscriptions.length === 0) return [];
-      // 一斉操作は完了したカーソルまで。時間で絞るときは選んだ記事 ID を直接使う。
-      const completeCursor = await getCompleteCursor(tx);
-      if (
-        expectedCursor !== undefined &&
-        (expectedCursor !== completeCursor || completeCursor !== (await getSetting(tx, CURSOR_KEY)))
-      ) {
-        throw new ApiError(
-          "invalid",
-          "同期が進みました。表示の更新後にやり直してください",
-          400,
-          "workspace_sync_changed",
-        );
-      }
-      const cursor = publishedBefore === undefined ? completeCursor : null;
-      if (publishedBefore === undefined && cursor === null) {
-        throw new ApiError(
-          "invalid",
-          "同期が完了してから既読にしてください",
-          400,
-          "sync_incomplete",
-        );
-      }
-      const unread = await tx.all<{ id: string }>(
-        `select id from articles where read_at is null
-           and feed_id in (select value from json_each(?1))
-           and ((?2 is null and read_synced = 1) or published_at < ?2)`,
-        [JSON.stringify(subscriptions.map(({ id }) => id)), publishedBefore ?? null],
-      );
-      if (unread.length === 0) return [];
-      const articleIds = unread.map(({ id }) => id);
-      await this.#ctx.enqueue(tx, {
-        kind: "markWorkspaceRead",
-        subscriptionIds: subscriptions.map(({ subscription_id }) => subscription_id),
-        articleIds,
-        cursor,
-        at: this.#ctx.now(),
-      });
-      return articleIds;
-    });
-    if (ids.length > 0) this.#ctx.emit(new Set<Table>(["articles"]));
-    return ids;
+  setArticleTag(articleId: string, tagId: string, state: ArticleTagState): Promise<void> {
+    return this.#articles.setArticleTag(articleId, tagId, state);
   }
 
-  /**
-   * フォルダを作り、その ID を返す。ID は小文字の UUID で、sendo にもこの ID で作る（送る前も
-   * 送ったあとも同じ ID で使える）。ID は呼ぶ側で決めてもよい（送り直しても二重に作らないように）。
-   * sendo に同じ名前の別のフォルダがあれば、送ったときにそれにまとめる。
-   */
-  async createFolder(name: string, folderId: string = crypto.randomUUID()): Promise<string> {
-    if (!FOLDER_ID_PATTERN.test(folderId)) {
-      throw new RangeError("フォルダの ID は小文字の UUID にする");
-    }
-    await this.#write(
-      { kind: "createFolder", folderId, name: normalizeFolderName(name), at: this.#ctx.now() },
-      ["folders"],
-    );
-    return folderId;
+  createFolder(name: string, folderId?: string): Promise<string> {
+    return this.#feeds.createFolder(name, folderId);
   }
 
   renameFolder(folderId: string, name: string): Promise<void> {
-    const id = this.#folderIds.get(folderId) ?? folderId;
-    return this.#write({ kind: "renameFolder", folderId: id, name: normalizeFolderName(name) }, [
-      "folders",
-    ]);
+    return this.#feeds.renameFolder(folderId, name);
   }
 
-  /**
-   * フォルダを消す。入っていたフィードはフォルダなしに戻す（フィードは消さない）。そのフォルダの
-   * 一覧の設定も消す
-   */
   deleteFolder(folderId: string): Promise<void> {
-    const id = this.#folderIds.get(folderId) ?? folderId;
-    return this.#writeWithListSettings(
-      { kind: "deleteFolder", folderId: id },
-      [...new Set([folderId, id])].map(folderListPath),
-      ["folders", "feeds"],
-    );
+    return this.#feeds.deleteFolder(folderId);
   }
 
-  async createWorkspace(name: string, id: string = crypto.randomUUID()): Promise<string> {
-    if (!FOLDER_ID_PATTERN.test(id)) {
-      throw new RangeError("ワークスペースの ID は小文字の UUID にする");
-    }
-    const normalized = normalizeWorkspaceName(name);
-    await this.#writeWorkspace(() => ({
-      kind: "createWorkspace",
-      workspaceId: id,
-      name: normalized,
-      at: this.#ctx.now(),
-    }));
-    return id;
+  createWorkspace(name: string, id?: string): Promise<string> {
+    return this.#feeds.createWorkspace(name, id);
   }
 
   renameWorkspace(id: string, name: string): Promise<void> {
-    const normalized = normalizeWorkspaceName(name);
-    return this.#writeWorkspace(() => ({
-      kind: "renameWorkspace",
-      workspaceId: id,
-      name: normalized,
-    }));
+    return this.#feeds.renameWorkspace(id, name);
   }
 
   setDefaultWorkspace(id: string): Promise<void> {
-    return this.#writeWorkspace(async (tx) => {
-      await requireLocalWorkspace(tx, id);
-      return { kind: "setDefaultWorkspace", workspaceId: id };
-    });
+    return this.#feeds.setDefaultWorkspace(id);
   }
 
   deleteWorkspace(id: string): Promise<void> {
-    return this.#writeWorkspace(async (tx) => {
-      const defaultId = await effectiveWorkspaceDefault(tx);
-      if (id === defaultId) {
-        throw new ApiError(
-          "invalid",
-          "先に別のワークスペースをデフォルトにしてください",
-          409,
-          "workspace_is_default",
-        );
-      }
-      const [member] = await tx.all("select 1 from feeds where workspace_id = ? limit 1", [id]);
-      if (member !== undefined) {
-        throw new ApiError(
-          "invalid",
-          "購読を先に移動するか解除してください",
-          409,
-          "workspace_not_empty",
-        );
-      }
-      return { kind: "deleteWorkspace", workspaceId: id };
-    });
+    return this.#feeds.deleteWorkspace(id);
   }
 
   moveFeedToWorkspace(
@@ -996,235 +620,53 @@ export class ReaderCore {
     subscriptionId: string,
     workspaceId: string | null,
   ): Promise<void> {
-    return this.#writeWorkspace(async (tx) => {
-      const [feed] = await tx.all("select 1 from feeds where id = ? and subscription_id = ?", [
-        feedId,
-        subscriptionId,
-      ]);
-      if (feed === undefined) {
-        throw new ApiError("not_found", "購読が変わったため、現在の購読を選び直してください");
-      }
-      if (workspaceId !== null) await requireLocalWorkspace(tx, workspaceId);
-      return {
-        kind: "moveFeedToWorkspace",
-        feedId,
-        subscriptionId,
-        workspaceId,
-      };
-    });
+    return this.#feeds.moveFeedToWorkspace(feedId, subscriptionId, workspaceId);
   }
 
-  async #writeWorkspace(
-    build: (tx: Executor) => WorkspaceOperation | Promise<WorkspaceOperation>,
-  ): Promise<void> {
-    this.#ctx.requireSignedIn();
-    const session = this.#ctx.session;
-    const op = await this.#ctx.db.transaction(async (tx) => {
-      throwIfSessionEnded(session);
-      const op = await build(tx);
-      await this.#ctx.enqueue(tx, op);
-      return op;
-    });
-    this.#ctx.emit(new Set<Table>(op.kind === "moveFeedToWorkspace" ? ["feeds"] : ["workspaces"]));
-  }
-
-  /** フィードを別のフォルダに移す。null ならフォルダなし */
   moveFeed(feedId: string, folderId: string | null): Promise<void> {
-    const resolved = folderId === null ? null : (this.#folderIds.get(folderId) ?? folderId);
-    return this.#write({ kind: "moveFeed", feedId, folderId: resolved }, ["feeds"]);
+    return this.#feeds.moveFeed(feedId, folderId);
   }
 
-  /** 購読の表示名を変える。null なら配信元の名前に戻す */
-  async renameFeed(feedId: string, displayName: string | null): Promise<void> {
-    const name = displayName === null ? null : displayName.trim();
-    if (name !== null && (name.length === 0 || name.length > MAX_FEED_DISPLAY_NAME_LENGTH)) {
-      throw new RangeError("表示名は1〜200文字で入力してください。");
-    }
-    await this.#write({ kind: "renameFeed", feedId, displayName: name }, ["feeds"]);
+  renameFeed(feedId: string, displayName: string | null): Promise<void> {
+    return this.#feeds.renameFeed(feedId, displayName);
   }
 
-  /**
-   * 購読に自動のタグを付けるか（true）／付けないか（false）を切り替える
-   * （sendo の docs/decisions/auto-tagging.md の 9）。記事のタグは手元では変えない（sendo が変え、同期で届く）
-   */
-  async setFeedAutoTagging(feedId: string, autoTagging: boolean): Promise<void> {
-    this.#ctx.requireSignedIn();
-    const session = this.#ctx.session;
-    await this.#ctx.db.transaction(async (tx) => {
-      throwIfSessionEnded(session);
-      await this.#ctx.enqueue(tx, { kind: "setFeedAutoTagging", feedId, autoTagging });
-    });
-    this.#ctx.emit(new Set<Table>(["feeds"]));
+  setFeedAutoTagging(feedId: string, autoTagging: boolean): Promise<void> {
+    return this.#feeds.setFeedAutoTagging(feedId, autoTagging);
   }
 
-  /**
-   * 購読のベルを付ける（true）／外す（false）。決まりは bells.ts の feedBellChange。すでにその状態
-   * なら何もしない（代表のタブが替わって同じ頼みを送り直しても、2 回付けない）
-   */
   setFeedBell(feedId: string, on: boolean): Promise<void> {
-    return this.#changeBells((visible) => feedBellChange(visible, feedId, on));
+    return this.#feeds.setFeedBell(feedId, on);
   }
 
-  /**
-   * 購読のベルを、購読 AND 言葉のベルにする。言葉が空なら、購読だけのベルにする（bells.ts の
-   * feedBellWordsChange）。外す操作と付ける操作を、同じトランザクションで積む
-   *
-   * @throws ApiError（invalid） 言葉が sendo の上限を超える（送る前に断る）
-   */
-  async setFeedBellWords(feedId: string, input: string): Promise<void> {
-    const parsed = parseBellWords(input);
-    const words = parsed === "empty" ? null : toBellWords(parsed);
-    return this.#changeBells((visible) => feedBellWordsChange(visible, feedId, words));
+  setFeedBellWords(feedId: string, input: string): Promise<void> {
+    return this.#feeds.setFeedBellWords(feedId, input);
   }
 
-  /**
-   * 言葉だけのベルを付ける（true）／外す（false）。言葉の並びや大文字と小文字が違っても、照合用の
-   * 言葉が同じなら同じベル（bells.ts の wordBellChange）
-   *
-   * @throws ApiError（invalid） 言葉が空か、sendo の上限を超える（送る前に断る）
-   */
-  async setWordBell(input: string, on: boolean): Promise<void> {
-    const words = toBellWords(parseBellWords(input));
-    return this.#changeBells((visible) => wordBellChange(visible, words, on));
+  setWordBell(input: string, on: boolean): Promise<void> {
+    return this.#feeds.setWordBell(input, on);
   }
 
-  /** 手元に見えるベルを 1 つ外す。もう見えなければ何もしない */
   removeBell(bellId: string): Promise<void> {
-    return this.#changeBells((visible) => bellRemoval(visible, bellId));
+    return this.#feeds.removeBell(bellId);
   }
 
-  /** 手元に見えるベルへの変更を決めて、外す操作と付ける操作を同じトランザクションで積む */
-  async #changeBells(plan: (visible: Bell[]) => BellChange): Promise<void> {
-    this.#ctx.requireSignedIn();
-    const session = this.#ctx.session;
-    const changed = await this.#ctx.db.transaction(async (tx) => {
-      throwIfSessionEnded(session);
-      const visible = await listBells(tx);
-      const { remove, add } = plan(visible);
-      if (add !== undefined && visible.length - remove.length >= MAX_BELLS) {
-        throw new ApiError("invalid", `ベルは ${MAX_BELLS} 個まで付けられます。`);
-      }
-      const at = this.#ctx.now();
-      for (const bell of remove) {
-        await this.#ctx.enqueue(tx, {
-          kind: "setBell",
-          ...bellTarget(bell),
-          bellId: bell.id,
-          on: false,
-          at,
-        });
-      }
-      if (add !== undefined) {
-        await this.#ctx.enqueue(tx, {
-          kind: "setBell",
-          ...add,
-          bellId: crypto.randomUUID(),
-          on: true,
-          at,
-        });
-      }
-      return remove.length > 0 || add !== undefined;
-    });
-    if (changed) this.#ctx.emit(new Set<Table>(["bells"]));
-  }
-
-  /** 購読をやめる。記事はスターを付けたものだけが残る。そのフィードの一覧の設定も消す */
   unsubscribe(feedId: string): Promise<void> {
-    return this.#writeWithListSettings(
-      { kind: "unsubscribe", feedId },
-      [feedListPath(feedId)],
-      ["feeds", "articles", "bells"],
-    );
+    return this.#feeds.unsubscribe(feedId);
   }
 
-  /**
-   * 操作と、なくなる一覧の設定の削除を、同じトランザクションで積む。
-   */
-  async #writeWithListSettings(op: Operation, paths: string[], tables: Table[]): Promise<void> {
-    this.#ctx.requireSignedIn();
-    const session = this.#ctx.session;
-    const removed = await this.#ctx.db.transaction(async (tx) => {
-      throwIfSessionEnded(session);
-      await this.#ctx.enqueue(tx, op);
-      return this.#enqueueListSettingsRemoval(tx, paths);
-    });
-    this.#ctx.emit(new Set<Table>(removed ? [...tables, "settings"] : tables));
-  }
+  // --- 設定（reader/settings.ts） ---
 
-  /**
-   * なくなる一覧の設定を、両方の端末の種類で消す（docs/decisions/settings.md の 3）。
-   * ほかの端末が置いた設定がまだ同期で届いていないことがあるので、手元になくても送る。
-   */
-  async #enqueueListSettingsRemoval(
-    tx: Executor,
-    paths: string[],
-    online = false,
-  ): Promise<boolean> {
-    const remove = [...new Set(paths.flatMap((path) => listSettingName(path) ?? []))];
-    if (remove.length === 0) return false;
-    for (const deviceType of DEVICE_TYPES) {
-      await this.#dropFromSettingsSeed(tx, deviceType, remove);
-      await this.#ctx.enqueue(tx, { kind: "setSettings", deviceType, put: [], remove }, online);
-    }
-    return true;
-  }
-
-  // --- 設定（docs/decisions/settings.md。手元にすぐ反映し、操作キューに積む） ---
-
-  /** その端末の種類の設定の項目（手元の DB だけを読む） */
   listSettings(deviceType: DeviceType): Promise<SettingItem[]> {
-    return listSyncedSettings(this.#ctx.db, deviceType);
+    return this.#settings.list(deviceType);
   }
 
-  /**
-   * 設定を置く ／ 消す（既定に戻す）。名前は reader. で始める。名前の形が違う、値が大きすぎる、
-   * 同じ名前が 2 度あるときは RangeError
-   */
-  async changeSettings(deviceType: DeviceType, change: SettingsChange): Promise<void> {
-    requireDeviceType(deviceType);
-    const { put, remove } = normalizeSettingsChange(change);
-    if (put.length === 0 && remove.length === 0) return;
-    this.#ctx.requireSignedIn();
-    const session = this.#ctx.session;
-    await this.#ctx.db.transaction(async (tx) => {
-      throwIfSessionEnded(session);
-      // 変えた項目は、移行待ちからも外す（消した項目が、移行待ちの値で戻らないように）
-      await this.#dropFromSettingsSeed(tx, deviceType, [
-        ...put.map((item) => item.name),
-        ...remove,
-      ]);
-      await this.#ctx.enqueue(tx, { kind: "setSettings", deviceType, put, remove });
-    });
-    this.#ctx.emit(new Set<Table>(["settings"]));
+  changeSettings(deviceType: DeviceType, change: SettingsChange): Promise<void> {
+    return this.#settings.change(deviceType, change);
   }
 
-  /**
-   * 前の版が localStorage に置いていた設定を、移行待ちとして手元に置く（docs/decisions/settings.md
-   * の 9）。次に同期を最後まで終えたときに、sendo にない項目だけを送る。それまでは、手元にその
-   * 名前の項目がない間、設定として使う。同じものを何度渡してもよい
-   */
-  async seedSettings(deviceType: DeviceType, items: SettingItem[]): Promise<void> {
-    requireDeviceType(deviceType);
-    const { put } = normalizeSettingsChange({ put: items });
-    this.#ctx.requireSignedIn();
-    const session = this.#ctx.session;
-    await this.#ctx.db.transaction(async (tx) => {
-      throwIfSessionEnded(session);
-      await setSettingsSeed(tx, put.length === 0 ? null : { deviceType, items: put });
-    });
-    this.#ctx.emit(new Set<Table>(["settings"]));
-  }
-
-  async #dropFromSettingsSeed(
-    tx: Executor,
-    deviceType: DeviceType,
-    names: readonly string[],
-  ): Promise<void> {
-    const seed = await getSettingsSeed(tx);
-    if (seed === null || seed.deviceType !== deviceType) return;
-    const dropped = new Set(names);
-    const items = seed.items.filter((item) => !dropped.has(item.name));
-    if (items.length !== seed.items.length) await setSettingsSeed(tx, { deviceType, items });
+  seedSettings(deviceType: DeviceType, items: SettingItem[]): Promise<void> {
+    return this.#settings.seed(deviceType, items);
   }
 
   // --- 通信が要る操作（画面では待っている間の表示を出す） ---
@@ -1286,7 +728,7 @@ export class ReaderCore {
     const workspaceId = typeof workspace === "string" ? workspace : null;
     const { feed, workspacesChanged } = await this.#online(
       async (signal) => {
-        const wanted = folderId === null ? null : (this.#folderIds.get(folderId) ?? folderId);
+        const wanted = folderId === null ? null : this.#folderIds.resolve(folderId);
         // 呼ぶ前に積んだフォルダの作成は、ここまでに送ってある。sendo にあるフォルダにだけ、
         // そのまま購読する（あとから作った、断られて消えたフォルダには、購読してから移す）
         const ready = wanted !== null && (await this.#isFolderOnSendo(wanted));
@@ -1372,7 +814,7 @@ export class ReaderCore {
       const feedIds = await remove(signal);
       return this.#ctx.db.transaction(async (tx) => {
         throwIfSessionEnded(signal);
-        return this.#enqueueListSettingsRemoval(tx, feedIds.map(feedListPath), true);
+        return enqueueListSettingsRemoval(this.#ctx, tx, feedIds.map(feedListPath), true);
       });
     });
     if (removed) this.#ctx.emit(new Set<Table>(["settings"]));
@@ -1411,17 +853,6 @@ export class ReaderCore {
     } finally {
       this.#ctx.barriers.delete(barrier);
     }
-  }
-
-  async #write(op: Operation, tables: Table[]): Promise<void> {
-    this.#ctx.requireSignedIn();
-    const session = this.#ctx.session;
-    await this.#ctx.db.transaction(async (tx) => {
-      // 書き込みが DB の列で待っている間にログインし直したら、前のアカウントの操作を積まない
-      throwIfSessionEnded(session);
-      await this.#ctx.enqueue(tx, op);
-    });
-    if (tables.length > 0) this.#ctx.emit(new Set(tables));
   }
 
   // --- 読み出し（手元の DB だけ） ---
@@ -1689,35 +1120,6 @@ export class ReaderCore {
     return rows.map((row) => row.id);
   }
 
-  /**
-   * 記事のタグを手で付ける（on）／外す（off）／手直しを取り消して自動に戻す（auto）。手元にすぐ
-   * 見せ、操作キューに積んで送る（docs/decisions/tags.md の 3）。今の見え方と同じになるだけなら
-   * 積まない（付いているのに付ける、手直しがないのに戻す）
-   *
-   * @throws ApiError（not_found） 手元にないタグ
-   * @throws RangeError state が on・off・auto のどれでもない
-   */
-  async setArticleTag(articleId: string, tagId: string, state: ArticleTagState): Promise<void> {
-    if (state !== "on" && state !== "off" && state !== "auto") {
-      throw new RangeError(`記事のタグの状態が正しくない：${String(state)}`);
-    }
-    this.#ctx.requireSignedIn();
-    const session = this.#ctx.session;
-    const changed = await this.#ctx.db.transaction(async (tx) => {
-      throwIfSessionEnded(session);
-      const current = (await listArticleTagViews(tx, articleId)).find((t) => t.tagId === tagId);
-      if (current === undefined) throw new ApiError("not_found", "タグがありません。");
-      const same =
-        state === "auto"
-          ? !current.manual
-          : current.manual && current.attached === (state === "on");
-      if (same) return false;
-      await this.#ctx.enqueue(tx, { kind: "setArticleTag", articleId, tagId, state });
-      return true;
-    });
-    if (changed) this.#ctx.emit(new Set<Table>(["tags"]));
-  }
-
   /** 手元に見えるベル（まだ送っていない付け外しを重ねたもの）を、作った順に返す */
   listBells(): Promise<Bell[]> {
     return listBells(this.#ctx.db);
@@ -1854,46 +1256,6 @@ async function clearAll(tx: Executor): Promise<void> {
     CONTENT_STORAGE_LIMIT_KEY,
     PUSH_UNSUBSCRIBE_PENDING_KEY,
   ]);
-}
-
-/** 端末の種類を確かめる（画面のワーカーの外から来た値なので） */
-function requireDeviceType(value: unknown): asserts value is DeviceType {
-  if (!DEVICE_TYPES.some((type) => type === value)) {
-    throw new RangeError("端末の種類は mobile か desktop");
-  }
-}
-
-async function requireLocalWorkspace(db: Executor, id: string): Promise<void> {
-  const [row] = await db.all("select 1 from workspaces where id = ? and deleted_locally = 0", [id]);
-  if (row === undefined) throw new ApiError("not_found", "ワークスペースがありません");
-}
-
-function normalizeWorkspaceName(value: string): string {
-  const name = value.trim();
-  if (name.length === 0 || name.length > 200) {
-    throw new RangeError("ワークスペース名は1〜200文字で指定してください");
-  }
-  return name;
-}
-
-/**
- * フォルダ名の空白をまとめ、長すぎれば切り詰める。sendo と同じく、UTF-16 の長さで数え、
- * サロゲートペアの途中では切らない（手元と sendo で名前がずれないように）。空なら投げる。
- */
-export function normalizeFolderName(value: string): string {
-  const name = value.replace(/\s+/g, " ").trim();
-  if (name === "") throw new RangeError("フォルダ名が空");
-  let out = "";
-  for (const char of name) {
-    if (out.length + char.length > MAX_FOLDER_NAME_LENGTH) break;
-    out += char;
-  }
-  return out;
-}
-/** 受けた言葉。sendo の上限に合わなければ、送る前に断る（文は画面にそのまま出す） */
-function toBellWords(parsed: ReturnType<typeof parseBellWords>): BellWords {
-  if (typeof parsed === "string") throw new ApiError("invalid", BELL_WORDS_PROBLEMS[parsed]);
-  return parsed;
 }
 
 /**
