@@ -42,6 +42,8 @@ test("ワークスペースを作成・改名し、購読のフォルダを保�
   page,
 }) => {
   const server = new FakeSendo();
+  // デフォルトは別にある（デフォルトは消せない）。名前が default のワークスペースを消す
+  server.createWorkspace("Home");
   const original = server.createWorkspace("default");
   const folder = server.createFolder("Technology");
   const feed = server.subscribe({
