@@ -47,9 +47,17 @@ sendo-reader は、[sendo のコンテナ版](https://github.com/sendo-feed/send
    - sendo はページ本文の抽出と言語判定を常に動かす（sendo の同じ決定の 1、2）。reader は、機能の有無を事前に確かめずに全文を取り、取得に失敗したときは表示中の本文か要約を残す（[ローカルファースト](local-first.md)の「記事の本文」）
    - 翻訳の表示と操作は、差分同期で記事ごとに届く翻訳の項目と状態に従う（[記事の翻訳](translation.md)の 1、4、5）
    - Discord の設定画面は、`GET /api/v1/integrations/discord` の `available` が true のとき、接続状態に応じて接続か新規購読の操作を出す。設定を外して `available` が false になっても、接続が残っていれば連携解除を出し、購読済みのチャンネルには購読解除も出す
-   - Web Push は、`GET /api/v1/push` の `available` が true のとき、この端末で受ける操作を出す。設定を外して `available` が false になっても、この端末の登録が残っていれば、使えないことと、切る操作を出す。404（Web Push に対応する前の Sendo）は、`available` が false と同じに扱う（[通知](notifications.md)の 1〜3）
+   - Web Push は、`GET /api/v1/push` の `available` が true のとき、この端末で受ける操作を出す。設定を外して `available` が false になっても、この端末の登録が残っていれば、使えないことと、切る操作を出す（[通知](notifications.md)の 1〜3）
    - Service Worker に残った古い版の画面が `GET /api/v1/features` を呼んで 404 を受けたときは、全文の取得の操作を出さずに動き続ける。現行の画面への切り替えは[UI とツール](ui.md)の 5 に従う
 9. **テストは Node で動かす。** 中継するパスの振り分け、中継（ヘッダー、`Set-Cookie`、リダイレクト、ストリーム、WebSocket の Upgrade）、静的なファイルのヘッダー、隔離フレームのオリジン（`EMBED_ORIGIN`）を設定したときの値の確かめ・振り分け・書き換えと、前の名前の `X_EMBED_ORIGIN` だけに値があるときに、未設定と同じに動くことを、偽の sendo を相手に Vitest で確かめる。CI では、PR でイメージが作れて動くことを確かめ、`main` に入ったらイメージを出す（sendo と同じ形）。
+10. **sendo-reader は、同じかそれより新しい sendo とだけ組み合わせる。古い sendo との互換は持たない。**
+    - 推奨の手順では、sendo を先に上げる。手で上げるときは、`compose.yaml` で reader が sendo の healthy を待つ（1）。自動の更新の例は、sendo のあとに sendo-reader を上げ、片方を上げられないときはもう片方も上げない（sendo の[コンテナ版](https://github.com/sendo-feed/sendo/blob/main/docs/decisions/container.md)の 13）
+    - 手順の外の組み合わせ（sendo だけを固定したなど）は支えない。そのとき、画面は失敗を出すことがあり、手当てはしない
+    - 決定にもコードにも、古い sendo が相手のときの決まりと分岐を持たない
+    - 次のものは、この決まりに当たらず、残す
+      - 逆の向き：ブラウザに残った古い版の画面（Service Worker）と新しい sendo の組み合わせ（8 の最後の項目、[UI とツール](ui.md)の 5）
+      - 手元の DB に残った、前の版の sendo から受けた行（値が null の列など）の読み方。手元の DB のスキーマは足すだけ（[ローカルファースト](local-first.md)）なので、残った行はこれからも読む
+      - 設定によって有無が分かれる機能の扱い（8）。sendo の版ではなく、設定の違い
 
 ## 理由
 
@@ -79,6 +87,11 @@ sendo-reader は、[sendo のコンテナ版](https://github.com/sendo-feed/send
 - **機能ごとの応答で判断する**
   - 全文の抽出は sendo が常に動かすので、記事を開くときに機能の有無を問い合わせる必要がない
   - 翻訳の表示と操作には記事ごとの状態が要り、Discord の設定画面には連携状態と購読一覧が要る。画面が読む応答に必要な情報がそろうので、機能一覧を別に取りにいかずに済む
+- **同じかそれより新しい sendo とだけ組み合わせる**
+  - 推奨の手順では sendo を先に上げるので、新しい sendo-reader が古い sendo と組み合わさることはない。手で上げるときは、`compose.yaml` で sendo-reader が sendo の healthy を待つ。自動の更新の例は、sendo のあとに sendo-reader を上げ、片方を上げられないときはもう片方も上げない（sendo の[コンテナ版](https://github.com/sendo-feed/sendo/blob/main/docs/decisions/container.md)の 13）
+  - 互換の分岐は、決定にもコードにも、2 つの形を持たせる。起きない組み合わせのために、決まりを読み、テストで確かめ続けることになる
+  - 逆の向き（古い版の画面と新しい sendo）は、推奨の手順でも起きる。sendo を先に上げても、ブラウザの画面は読み込み直すまで古い版のまま残るため（[UI とツール](ui.md)の 5）
+  - 手元の DB に残った行は、前の版の sendo から受けたものでも、消さずに読み続ける。手元の DB のスキーマは足すだけで、同期し直させずに使い続けるため
 
 ## 検討した代替案
 
@@ -92,6 +105,7 @@ sendo-reader は、[sendo のコンテナ版](https://github.com/sendo-feed/send
 - **静的な配信のサーバー（Caddy、nginx）で返し、中継する**：配信と中継はよくこなれていて、イメージも小さい。ただ、設定の言語が 1 つ増え、ヘッダーを `security-headers.ts` とは別の形で書き出すことになる。振り分けを確かめるにも、サーバーを動かす必要がある。
 - **中継するパスを、`/` 以外は全部 sendo にする、ページの移動かどうかで分ける**：上の「許す一覧で中継する」の理由で採らない。
 - **機能一覧 API を読んで表示や操作を切り替える。** 機能の有無をまとめて判断できる。翻訳と Discord の画面には、一覧に加えて記事ごとの翻訳状態と Discord の連携状態が要るため、問い合わせと状態の管理が増える。
+- **古い sendo との互換を持ち続ける**：sendo だけを固定した人も、新しい sendo-reader を使える。ただ、決まりとコードが 2 つの形を持ち、推奨の手順では起きない組み合わせのために、両方の形を確かめ続けることになる。
 
 ## 見直す条件
 
@@ -99,4 +113,5 @@ sendo-reader は、[sendo のコンテナ版](https://github.com/sendo-feed/send
 - sendo が版を切るようになったとき。reader のイメージのタグも、そろえて決める。
 - sendo がページ本文の抽出を設定で切り替えるようになったときや、機能ごとの応答だけでは画面を出し分けられなくなったとき。8 の扱いを見直す。
 - サーバーを持たない人にも使ってもらう必要が出たとき（sendo の[テックスタック](https://github.com/sendo-feed/sendo/blob/main/docs/decisions/tech-stack.md)の見直す条件と一緒に）。
-- ネイティブ（Capacitor）で包むとき。アプリがどのオリジンを呼ぶかを決め直す。
+- ネイティブ（Capacitor）で包むとき。アプリがどのオリジンを呼ぶかを決め直す。アプリは sendo と別に上がるので、10 の組み合わせの決まりも決め直す。
+- sendo を先に上げない手順を勧めることになったとき（自動の更新の順を変える、sendo-reader を sendo と別に配るなど）。10 を見直す。
