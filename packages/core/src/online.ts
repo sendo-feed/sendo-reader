@@ -244,7 +244,7 @@ function toSubscriptionPreview(data: unknown): SubscriptionPreview {
 
 function toSitemapPreview(value: unknown): SitemapPreview | null {
   if (value === null) return null;
-  if (typeof value !== "object" || value === undefined) throw previewShapeError();
+  if (typeof value !== "object") throw previewShapeError();
   const sitemap = value as { partial?: unknown; groups?: unknown };
   if (typeof sitemap.partial !== "boolean" || !Array.isArray(sitemap.groups)) {
     throw previewShapeError();

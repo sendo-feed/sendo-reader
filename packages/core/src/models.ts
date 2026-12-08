@@ -163,17 +163,17 @@ export interface ArticleTranslation {
   retranslated: boolean;
   /**
    * 訳せなかった理由（sendo の docs/decisions/translation.md の 17）。sendo は untranslated の記事に
-   * だけ付けて配る。理由のない記事は null。
+   * だけ付けて配る。理由のない記事は null。版の違うタブが代表のときは undefined のこともある。
    * check-old-sendo: 手元に残った行
-   * 理由に対応する前の sendo から受けて手元に残った記事も null。版の違うタブが代表のときは undefined のこともある
+   * 理由に対応する前の sendo から受けて手元に残った記事も null
    */
   failure?: TranslationFailure | null;
   /**
    * 訳したモデルの ID（claude-haiku-5-5 など。sendo の docs/decisions/translation.md の 18）。sendo が
-   * 配ったまま持ち、知らない ID も捨てない。訳文のない記事は null。
+   * 配ったまま持ち、知らない ID も捨てない。訳文のない記事は null。訳し直しの最中は、もとの訳文のモデル。
+   * 版の違うタブが代表のときは undefined のこともある。
    * check-old-sendo: 手元に残った行
-   * 条件に対応する前の sendo か reader の版で受けて手元に残った記事も null。訳し直しの最中は、もとの訳文のモデル。版の違うタブが代表のときは undefined の
-   * こともある
+   * 条件に対応する前の sendo か reader の版で受けて手元に残った記事も null
    */
   model?: string | null;
   /**
