@@ -60,7 +60,16 @@ test("開くとつなぎ、つながったときと知らせを受けたとき�
   // 知らせで、時計を進めずに読み直し、届いた値で出し直す
   const body: Record<string, unknown> = server.defaultAdminStatus();
   body.backlogs = [
-    { name: "new-mechanism", pending: 7, oldestPendingAt: null, lastProgressAt: null },
+    {
+      name: "new-mechanism",
+      pending: 7,
+      oldestPendingAt: null,
+      lastProgressAt: null,
+      perRunCount: null,
+      waitedSince: null,
+      delayAfterMinutes: null,
+      state: null,
+    },
   ];
   breakResponseBody(server, "GET /admin/status", () => body);
   ws.send(JSON.stringify({ type: "status_changed" }));
