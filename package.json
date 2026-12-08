@@ -17,7 +17,7 @@
     "format": "biome check --write .",
     "test": "pnpm -r test",
     "size": "node scripts/check-size.mjs",
-    "check": "pnpm typecheck && pnpm lint && node scripts/check-decision-refs.mjs && node scripts/check-agents.mjs && node scripts/check-old-sendo.mjs && node scripts/check-shape.mjs && node scripts/check-size-budget.mjs && pnpm test",
+    "check": "pnpm typecheck && pnpm lint && node scripts/check-decision-refs.mjs && node scripts/check-agents.mjs && node scripts/check-old-sendo.mjs && node scripts/check-shape.mjs && node scripts/check-reader-state.mjs && node scripts/check-size-budget.mjs && pnpm test",
     "e2e": "pnpm --filter @sendo-reader/web e2e"
   },
   "devDependencies": {
