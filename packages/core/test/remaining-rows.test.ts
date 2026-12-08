@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { FakeTranslation } from "./fake-sendo";
-import { setup } from "./helpers";
+import { forgetCursorPositions, setup } from "./helpers";
 
 /*
  * 手元の DB に残った、前の版の sendo から受けた行（docs/decisions/container.md の 10）。手元の DB の
@@ -48,11 +48,6 @@ async function remainingRows() {
     `update articles set translation_failure_kind = null, translation_failure_category = null,
        translation_failure_stage = null, translation_model = null, translation_effort = null`,
   );
-  // ワークスペースに対応する前の sendo（購読とベルに購読の ID がない）
-  await db.run(
-    "update feeds set workspace_id = null, synced_workspace_id = null, subscription_id = null",
-  );
-  await db.run("update bells set subscription_id = null");
   return { ...context, feed, refusedArticle, translatedArticle, bell };
 }
 
@@ -72,8 +67,7 @@ test("同期しても、前の版の sendo から受けた行は今と同じに�
     model: null,
     effort: null,
   });
-  expect(before.feed).not.toHaveProperty("subscriptionId");
-  expect(before.bells).toMatchObject([{ id: bell.id, feedId: feed.id, subscriptionId: null }]);
+  expect(before.bells).toMatchObject([{ id: bell.id, feedId: feed.id }]);
 
   // 今の sendo との同期で、残った行が変わらないうちは、読み方も変わらない
   const result = await core.sync();
@@ -98,10 +92,31 @@ test("残った行は、今の sendo から新しく受けた行で上書きさ�
   });
   expect((await core.listFeeds()).find((row) => row.id === feed.id)).toMatchObject({
     displayName: "新しい名前",
+  });
+  expect(await core.listBells()).toMatchObject([{ id: bell.id, feedId: feed.id }]);
+});
+
+test("所属のない購読の行が残った端末（カーソルにワークスペースの位置がない）は、送り直された購読で所属が埋まる", async () => {
+  const { server, core, db, feed } = await setup().then(async (context) => {
+    const feed = context.server.subscribe({ url: "https://blog.example/feed.xml" });
+    await context.core.sync();
+    return { ...context, feed };
+  });
+  // ワークスペースに対応する前の sendo から受けた購読の行と、その頃のカーソル（本番の操作では作れないので、
+  // 直接書き換える）
+  await db.run(
+    "update feeds set workspace_id = null, synced_workspace_id = null, subscription_id = null",
+  );
+  await forgetCursorPositions(db, ["workspaces"]);
+  expect((await core.listFeeds()).find((row) => row.id === feed.id)).not.toHaveProperty(
+    "subscriptionId",
+  );
+
+  const result = await core.sync();
+  expect(result.pull.reset).toBe(false);
+  expect(server.requests.filter((r) => r.startsWith("GET /sync"))).not.toHaveLength(0);
+  expect((await core.listFeeds()).find((row) => row.id === feed.id)).toMatchObject({
     workspaceId: null,
     subscriptionId: feed.subscriptionId,
   });
-  expect(await core.listBells()).toMatchObject([
-    { id: bell.id, feedId: feed.id, subscriptionId: feed.subscriptionId },
-  ]);
 });
