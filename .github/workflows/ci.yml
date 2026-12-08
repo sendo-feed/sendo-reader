@@ -16,7 +16,8 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-# 静的な検査とテスト、画面を通したテスト（4 つに分ける）、Lighthouse を、別々の機械で並べて動かす。
+# 静的な検査とテスト、画面を通したテスト（組に分ける。組の数は e2e の matrix で決める）、Lighthouse を、
+# 別々の機械で並べて動かす。
 # 画面を通したテストは 1 つずつ動かす（時間を測るテストがあるため。playwright.config.ts）ので、
 # 1 台で全部を流すと 30 分ほどかかる。機械を分ければ、時間を測るテストもほかのテストと重ならない。
 # 最後の Check がすべての結果をまとめるので、このワークフローでマージに必須の検査は Check の 1 つでよい。
@@ -137,18 +138,20 @@ jobs:
         run: pnpm size
 
   # 画面を通したテストと、起動から記事が出るまでの時間・操作の反応の関所
-  # （docs/decisions/performance.md）。テストを 1 本ずつ順に 4 つの機械へ配って動かす
-  # （scripts/e2e-test-list.mjs）。1 つのファイルのテストが 4 つに散るので、重いファイル（版の切り替えの
+  # （docs/decisions/performance.md）。テストを 1 本ずつ順に、組（matrix.shard）の数の機械へ配って動かす
+  # （scripts/e2e-test-list.mjs）。1 つのファイルのテストが組に散るので、重いファイル（版の切り替えの
   # テストなど）が 1 つに偏らず、長さがそろう。--shard はファイル名の順のまま数で区切り、重いファイルが
   # 1 つにまとまるので使わない。一覧は仕事ごとに作るので、テストを足しても手で直さない
   e2e:
-    name: End-to-end tests (${{ matrix.shard }}/4)
+    name: End-to-end tests (${{ matrix.shard }}/${{ strategy.job-total }})
     needs: changes
     if: needs.changes.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
       fail-fast: false
+      # 組の数は、この一覧だけで決める（組の数は strategy.job-total で読む）。1 から順に、重ねずに並べる
+      # （apps/web/test/server/e2e-test-list.test.ts が確かめる）
       matrix:
         shard: [1, 2, 3, 4]
     steps:
@@ -176,10 +179,11 @@ jobs:
       - name: End-to-end tests
         env:
           SHARD: ${{ matrix.shard }}
+          SHARD_TOTAL: ${{ strategy.job-total }}
         run: |
           list="$RUNNER_TEMP/e2e-list.json"
           PLAYWRIGHT_JSON_OUTPUT_FILE="$list" pnpm e2e --list --reporter=json > /dev/null
-          node scripts/e2e-test-list.mjs "$list" "$SHARD/4" > "$RUNNER_TEMP/e2e-shard.txt"
+          node scripts/e2e-test-list.mjs "$list" "$SHARD/$SHARD_TOTAL" > "$RUNNER_TEMP/e2e-shard.txt"
           pnpm e2e --test-list="$RUNNER_TEMP/e2e-shard.txt"
 
       # 時間切れ（timeout-minutes）は取り消しになり failure() に当たらないので、cancelled() も見る

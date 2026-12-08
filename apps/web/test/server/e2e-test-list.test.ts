@@ -6,8 +6,9 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 
 // scripts/e2e-test-list.mjs のテスト（Node で動く道具なので、server/ の tsconfig で調べる）。
-// 本物の e2e の一覧から CI と同じ道で組の一覧を作り、Playwright 自身に --test-list を当てさせて、
-// どのテストもちょうど 1 つの組で動くことを確かめる。かたまりにする場合と境界は、作った一覧の JSON で確かめる
+// 一覧から CI と同じ道で組の一覧を作り、Playwright 自身に --test-list を当てさせて、どのテストもちょうど
+// 1 つの組で動くことを、組の数を変えて確かめる。本物の e2e の一覧と、かたまりになるテストを入れた小さな
+// 一式（一時ディレクトリに作る）の両方で確かめる。配り方と境界は、作った一覧の JSON で確かめる
 const repository = fileURLToPath(new URL("../../../../", import.meta.url));
 const app = join(repository, "apps/web");
 const script = join(repository, "scripts/e2e-test-list.mjs");
@@ -34,14 +35,27 @@ type Report = { suites: Suite[] };
 type Suite = { title: string; specs?: Spec[]; suites?: Suite[] };
 type Spec = { title: string; id: string; file: string; tests: { projectName: string }[] };
 
-/** CI と同じく、apps/web で一覧を JSON に書き出す。testList を渡せば、その一覧に当たるテストだけ */
-function listTests(directory: string, name: string, testList?: string): Report {
-  const output = join(directory, name);
-  execFileSync(
-    playwright,
-    ["test", "--list", "--reporter=json", ...(testList ? [`--test-list=${testList}`] : [])],
-    { cwd: app, env: { ...process.env, PLAYWRIGHT_JSON_OUTPUT_FILE: output }, stdio: "ignore" },
-  );
+/**
+ * CI と同じく、apps/web で一覧を JSON に書き出す。config を渡せばその設定で（小さな一式）、testList を
+ * 渡せばその一覧に当たるテストだけ
+ */
+function listTests(
+  output: string,
+  options: { config?: string | undefined; testList?: string } = {},
+): Report {
+  const args = ["test", "--list", "--reporter=json"];
+  if (options.config) args.push(`--config=${options.config}`);
+  if (options.testList) args.push(`--test-list=${options.testList}`);
+  execFileSync(playwright, args, {
+    cwd: app,
+    // 一時ディレクトリの小さな一式からも @playwright/test を読めるようにする
+    env: {
+      ...process.env,
+      PLAYWRIGHT_JSON_OUTPUT_FILE: output,
+      NODE_PATH: join(app, "node_modules"),
+    },
+    stdio: "ignore",
+  });
   return JSON.parse(readFileSync(output, "utf8"));
 }
 
@@ -54,6 +68,31 @@ function ids(report: Report): string[] {
   };
   for (const suite of report.suites) visit(suite);
   return result;
+}
+
+/**
+ * 一覧を作り、total の組に配って、組ごとに Playwright が当てたテストを返す。組を合わせると全部のテストで、
+ * 重なりがないことを確かめる
+ */
+function splitWithPlaywright(
+  total: number,
+  config?: string,
+): { all: string[]; shards: string[][] } {
+  const directory = temporary();
+  const list = join(directory, "all.json");
+  const all = ids(listTests(list, { config }));
+  expect(all.length).toBeGreaterThan(0);
+  const shards = Array.from({ length: total }, (_, index) => {
+    const result = run([list, `${index + 1}/${total}`]);
+    expect(result.status, result.stderr).toBe(0);
+    const testList = join(directory, `shard-${index + 1}.txt`);
+    writeFileSync(testList, result.stdout);
+    return ids(listTests(join(directory, `shard-${index + 1}.json`), { config, testList }));
+  });
+  const union = shards.flat();
+  expect(new Set(union).size).toBe(union.length);
+  expect([...union].sort()).toEqual([...all].sort());
+  return { all, shards };
 }
 
 const spec = (file: string, title: string, id = `${file}-${title}`): Spec => ({
@@ -74,24 +113,64 @@ function split(report: Report, total: number): string[][] {
   });
 }
 
+/** CI の e2e の仕事の組の一覧（.github/workflows/ci.yml の matrix の shard） */
+function ciShards(): number[] {
+  const workflow = readFileSync(join(repository, ".github/workflows/ci.yml"), "utf8");
+  const match = /^ {8}shard: \[([\d, ]+)\]$/m.exec(workflow);
+  if (!match?.[1]) throw new Error("ci.yml に e2e の組の一覧（shard: [...]）がない");
+  return match[1].split(",").map((value) => Number(value.trim()));
+}
+
 describe("本物の e2e の一覧", () => {
-  it("4 つの組を合わせると全部のテストで、どのテストもちょうど 1 つの組で動き、組の数はそろう", () => {
-    const directory = temporary();
-    const all = ids(listTests(directory, "all.json"));
-    expect(all.length).toBeGreaterThan(0);
-    const shards = [1, 2, 3, 4].map((shard) => {
-      const result = run([join(directory, "all.json"), `${shard}/4`]);
-      expect(result.status, result.stderr).toBe(0);
-      const testList = join(directory, `shard-${shard}.txt`);
-      writeFileSync(testList, result.stdout);
-      return ids(listTests(directory, `shard-${shard}.json`, testList));
-    });
-    const union = shards.flat();
-    expect(new Set(union).size).toBe(union.length);
-    expect([...union].sort()).toEqual([...all].sort());
+  it("CI の組の一覧は、1 から組の数まで重ならずに並ぶ（組の数は strategy.job-total で読むため）", () => {
+    const shards = ciShards();
+    expect(shards).toEqual(shards.map((_, index) => index + 1));
+  });
+
+  it("CI の組の数に配ると、合わせて全部のテストで、どのテストもちょうど 1 つの組で動き、組の数はそろう", () => {
+    const { shards } = splitWithPlaywright(ciShards().length);
     const sizes = shards.map((tests) => tests.length);
     expect(Math.max(...sizes) - Math.min(...sizes)).toBeLessThanOrEqual(1);
   }, 120_000);
+});
+
+describe("かたまりになるテストを入れた一式", () => {
+  // テスト「A」と、describe「A」の中のテスト（1 行が両方に当たる）、名前のない describe、別のファイルの
+  // 同じタイトル、入れ子の describe
+  const SPECS: Record<string, string> = {
+    "a.spec.js": `const { test } = require("@playwright/test");
+test("A", () => {});
+test.describe("A", () => { test("B", () => {}); });
+test.describe(() => { test("名前のない describe の中", () => {}); });
+test("C", () => {});
+`,
+    "b.spec.js": `const { test } = require("@playwright/test");
+test("C", () => {});
+test.describe("外", () => { test.describe("中", () => { test("D", () => {}); }); });
+`,
+  };
+
+  function project(): string {
+    const directory = temporary();
+    for (const [file, source] of Object.entries(SPECS))
+      writeFileSync(join(directory, file), source);
+    const config = join(directory, "playwright.config.js");
+    writeFileSync(config, 'module.exports = { testDir: "." };\n');
+    return config;
+  }
+
+  // 1 組、ふだんの 4 組、テストの数（6 本）より多い組
+  it.each([1, 4, 8])(
+    "%i 組に配っても、どのテストもちょうど 1 つの組で動く",
+    (total) => {
+      const { all, shards } = splitWithPlaywright(total, project());
+      expect(all).toHaveLength(6);
+      // テストより多い組は、空の組ができる
+      if (total > all.length)
+        expect(shards.filter((tests) => tests.length === 0).length).toBeGreaterThan(0);
+    },
+    120_000,
+  );
 });
 
 describe("組への配り方", () => {

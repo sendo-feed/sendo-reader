@@ -5,7 +5,8 @@
 //
 // <一覧の JSON> は、apps/web で `playwright test --list --reporter=json` が書き出したもの
 // （PLAYWRIGHT_JSON_OUTPUT_FILE で場所を決める）。書き出した一覧は標準出力に出す。CI の e2e の仕事が、
-// 仕事ごとにこれを作って `pnpm e2e --test-list=<一覧>` で流す（.github/workflows/ci.yml）。
+// 仕事ごとにこれを作って `pnpm e2e --test-list=<一覧>` で流す（.github/workflows/ci.yml）。組の数は CI の
+// e2e の仕事の matrix の一覧だけで決め、ここには持たない。
 //
 // --shard を使わないのは、--shard がテストをファイル名の順のまま数で前から区切り、重いファイル
 // （app-update.spec.ts など）が 1 つの組にまとまって、組の長さがそろわないため。ここでは、一覧の順に
@@ -107,23 +108,31 @@ export function splitTests(tests, total) {
     const line = lineOf(test);
     if (!lines.includes(line)) lines.push(line);
   });
-  verify(tests, shards, shardOf, root);
+  verify(tests, shards, byFile, (index) => shardOf.get(root(index)));
   return shards;
 }
 
-/** どのテストも、ちょうど 1 つの組の行に当たることを確かめる */
-function verify(tests, shards, shardOf, root) {
-  const linesOf = shards.map((lines) => new Set(lines));
-  tests.forEach((test, index) => {
-    const hit = [];
-    shards.forEach((_, shard) => {
-      const lines = tests.filter((other) => linesOf[shard].has(lineOf(other)));
-      if (lines.some((line) => matches(line, test))) hit.push(shard);
-    });
-    if (hit.length !== 1 || hit[0] !== shardOf.get(root(index))) {
-      throw new Error(`テストが 1 つの組に当たらない（${hit.length} 組）: ${lineOf(test)}`);
-    }
+/**
+ * どのテストも、ちょうど 1 つの組（配った組）の行に当たることを確かめる。行が当たりうるのは同じファイルの
+ * テストだけなので、ファイルの中で比べる（組の数によらない）
+ */
+function verify(tests, shards, byFile, expectedShard) {
+  const shardsOfLine = new Map();
+  shards.forEach((lines, shard) => {
+    for (const line of lines) shardsOfLine.set(line, [...(shardsOfLine.get(line) ?? []), shard]);
   });
+  for (const indexes of byFile.values()) {
+    for (const index of indexes) {
+      const hit = new Set();
+      for (const other of indexes) {
+        if (!matches(tests[other], tests[index])) continue;
+        for (const shard of shardsOfLine.get(lineOf(tests[other])) ?? []) hit.add(shard);
+      }
+      if (hit.size !== 1 || !hit.has(expectedShard(index))) {
+        throw new Error(`テストが 1 つの組に当たらない（${hit.size} 組）: ${lineOf(tests[index])}`);
+      }
+    }
+  }
 }
 
 function parseShard(value) {

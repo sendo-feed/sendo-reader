@@ -12,7 +12,7 @@ import { FAKE_UPDATES_PORT } from "./e2e/fake-updates";
  */
 export default defineConfig({
   testDir: "e2e",
-  // CI は、テストを 1 本ずつ順に 4 つの組へ配って流す（scripts/e2e-test-list.mjs）。1 つのファイルの
+  // CI は、テストを 1 本ずつ順に組へ配って流す（scripts/e2e-test-list.mjs）。1 つのファイルの
   // テストが組に散るので、テストは同じファイルのほかのテストに頼らず、どの組・どの順で流れても通るように
   // する（beforeAll で起こすものは、組ごと・ワーカーごとに起こし直される）
   fullyParallel: true,
