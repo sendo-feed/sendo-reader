@@ -19,7 +19,10 @@ import { type RunningPreview, startPreview } from "./x-embed-preview";
 
 const PORT = 4186;
 const EMBED = `http://127.0.0.1:${PORT}`;
-const BUILT_SW = readFileSync(fileURLToPath(new URL("../dist/sw.js", import.meta.url)), "utf8");
+// ビルドした sw.js は、使うときに読む（読み込んだときに読むと、ビルドの前の --list が落ちる。
+// CI の e2e は、組の一覧を --list から作る。scripts/e2e-test-list.mjs）
+const builtSw = () =>
+  readFileSync(fileURLToPath(new URL("../dist/sw.js", import.meta.url)), "utf8");
 
 type Answer = { status: number; headers: IncomingHttpHeaders; body: string };
 
@@ -106,7 +109,7 @@ test("preview も、EMBED_ORIGIN を、コンテナと同じ処理に通す", as
     const revision = (source: string) =>
       /\{"revision":"([0-9a-f]+)","url":"index\.html"\}/.exec(source)?.[1];
     expect(revision(sw)).toMatch(/^[0-9a-f]{32}$/);
-    expect(revision(sw)).not.toBe(revision(BUILT_SW));
+    expect(revision(sw)).not.toBe(revision(builtSw()));
     // sendo のパスは、今までどおり中継する
     expect((await send(`localhost:${PORT}`, "/api/v1/me")).body).toBe('{"from":"sendo"}');
     expect(received).toEqual(["GET /api/v1/me"]);
@@ -163,7 +166,7 @@ test("preview も、前の名前の X_EMBED_ORIGIN だけなら、未設定と�
     const page = await send(`localhost:${PORT}`, "/");
     expect(page.headers["content-security-policy"]).not.toContain("frame-src");
     expect(page.body).not.toContain("sendo-embed-origin");
-    expect((await send(`localhost:${PORT}`, "/sw.js")).body).toBe(BUILT_SW);
+    expect((await send(`localhost:${PORT}`, "/sw.js")).body).toBe(builtSw());
   } finally {
     await preview.stop();
   }
