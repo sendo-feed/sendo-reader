@@ -1,4 +1,6 @@
 import { ApiError, createSendoApi, errorFromBody, type SendoApiOptions } from "./api/client";
+import type { components } from "./api/schema.gen";
+import { type GetBody, shapeChecks, type Unchecked, unchecked } from "./api/shape";
 
 /**
  * System の画面（docs/decisions/system.md）が使う、sendo の管理者だけが読める API
@@ -233,7 +235,7 @@ export function createAdminApi(options: SendoApiOptions) {
     async status(signal?: AbortSignal): Promise<AdminStatus> {
       const { data, error, response } = await api.client(signal).GET("/admin/status");
       if (data === undefined) throw errorFromBody(response.status, error);
-      return toAdminStatus(data);
+      return toAdminStatus(unchecked(data));
     },
 
     /** 期間 [since, until) の標本（古い順。長い期間は sendo が間引く） */
@@ -247,7 +249,7 @@ export function createAdminApi(options: SendoApiOptions) {
         },
       });
       if (data === undefined) throw errorFromBody(response.status, error);
-      return toAdminSamples(data);
+      return toAdminSamples(unchecked(data));
     },
 
     /** 実行の記録を 1 ページ（新しい順） */
@@ -266,7 +268,7 @@ export function createAdminApi(options: SendoApiOptions) {
         },
       });
       if (data === undefined) throw errorFromBody(response.status, error);
-      return toJobRunPage(data);
+      return toJobRunPage(unchecked(data));
     },
 
     /** 健全性の指標の直近の記録（新しい順に 20 件。続きは読まない） */
@@ -275,7 +277,7 @@ export function createAdminApi(options: SendoApiOptions) {
         params: { query: { limit: RECENT_HEALTH_EVENTS } },
       });
       if (data === undefined) throw errorFromBody(response.status, error);
-      return toHealthEvents(data);
+      return toHealthEvents(unchecked(data));
     },
 
     /**
@@ -293,7 +295,7 @@ export function createAdminApi(options: SendoApiOptions) {
         },
       });
       if (data === undefined) throw errorFromBody(response.status, error);
-      return toJobRunTotals(data);
+      return toJobRunTotals(unchecked(data));
     },
   };
 }
@@ -448,13 +450,22 @@ export function isAdminRequired(error: unknown): boolean {
   return error instanceof ApiError && error.status === 403 && error.code === "admin_required";
 }
 
-class ShapeError extends ApiError {
-  constructor(what: string) {
-    super("server", `sendo の管理者の API の応答の形が違う（${what}）`);
-  }
-}
+type Schemas = components["schemas"];
 
-function toAdminStatus(body: unknown): AdminStatus {
+const {
+  fail,
+  record,
+  list,
+  text,
+  nullableText,
+  nonEmptyText,
+  count,
+  nullableCount,
+  time,
+  nullableTime,
+} = shapeChecks((what) => `sendo の管理者の API の応答の形が違う（${what}）`);
+
+function toAdminStatus(body: Unchecked<GetBody<"/admin/status">>): AdminStatus {
   const value = record(body, "status");
   return {
     collectedAt: time(value.collectedAt, "collectedAt"),
@@ -468,34 +479,36 @@ function toAdminStatus(body: unknown): AdminStatus {
   };
 }
 
-function toCurrentHealth(item: unknown): AdminCurrentHealth {
+function toCurrentHealth(item: Unchecked<Schemas["AdminCurrentHealth"]>): AdminCurrentHealth {
   const value = record(item, "health");
   return {
     metric: text(value.metric, "health.metric"),
     state: text(value.state, "health.state"),
-    value: value.value === null ? null : count(value.value, "health.value"),
-    unit: value.unit === null ? null : text(value.unit, "health.unit"),
+    value: nullableCount(value.value, "health.value"),
+    unit: nullableText(value.unit, "health.unit"),
     judgedAt: nullableTime(value.judgedAt, "health.judgedAt"),
     description: toHealthDescription(value.description),
     targets: list(value.targets, "health.targets").map(toCurrentHealthTarget),
   };
 }
 
-function toCurrentHealthTarget(item: unknown): AdminCurrentHealthTarget {
+function toCurrentHealthTarget(
+  item: Unchecked<Schemas["AdminCurrentHealthTarget"]>,
+): AdminCurrentHealthTarget {
   const value = record(item, "health.target");
   return {
     target: text(value.target, "health.target.target"),
     state: text(value.state, "health.target.state"),
-    value: value.value === null ? null : count(value.value, "health.target.value"),
-    unit: value.unit === null ? null : text(value.unit, "health.target.unit"),
+    value: nullableCount(value.value, "health.target.value"),
+    unit: nullableText(value.unit, "health.target.unit"),
     description: toHealthDescription(value.description),
   };
 }
 
-function toAdminSamples(body: unknown): AdminSamples {
+function toAdminSamples(body: Unchecked<GetBody<"/admin/samples">>): AdminSamples {
   const value = record(body, "samples");
   const stepMinutes = count(value.stepMinutes, "stepMinutes");
-  if (stepMinutes === 0) throw new ShapeError("stepMinutes");
+  if (stepMinutes === 0) throw fail("stepMinutes");
   return {
     since: time(value.since, "since"),
     until: time(value.until, "until"),
@@ -504,7 +517,7 @@ function toAdminSamples(body: unknown): AdminSamples {
   };
 }
 
-function toSample(item: unknown): AdminSample {
+function toSample(item: Unchecked<Schemas["AdminSample"]>): AdminSample {
   const value = record(item, "sample");
   return {
     takenAt: time(value.takenAt, "sample.takenAt"),
@@ -517,39 +530,35 @@ function toSample(item: unknown): AdminSample {
 
 const RESULTS = new Set<string>(["succeeded", "retrying", "gave_up"]);
 
-function toJobRunPage(body: unknown): AdminJobRunPage {
+function toJobRunPage(body: Unchecked<GetBody<"/admin/job-runs">>): AdminJobRunPage {
   const value = record(body, "jobRuns");
-  const cursor = value.nextCursor;
-  if (cursor !== null && (typeof cursor !== "string" || cursor === "")) {
-    throw new ShapeError("nextCursor");
-  }
+  const cursor = value.nextCursor === null ? null : nonEmptyText(value.nextCursor, "nextCursor");
   return { runs: list(value.runs, "runs").map(toJobRun), nextCursor: cursor };
 }
 
-function toJobRun(item: unknown): AdminJobRun {
+function toJobRun(item: Unchecked<Schemas["AdminJobRun"]>): AdminJobRun {
   const value = record(item, "run");
   const attempt = count(value.attempt, "run.attempt");
-  if (attempt === 0) throw new ShapeError("run.attempt");
+  if (attempt === 0) throw fail("run.attempt");
   // 結果は画面が意味で分ける値なので、知っている 3 つだけを受ける（system.md の 2）
-  if (typeof value.result !== "string" || !RESULTS.has(value.result)) {
-    throw new ShapeError("run.result");
-  }
+  const result = text(value.result, "run.result");
+  if (!RESULTS.has(result)) throw fail("run.result");
   const id = text(value.id, "run.id");
   const jobId = text(value.jobId, "run.jobId");
-  if (id === "" || jobId === "") throw new ShapeError("run.id");
+  if (id === "" || jobId === "") throw fail("run.id");
   return {
     id,
     jobId,
     type: text(value.type, "run.type"),
     attempt,
-    result: value.result as AdminJobRunResult,
-    errorKind: value.errorKind === null ? null : text(value.errorKind, "run.errorKind"),
+    result: result as AdminJobRunResult,
+    errorKind: nullableText(value.errorKind, "run.errorKind"),
     startedAt: time(value.startedAt, "run.startedAt"),
     finishedAt: time(value.finishedAt, "run.finishedAt"),
   };
 }
 
-function toJobRunTotals(body: unknown): AdminJobRunTotals[] {
+function toJobRunTotals(body: Unchecked<GetBody<"/admin/job-runs/summary">>): AdminJobRunTotals[] {
   const value = record(body, "summary");
   const totals = new Map<string, AdminJobRunTotals>();
   for (const item of list(value.buckets, "buckets")) {
@@ -577,7 +586,9 @@ function toJobRunTotals(body: unknown): AdminJobRunTotals[] {
   return [...totals.values()];
 }
 
-function toBacklog(item: unknown): AdminBacklog {
+function toBacklog(
+  item: Unchecked<Schemas["AdminBacklog"] | Schemas["AdminSampleBacklog"]>,
+): AdminBacklog {
   const value = record(item, "backlog");
   const oldestPendingAt = nullableTime(value.oldestPendingAt, "backlog.oldestPendingAt");
   return {
@@ -588,23 +599,19 @@ function toBacklog(item: unknown): AdminBacklog {
     perRunCount: nullableCount(value.perRunCount, "backlog.perRunCount"),
     delayAfterMinutes: nullableCount(value.delayAfterMinutes, "backlog.delayAfterMinutes"),
     waitedSince: nullableTime(value.waitedSince, "backlog.waitedSince"),
-    state: value.state === null ? null : text(value.state, "backlog.state"),
+    state: nullableText(value.state, "backlog.state"),
   };
 }
 
-function toHealthEvents(body: unknown): AdminHealthEvent[] {
+function toHealthEvents(body: Unchecked<GetBody<"/admin/health-events">>): AdminHealthEvent[] {
   const value = record(body, "healthEvents");
-  const cursor = value.nextCursor;
-  if (cursor !== null && (typeof cursor !== "string" || cursor === "")) {
-    throw new ShapeError("healthEvents.nextCursor");
-  }
+  if (value.nextCursor !== null) nonEmptyText(value.nextCursor, "healthEvents.nextCursor");
   return list(value.events, "healthEvents.events").map(toHealthEvent);
 }
 
-function toHealthEvent(item: unknown): AdminHealthEvent {
+function toHealthEvent(item: Unchecked<Schemas["AdminHealthEvent"]>): AdminHealthEvent {
   const value = record(item, "healthEvent");
-  const id = text(value.id, "healthEvent.id");
-  if (id === "") throw new ShapeError("healthEvent.id");
+  const id = nonEmptyText(value.id, "healthEvent.id");
   return {
     id,
     metric: text(value.metric, "healthEvent.metric"),
@@ -614,14 +621,13 @@ function toHealthEvent(item: unknown): AdminHealthEvent {
     startedAt: time(value.startedAt, "healthEvent.startedAt"),
     lastBadAt: time(value.lastBadAt, "healthEvent.lastBadAt"),
     endedAt: nullableTime(value.endedAt, "healthEvent.endedAt"),
-    worstValue:
-      value.worstValue === null ? null : count(value.worstValue, "healthEvent.worstValue"),
-    unit: value.unit === null ? null : text(value.unit, "healthEvent.unit"),
+    worstValue: nullableCount(value.worstValue, "healthEvent.worstValue"),
+    unit: nullableText(value.unit, "healthEvent.unit"),
     description: toHealthDescription(value.description),
   };
 }
 
-function toJobQueueType(item: unknown): AdminJobQueueType {
+function toJobQueueType(item: Unchecked<Schemas["AdminJobQueueType"]>): AdminJobQueueType {
   const value = record(item, "jobQueue");
   return {
     type: text(value.type, "jobQueue.type"),
@@ -633,10 +639,10 @@ function toJobQueueType(item: unknown): AdminJobQueueType {
   };
 }
 
-function toRunningJob(item: unknown): AdminRunningJob {
+function toRunningJob(item: Unchecked<Schemas["AdminRunningJob"]>): AdminRunningJob {
   const value = record(item, "running");
   const attempt = count(value.attempt, "running.attempt");
-  if (attempt === 0) throw new ShapeError("running.attempt");
+  if (attempt === 0) throw fail("running.attempt");
   return {
     type: text(value.type, "running.type"),
     attempt,
@@ -644,7 +650,9 @@ function toRunningJob(item: unknown): AdminRunningJob {
   };
 }
 
-function toStorage(item: unknown): AdminStorage {
+function toStorage(
+  item: Unchecked<GetBody<"/admin/status">["storage"] | Schemas["AdminSample"]["storage"]>,
+): AdminStorage {
   const value = record(item, "storage");
   return {
     usedBytes: count(value.usedBytes, "storage.usedBytes"),
@@ -653,37 +661,14 @@ function toStorage(item: unknown): AdminStorage {
   };
 }
 
-function toMemory(item: unknown): AdminMemory {
+function toMemory(
+  item: Unchecked<GetBody<"/admin/status">["memory"] | Schemas["AdminSample"]["memory"]>,
+): AdminMemory {
   const value = record(item, "memory");
   return {
     rssBytes: count(value.rssBytes, "memory.rssBytes"),
     heapUsedBytes: count(value.heapUsedBytes, "memory.heapUsedBytes"),
   };
-}
-
-function record(value: unknown, what: string): Record<string, unknown> {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    throw new ShapeError(what);
-  }
-  return value as Record<string, unknown>;
-}
-
-function list(value: unknown, what: string): unknown[] {
-  if (!Array.isArray(value)) throw new ShapeError(what);
-  return value;
-}
-
-/** 名前や種類。知らない値も、空の文字も受ける（画面は意味で分けず、出すだけ。system.md の 2） */
-function text(value: unknown, what: string): string {
-  if (typeof value !== "string") throw new ShapeError(what);
-  return value;
-}
-
-function count(value: unknown, what: string): number {
-  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
-    throw new ShapeError(what);
-  }
-  return value;
 }
 
 /** 説明の文の上限（code point の数。docs/decisions/system.md の 8） */
@@ -705,18 +690,4 @@ export function toHealthDescription(value: unknown): string | null {
   }
   // 切ったあとに空白だけになる文も、中身のない行を足さないよう null にする
   return result.trim() === "" ? null : result;
-}
-
-function nullableCount(value: unknown, what: string): number | null {
-  return value === null ? null : count(value, what);
-}
-
-function time(value: unknown, what: string): number {
-  const ms = typeof value === "string" ? Date.parse(value) : Number.NaN;
-  if (!Number.isFinite(ms)) throw new ShapeError(what);
-  return ms;
-}
-
-function nullableTime(value: unknown, what: string): number | null {
-  return value === null ? null : time(value, what);
 }

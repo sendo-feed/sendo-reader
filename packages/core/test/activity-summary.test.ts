@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import { ACCOUNT_CHANGED, ApiError, type ReadingSummaryQuery } from "../src";
 import { readReadingSummary } from "../src/activity-summary";
 import { createSendoApi } from "../src/api/client";
+import { breakResponseBody } from "./broken-response";
 import { setup } from "./helpers";
 
 /**
@@ -231,6 +232,27 @@ describe("summarizeReading", () => {
       code: ACCOUNT_CHANGED,
     });
     await signingOut;
+  });
+});
+
+describe("形の違う応答の失敗の種類と文（api/shape.ts）", () => {
+  test.each([
+    [
+      "必須の項目がない",
+      ({ truncated: _, ...rest }: Record<string, unknown>) => rest,
+      "sendo の読書の記録の集計の応答の形が違う（truncated）",
+    ],
+    [
+      "配列のはずが文字列",
+      (body: Record<string, unknown>) => ({ ...body, articles: "none" }),
+      "sendo の読書の記録の集計の応答の形が違う（articles）",
+    ],
+  ])("%s", async (_, change, message) => {
+    const { server, core } = await setup();
+    breakResponseBody(server, "GET /activity/summary", change);
+    const error = await core.summarizeReading("user-1", TODAY).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error).toMatchObject({ kind: "server", message });
   });
 });
 

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import type { ApiError } from "../src";
+import { ApiError } from "../src";
 import { getSetting } from "../src/db/settings";
 import { CURSOR_KEY } from "../src/db/synced";
 import { breakResponseBody, breakSyncRows } from "./broken-response";
@@ -45,6 +45,27 @@ async function expectRejected(
   expect(await core.getArticle(article.id)).not.toBeNull();
   expect((await core.listWorkspaces()).map((row) => row.id)).toEqual([workspace.id]);
 }
+
+describe("形の違う応答の失敗の種類と文（api/shape.ts）", () => {
+  test.each([
+    [
+      "必須の項目がない",
+      ({ cursor: _, ...rest }: Record<string, unknown>) => rest,
+      "sendo の同期の応答の形が正しくない：cursor",
+    ],
+    [
+      "配列のはずが文字列",
+      (body: Record<string, unknown>) => ({ ...body, folders: "none" }),
+      "sendo の同期の応答の形が正しくない：folders",
+    ],
+  ])("%s", async (_, change, message) => {
+    const { server, core } = await setup();
+    breakResponseBody(server, "GET /sync", change);
+    const error = await core.sync().catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error).toMatchObject({ kind: "server", message });
+  });
+});
 
 describe("今の sendo が必ず返す項目がない /sync の応答", () => {
   test.each([

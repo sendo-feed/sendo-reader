@@ -1,6 +1,7 @@
 import { ApiError, errorFromBody, type SendoApi } from "./api/client";
 import type { ApiErrorKind } from "./api/errors";
 import { parseFeedFetchState } from "./api/feed-fetch-state";
+import { type GetBody, shapeChecks, type Unchecked, unchecked } from "./api/shape";
 import { toTag } from "./api/sync-contract";
 import type { Database, Executor } from "./db/database";
 import { putFeed, setAutoTaggingAvailable } from "./db/feeds";
@@ -181,89 +182,66 @@ export async function previewSubscription(
     cache: "no-store",
   });
   if (data === undefined) throw errorFromBody(response.status, error);
-  return toSubscriptionPreview(data);
+  return toSubscriptionPreview(unchecked(data));
 }
 
-function previewShapeError(): ApiError {
-  return new ApiError("server", "sendo のプレビューの応答の形が違う");
-}
+type Preview = GetBody<"/feeds/preview">;
+type PreviewPage = NonNullable<Preview["page"]>;
 
-function isNullableString(value: unknown): value is string | null {
-  return value === null || typeof value === "string";
-}
+// 形が違えば、どこが違っても同じ文にする
+const preview = shapeChecks(() => "sendo のプレビューの応答の形が違う");
 
-function toSubscriptionPreview(data: unknown): SubscriptionPreview {
-  const body = data as { kind?: unknown; feed?: unknown; page?: unknown } | null;
-  if (body?.kind === "feed") {
-    const feed = body.feed as { url?: unknown; title?: unknown } | null | undefined;
-    if (typeof feed?.url !== "string" || !isNullableString(feed.title)) throw previewShapeError();
-    return { kind: "feed", feed: { url: feed.url, title: feed.title } };
+function toSubscriptionPreview(body: Unchecked<Preview>): SubscriptionPreview {
+  const { record, list, text, nullableText, boolean } = preview;
+  const value = record(body, "preview");
+  const kind = text(value.kind, "kind");
+  if (kind === "feed") {
+    const feed = record(value.feed, "feed");
+    const url = text(feed.url, "feed.url");
+    return { kind: "feed", feed: { url, title: nullableText(feed.title, "feed.title") } };
   }
-  if (body?.kind !== "page") throw previewShapeError();
-  const page = body.page as {
-    url?: unknown;
-    title?: unknown;
-    articles?: unknown;
-    sitemap?: unknown;
-  } | null;
-  if (
-    typeof page?.url !== "string" ||
-    !isNullableString(page.title) ||
-    !Array.isArray(page.articles)
-  ) {
-    throw previewShapeError();
-  }
-  const articles = page.articles.map((item: unknown): PreviewArticle => {
-    const row = item as {
-      url?: unknown;
-      title?: unknown;
-      publishedAt?: unknown;
-      otherHost?: unknown;
-    } | null;
-    if (
-      typeof row?.url !== "string" ||
-      !isNullableString(row.title) ||
-      !isNullableString(row.publishedAt) ||
-      typeof row.otherHost !== "boolean"
-    ) {
-      throw previewShapeError();
-    }
-    const time = row.publishedAt === null ? Number.NaN : Date.parse(row.publishedAt);
+  if (kind !== "page") throw preview.fail("kind");
+  const page = record(value.page, "page");
+  const url = text(page.url, "page.url");
+  const title = nullableText(page.title, "page.title");
+  const articles = list(page.articles, "page.articles").map((item): PreviewArticle => {
+    const row = record(item, "article");
+    const articleUrl = text(row.url, "article.url");
+    const articleTitle = nullableText(row.title, "article.title");
+    const publishedAt = nullableText(row.publishedAt, "article.publishedAt");
+    const otherHost = boolean(row.otherHost, "article.otherHost");
+    const time = publishedAt === null ? Number.NaN : Date.parse(publishedAt);
     return {
-      url: row.url,
-      title: row.title,
+      url: articleUrl,
+      title: articleTitle,
       publishedAt: Number.isFinite(time) ? time : null,
-      otherHost: row.otherHost,
+      otherHost,
     };
   });
   return {
     kind: "page",
-    page: { url: page.url, title: page.title, articles, sitemap: toSitemapPreview(page.sitemap) },
+    page: { url, title, articles, sitemap: toSitemapPreview(page.sitemap) },
   };
 }
 
-function toSitemapPreview(value: unknown): SitemapPreview | null {
+function toSitemapPreview(value: Unchecked<PreviewPage["sitemap"]>): SitemapPreview | null {
+  const { record, list, text, boolean, number } = preview;
   if (value === null) return null;
-  if (typeof value !== "object") throw previewShapeError();
-  const sitemap = value as { partial?: unknown; groups?: unknown };
-  if (typeof sitemap.partial !== "boolean" || !Array.isArray(sitemap.groups)) {
-    throw previewShapeError();
-  }
-  const groups = sitemap.groups.map((item: unknown): SitemapGroup => {
-    const row = item as { prefix?: unknown; count?: unknown; examples?: unknown } | null;
-    if (
-      typeof row?.prefix !== "string" ||
-      typeof row.count !== "number" ||
-      !Array.isArray(row.examples) ||
-      !row.examples.every((example) => typeof example === "string")
-    ) {
-      throw previewShapeError();
-    }
-    return { prefix: row.prefix, count: row.count, examples: row.examples as string[] };
+  const sitemap = record(value, "sitemap");
+  const partial = boolean(sitemap.partial, "sitemap.partial");
+  const groups = list(sitemap.groups, "sitemap.groups").map((item): SitemapGroup => {
+    const row = record(item, "group");
+    return {
+      prefix: text(row.prefix, "group.prefix"),
+      count: number(row.count, "group.count"),
+      examples: list(row.examples, "group.examples").map((example) =>
+        text(example, "group.examples"),
+      ),
+    };
   });
   // sendo は件数の多い順に返すが、外から来た順には頼らない（同じ件数は来た順のまま）
   groups.sort((a, b) => b.count - a.count);
-  return { partial: sitemap.partial, groups };
+  return { partial, groups };
 }
 
 /**

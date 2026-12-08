@@ -48,7 +48,7 @@ pnpm dev
 | コマンド | すること |
 |---|---|
 | `pnpm dev` | 画面の dev サーバー（http://localhost:5173）を動かす。Sendo のパス（`apps/web/sendo-paths.ts` の一覧。本番と同じ。WebSocket の通知も）は、手元の Sendo（Sendo の `pnpm dev`、http://localhost:8787）に中継する。Sendo は Sendo の README のとおりに別に動かす |
-| `pnpm check` | 型チェック、lint、決定の参照の検査（`scripts/check-decision-refs.mjs`。sendo の決定への参照は、sendo の main を取る別のワークフロー `decision-refs.yml` で確かめる）、AGENTS.md の検査（`scripts/check-agents.mjs`）、古い sendo のための分岐の検査（`scripts/check-old-sendo.mjs`）、テストをまとめて実行する（コミットの前に） |
+| `pnpm check` | 型チェック、lint、決定の参照の検査（`scripts/check-decision-refs.mjs`。sendo の決定への参照は、sendo の main を取る別のワークフロー `decision-refs.yml` で確かめる）、AGENTS.md の検査（`scripts/check-agents.mjs`）、古い sendo のための分岐の検査（`scripts/check-old-sendo.mjs`）、応答の形を確かめる関数の置き場所の検査（`scripts/check-shape.mjs`）、テストをまとめて実行する（コミットの前に） |
 | `pnpm typecheck` | 型チェック（`.svelte` は svelte-check） |
 | `pnpm lint` | lint と整形の確認（Biome） |
 | `pnpm format` | 整形して、直せる lint の指摘を直す（Biome。`.svelte` も対象） |
