@@ -1,7 +1,8 @@
 /**
- * sendo の応答の形を確かめる部品と、形が違うときの失敗（ShapeError）。応答を確かめるファイル（admin.ts、
- * user-health.ts、activity-summary.ts、online.ts、api/sync-contract.ts、api/feed-fetch-state.ts）は、ここの
- * ものだけを使う。
+ * sendo の応答の形を確かめる部品と、形が違うときの失敗（ShapeError）。今使うのは admin.ts、user-health.ts、
+ * activity-summary.ts、online.ts の購読する前のプレビュー、api/sync-contract.ts、api/feed-fetch-state.ts。
+ * ほかの応答（online.ts の購読やタグの候補、account.ts、sync/pull.ts）は、まだ自分で ApiError を作って確かめて
+ * いる。
  *
  * 決まり
  * - 確かめの関数（record、list、text など）と ShapeError は、このファイルの外で定義しない
@@ -13,6 +14,11 @@
  *   Unchecked<その項目の型> になる。確かめの関数は、受ける型（text なら文字）と違う型の項目を渡すと、
  *   型の検査で落ちる。そのため、sendo の OpenAPI の項目の型が変わる（文字が数になる、など）か、項目が
  *   なくなると、確かめた結果の型と食い違い、pnpm typecheck で止まる
+ * - 型で突き合わせないもの：unknown を受ける読み方（admin.ts の toHealthDescription、sync-contract.ts の翻訳と
+ *   設定の値。崩れていても失敗にしない項目）に渡す項目と、unchecked に渡す応答の型そのもの（呼ぶ側が、
+ *   その応答の型を書く。GetBody<パス> を使う）
+ * - 崩れていても失敗にせず、null などにして読む関数（parseTranslation など）は、確かめの関数ではないので、
+ *   それぞれのファイルに置いてよい。そのときも、ここの名前を使わない
  * - null と、項目がない（undefined）ことは、型では突き合わせない（reader が OpenAPI より狭く受ける
  *   ことはある。どちらを受けるかは、text と nullableText のように関数で分ける）
  * - 実行のときの値は、ただの JSON の値（unknown と同じ）。Unchecked<T> の項目を、確かめずに使わない

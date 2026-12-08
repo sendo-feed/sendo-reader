@@ -11,8 +11,9 @@
 // - 確かめの関数の名前は、api/shape.ts の ShapeChecks の項目の名前と、api/shape.ts が export する関数の名前
 //   （shapeChecks と unchecked を除く）から読む。前に各ファイルが使っていた名前（LEGACY_NAMES）も加える
 // - packages/core/src の .ts（api/shape.ts と、OpenAPI から作った *.gen.ts を除く）で、その名前の関数の宣言
-//   （function record( など）か、unknown か Unchecked を受ける関数を代入する宣言（const record = (value: unknown
-//   など）があれば落とす
+//   （function record( など）か、最初の引数の型がないか unknown か Unchecked の関数を代入する宣言
+//   （const record = (value: unknown) =>、const record = <T,>(value) => など）があれば落とす。
+//   コメントの行は見ない。名前で見るので、応答と関係のない同じ名前の関数も落ちる（名前を変える）
 // - 名前の末尾が ShapeError のクラス、関数、変数の宣言（class ShapeError、function previewShapeError など）が
 //   あれば落とす
 // - api/shape.ts から名前を読めなければ落とす（ShapeChecks の名前を変えたら、ここも直す）
@@ -47,7 +48,7 @@ function checkNames(source) {
   const block = /export interface ShapeChecks \{([\s\S]*?)\n\}/.exec(source)?.[1];
   if (block === undefined) return null;
   for (const match of block.matchAll(/^ {2}(\w+)\s*[<(]/gm)) names.add(match[1]);
-  for (const match of source.matchAll(/^export function (\w+)\s*[<(]/gm)) {
+  for (const match of source.matchAll(/^export (?:async )?function (\w+)\s*[<(]/gm)) {
     if (!NOT_CHECKS.has(match[1])) names.add(match[1]);
   }
   return names;
@@ -76,8 +77,10 @@ function check(root) {
   const alternatives = [...names].join("|");
   const patterns = [
     new RegExp(`\\bfunction\\s+(${alternatives})\\s*[<(]`),
+    // 関数を代入する宣言のうち、最初の引数の型がないか、unknown か Unchecked のもの（型引数があってもよい）。
+    // 引数を次の行に折り返したもの（行が ( で終わる）も落とす
     new RegExp(
-      `\\b(?:const|let|var)\\s+(${alternatives})\\s*=\\s*(?:async\\s*)?(?:function\\b[^(]*)?\\(\\s*\\w+\\s*:\\s*(?:unknown|Unchecked<)`,
+      `\\b(?:const|let|var)\\s+(${alternatives})\\s*=\\s*(?:async\\s*)?(?:function\\b[^(]*)?(?:<.*>\\s*)?\\(\\s*(?:$|\\w+\\s*(?:[,)]|:\\s*(?:unknown|Unchecked<)))`,
     ),
     /\b(?:class|function|const|let|var)\s+(\w*ShapeError)\b/,
   ];
@@ -88,6 +91,8 @@ function check(root) {
     readFileSync(source, "utf8")
       .split("\n")
       .forEach((line, i) => {
+        // コメントの行（前の名前に触れた説明など）は見ない
+        if (/^\s*(?:\/\/|\/\*|\*)/.test(line)) return;
         for (const pattern of patterns) {
           const match = pattern.exec(line);
           if (match === null) continue;
