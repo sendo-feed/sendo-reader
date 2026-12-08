@@ -239,31 +239,36 @@ test("期間を変えたら、前の期間の遅れた答えは使わない", as
   await expect(chart(page, "tag-rejudge")).toHaveCount(0);
 });
 
-test("標本がなければその旨を出し、読めなければ Retry で同じ端のまま読み直す", async ({ page }) => {
-  const server = admin();
-  server.adminSamplesFailures = { status: 500, count: 1 };
-  const sent = await open(page, server);
-  const history = page.getByRole("region", { name: "History" });
-  await expect(history.getByRole("alert")).toContainText("sendo でうまくいきませんでした。");
+for (const status of [500, 404]) {
+  test(`標本がなければその旨を出し、読めなければ（${status}）Retry で同じ端のまま読み直す`, async ({
+    page,
+  }) => {
+    const server = admin();
+    server.adminSamplesFailures = { status, count: 1 };
+    const sent = await open(page, server);
+    const history = page.getByRole("region", { name: "History" });
+    await expect(history.getByRole("alert")).toBeVisible();
+    // 画面全体は替えない
+    await expect(page.getByText("この画面は管理者だけが見られます。")).toHaveCount(0);
 
-  await page.clock.runFor(60_000);
-  await history.getByRole("button", { name: "Retry" }).click();
-  await expect(history).toContainText("この期間の標本はまだありません。");
-  const [first, retried] = samplesSent(sent);
-  expect(retried?.get("since")).toBe(first?.get("since"));
-  expect(retried?.get("until")).toBe(first?.get("until"));
-});
+    await page.clock.runFor(60_000);
+    await history.getByRole("button", { name: "Retry" }).click();
+    await expect(history).toContainText("この期間の標本はまだありません。");
+    const [first, retried] = samplesSent(sent);
+    expect(retried?.get("since")).toBe(first?.get("since"));
+    expect(retried?.get("until")).toBe(first?.get("until"));
+  });
+}
 
 for (const [status, code, message] of [
   [403, "admin_required", "この画面は管理者だけが見られます。"],
-  [404, "not_found", "この sendo は System の画面に対応していません。"],
 ] as const) {
   test(`標本の読み込みが ${status} なら、画面全体を替え、今の状態の読み直しも止める`, async ({
     page,
   }) => {
     const server = admin();
     await routeFakeSendo(page.context(), server);
-    // 今の状態は読めるが、標本だけが失敗する（標本の口がない古い sendo など）
+    // 今の状態は読めるが、標本だけが失敗する
     await page.context().route("**/api/v1/admin/samples**", (route) =>
       route.fulfill({
         status,

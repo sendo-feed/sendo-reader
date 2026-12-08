@@ -511,42 +511,19 @@ test("400 はその文、401 はログインし直す表示、形の違う答え
   ).toBeVisible();
 });
 
-test("指標の API のない sendo（404）では Issues のタブごと出さず、?tab=issues を履歴を足さずに外す", async ({
-  page,
-}) => {
+test("404 は届かないときと同じ文と Retry を出し、Issues のタブは残す", async ({ page }) => {
   const server = new FakeSendo();
-  server.userHealthSupported = false;
+  server.userHealthStatus = 404;
   await open(page, server, "/dashboard?period=7d&tab=issues");
-  await expect(page).toHaveURL(/\/dashboard\?period=7d$/);
-  await expect(tab(page, "Reading")).toHaveAttribute("aria-selected", "true");
-  await expect(tab(page, /^Issues/)).toHaveCount(0);
-  await expect(main(page).getByRole("group", { name: "Period" })).toBeVisible();
-  // Dashboard を開いている間は読み直さない
-  const count = healthRequests(server).length;
-  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
-  await expect.poll(() => summaryCount(server)).toBe(6);
-  expect(healthRequests(server)).toHaveLength(count);
-});
+  await expect(
+    panel(page).getByText("Sendo に届かないため、対処の要る問題を表示できません。"),
+  ).toBeVisible();
+  await expect(page).toHaveURL(/\/dashboard\?period=7d&tab=issues$/);
+  await expect(tab(page, /^Issues/)).toHaveAttribute("aria-selected", "true");
 
-test("Issues のタブに焦点があるときに 404 を受けたら、焦点を Reading のタブに移す", async ({
-  page,
-}) => {
-  const server = new FakeSendo();
-  let release: () => void = () => {};
-  const held = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  server.onRequest = async (path) => {
-    if (path === "GET /health") await held;
-  };
-  await open(page, server, "/dashboard");
-  await tab(page, /^Issues/).click();
-  await expect(tab(page, /^Issues/)).toBeFocused();
-  server.userHealthSupported = false;
-  release();
-  await expect(tab(page, /^Issues/)).toHaveCount(0);
-  await expect(tab(page, "Reading")).toBeFocused();
-  await expect(page).toHaveURL(/\/dashboard$/);
+  server.userHealthStatus = null;
+  await panel(page).getByRole("button", { name: "Retry", exact: true }).click();
+  await expect(panel(page)).toContainText("All clear");
 });
 
 /** 移転先の候補を持つ止まった購読（ワークスペースの範囲を選んだ端末で出す） */

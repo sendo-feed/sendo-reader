@@ -219,7 +219,7 @@ test("届かない、404、400、401 のときは印を消し、失敗の表示�
 
   const cases: [string, (on: boolean) => void][] = [
     ["400", (on) => (server.userHealthStatus = on ? 400 : null)],
-    ["404", (on) => (server.userHealthSupported = !on)],
+    ["404", (on) => (server.userHealthStatus = on ? 404 : null)],
     [
       "届かない",
       (on) => {

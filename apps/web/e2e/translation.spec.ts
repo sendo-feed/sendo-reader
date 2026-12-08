@@ -310,12 +310,6 @@ test("記事の画面のラベルに訳したモデルと思考量を足し、�
       label: ["EN", "Translated"],
     },
     {
-      // 条件に対応する前の sendo（項目がない）
-      title: "Old sendo",
-      translation: translated("古い sendo"),
-      label: ["EN", "Translated"],
-    },
-    {
       // 文字でない値と空の文字は、届かないもの。翻訳のほかの項目は使う
       title: "Broken",
       translation: translated("壊れた条件"),

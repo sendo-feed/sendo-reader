@@ -87,18 +87,10 @@ export function describeError(error: unknown): string {
         return "ワークスペースを削除するには、中の購読をすべて移動するか、解除してください。";
       case "workspace_is_default":
         return "ワークスペースを削除するには、先に別のワークスペースをデフォルトにしてください。";
-      case "workspace_default_unavailable":
-        return "デフォルトに対応した Sendo と同期してください。";
-      case "workspace_default_on_subscribe_unavailable":
-        return "接続先の Sendo では、購読先のワークスペースを選んでください。";
       case "workspace_exists":
         return "同じ名前のワークスペースがあります。";
       case "workspace_not_found":
         return "そのワークスペースはもうありません。";
-      case "workspaces_unavailable":
-        return "接続先の Sendo はワークスペースに対応していません。";
-      case "auto_tagging_unavailable":
-        return "接続先の Sendo は、自動のタグを付けない設定に対応していません。";
       case "folder_not_found":
         return "そのフォルダはもうありません。";
       case "tag_limit_reached":
@@ -140,9 +132,6 @@ export function describeTranslationError(error: unknown): string {
         return "この記事は訳せません。";
       case "retranslation_not_allowed":
         return "この記事は、もう訳し直したか、訳し直しの最中か、訳し直せる訳文がありません。";
-      case "translation_exists":
-        // 訳し直しの指定に対応する前の sendo は、本文を読まずにその場の翻訳として断る
-        return "この Sendo では訳し直しを使えません。Sendo を新しくすると使えます。";
       case "not_found":
         return "この記事は Sendo にもうありません。";
     }
@@ -153,6 +142,5 @@ export function describeTranslationError(error: unknown): string {
 export function describeSavedPageError(error: SyncStatus["savedPageError"] | undefined): string {
   if (error === "limit")
     return "Sendo の保存上限に達しました。ページの保存を解除してからやり直してください。";
-  if (error === "unsupported") return "接続先の Sendo はページの保存に対応していません。";
   return "保存ページの変更を同期できませんでした。";
 }

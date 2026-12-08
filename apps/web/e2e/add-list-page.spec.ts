@@ -162,23 +162,3 @@ test("記事のないサイト、robots.txt で許されていないサイト、
   );
   await expect(dialog.getByRole("button", { name: "Subscribe", exact: true })).toHaveCount(0);
 });
-
-test("プレビューの API のない sendo では、今と同じくフィードが見つからなかったと出す", async ({
-  page,
-  context,
-}) => {
-  const { server } = seed();
-  server.previewSupported = false;
-  server.discoverable.set(SITE, []);
-  await routeFakeSendo(context, server);
-  await page.goto("/manage");
-  await signIn(page);
-  const dialog = await openAddFeed(page);
-  await dialog.getByLabel("Website or feed URL").fill(SITE);
-  await dialog.getByRole("button", { name: "Find", exact: true }).click();
-  await expect(dialog.getByRole("alert")).toHaveText(
-    "この URL にはフィードが見つかりませんでした。",
-  );
-  expect(previewRequests(server)).toBe(1);
-  await expect(dialog.getByRole("button", { name: "Subscribe", exact: true })).toHaveCount(0);
-});

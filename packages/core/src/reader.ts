@@ -1432,9 +1432,9 @@ export class ReaderCore {
 
   /**
    * 購読する前に、URL を購読したときに入るもの（ふつうのフィードか、一覧のページで見つかる記事）を
-   * 調べる。sendo の状態は変えない。プレビューの API のない sendo なら null
+   * 調べる。sendo の状態は変えない
    */
-  previewSubscription(url: string): Promise<SubscriptionPreview | null> {
+  previewSubscription(url: string): Promise<SubscriptionPreview> {
     this.#requireSignedIn();
     return previewSubscription(this.#api, url, this.#session.signal);
   }

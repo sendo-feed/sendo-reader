@@ -18,7 +18,7 @@ import { toSameOriginUrl } from "./url";
  * 「通信が要る操作」として、待っている間の表示を出す。結果は、次の同期で手元にも揃う。
  *
  * - 購読する前のプレビューは、フィードのないサイトを記事の一覧のページとして読んだ記事と、同じホストの
- *   カードがないサイトのサイトマップの区切りの候補。プレビューの API のない sendo では null
+ *   カードがないサイトのサイトマップの区切りの候補
  * - 選んだ区切りを付けて購読すると、サイトマップの方式のフィードになる
  * - 候補の却下と候補からタグを作る操作は、画面が押したら候補の一覧から消してタブのメモリーに並べ
  *   （apps/web/src/lib/tag-candidate-queue.svelte.ts）、まとめて core に渡す（ReaderCore の
@@ -50,7 +50,7 @@ export async function fetchFeedTimes(
   return {
     lastFetchedAt: parseFetchTime(feed.lastFetchedAt),
     lastSuccessfulFetchAt: parseFetchTime(feed.lastSuccessfulFetchAt),
-    // 基準を返す前の版の sendo では、項目そのものがない
+    // 基準は、サイトマップの方式のフィードにだけ付く（ほかのフィードは null）
     sitemap: parseSitemapBaseline(feed.sitemap),
   };
 }
@@ -73,7 +73,6 @@ export function parseSitemapBaseline(value: unknown): SitemapBaseline | null {
 }
 
 function parseFetchTime(value: unknown): number | null {
-  // 成功時刻を返す前の版の sendo では、項目そのものがない。
   if (typeof value !== "string") return null;
   const time = Date.parse(value);
   return Number.isFinite(time) ? time : null;
@@ -90,7 +89,7 @@ export async function requestTranslation(
   signal: AbortSignal,
   retranslation = false,
 ): Promise<void> {
-  // その場の翻訳は本文を付けない（訳し直しの指定に対応する前の sendo にも頼める）
+  // その場の翻訳は本文を付けない
   const { data, error, response } = await api.client(signal).POST("/articles/{id}/translation", {
     params: { path: { id: articleId } },
     ...(retranslation && { body: { retranslate: true } }),
@@ -168,7 +167,7 @@ export type SubscriptionPreview =
 
 /**
  * 購読する前に、URL を購読したときに入るものを調べる（GET /feeds/preview。sendo の
- * page-feed-discovery.md の 12）。プレビューの API のない sendo（404）なら null。
+ * page-feed-discovery.md の 12）。
  * 断られたら ApiError（code に理由：no_articles、robots_disallowed、fetch_failed、preview_busy、
  * url_not_allowed、sitemap_too_large、sitemap_unreadable）。応答は外から来たデータなので形を確かめ、違えば ApiError（server）
  */
@@ -176,15 +175,12 @@ export async function previewSubscription(
   api: SendoApi,
   url: string,
   signal: AbortSignal,
-): Promise<SubscriptionPreview | null> {
+): Promise<SubscriptionPreview> {
   const { data, error, response } = await api.client(signal).GET("/feeds/preview", {
     params: { query: { url } },
     cache: "no-store",
   });
-  if (data === undefined) {
-    if (response.status === 404) return null;
-    throw errorFromBody(response.status, error);
-  }
+  if (data === undefined) throw errorFromBody(response.status, error);
   return toSubscriptionPreview(data);
 }
 
@@ -247,8 +243,8 @@ function toSubscriptionPreview(data: unknown): SubscriptionPreview {
 }
 
 function toSitemapPreview(value: unknown): SitemapPreview | null {
-  // サイトマップの区切りを返す前の版の sendo では、項目そのものがない
-  if (value === undefined || value === null) return null;
+  if (value === null) return null;
+  if (typeof value !== "object") throw previewShapeError();
   const sitemap = value as { partial?: unknown; groups?: unknown };
   if (typeof sitemap.partial !== "boolean" || !Array.isArray(sitemap.groups)) {
     throw previewShapeError();
@@ -303,8 +299,12 @@ export async function subscribe(
   });
   if (data === undefined) throw errorFromBody(response.status, error);
   const { feed } = data;
-  // 対応する前の sendo は配らない（生成した型では必ずある。sendo の auto-tagging.md の 9）
+  // 外から来たデータとして確かめる（sendo の auto-tagging.md の 9）
   const autoTagging: unknown = (feed as { autoTagging?: unknown }).autoTagging;
+  const subscriptionId: unknown = (feed as { subscriptionId?: unknown }).subscriptionId;
+  if (typeof autoTagging !== "boolean" || typeof subscriptionId !== "string") {
+    throw new ApiError("server", "sendo の購読の応答の形が違う");
+  }
   // 取得の状態は外から来たデータとして確かめる（docs/decisions/dashboard-issues.md の 5）
   const fetchState = parseFeedFetchState(feed as Record<string, unknown>, "feed");
   const received: Feed = {
@@ -314,12 +314,10 @@ export async function subscribe(
     displayName: feed.displayName ?? null,
     siteUrl: feed.siteUrl,
     folderId: feed.folderId,
-    ...(typeof feed.subscriptionId === "string" && {
-      subscriptionId: feed.subscriptionId,
-      workspaceId: feed.workspaceId ?? null,
-    }),
-    ...(typeof autoTagging === "boolean" && { autoTagging }),
-    ...(fetchState !== undefined && { fetchState }),
+    subscriptionId,
+    workspaceId: feed.workspaceId ?? null,
+    autoTagging,
+    fetchState,
     // 購読したばかりのフィードには、まだアイコンがないことが多い（あとから、同期で届く）
     iconUrl: toSameOriginUrl(feed.iconUrl),
     createdAt: Date.parse(feed.createdAt),
@@ -327,7 +325,7 @@ export async function subscribe(
   return db.transaction(async (tx) => {
     signal.throwIfAborted();
     await putFeed(tx, received);
-    await setAutoTaggingAvailable(tx, typeof autoTagging === "boolean");
+    await setAutoTaggingAvailable(tx, true);
     await afterWrite(tx, received);
     const workspacesChanged = await reapplyPending(tx);
     const feed = (await listFeeds(tx)).find((local) => local.id === received.id) ?? null;

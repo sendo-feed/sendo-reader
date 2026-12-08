@@ -165,8 +165,8 @@ type ServiceState =
   | { kind: "unauthorized"; error: ApiError };
 
 /**
- * GET /api/v1/push の結果で分ける（docs/decisions/notifications.md の 1）。available が false と 404 は
- * 使えない Sendo、401 はログインし直す、そのほか（届かない、時間切れ、5xx、形の読めない応答）は
+ * GET /api/v1/push の結果で分ける（docs/decisions/notifications.md の 1）。available が false は
+ * 使えない Sendo、401 はログインし直す、そのほか（届かない、時間切れ、404、5xx、形の読めない応答）は
  * 使えるかが分からない
  */
 async function checkService(env: PushEnvironment): Promise<ServiceState> {

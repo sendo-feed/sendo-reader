@@ -122,16 +122,17 @@ export function createAccountApi(options: SendoApiOptions) {
 
     /**
      * セッションのユーザーと、そのユーザーが sendo の管理者か（GET /me の isAdmin。docs/decisions/system.md の 1）。
-     * isAdmin のない古い sendo では false。画面は、ユーザーが手元のユーザーと同じときだけ管理者として扱う。
-     * ログインしていなければ ApiError（unauthorized）
+     * 画面は、ユーザーが手元のユーザーと同じときだけ管理者として扱う。ログインしていなければ
+     * ApiError（unauthorized）。isAdmin が真偽でなければ、形の違う応答として ApiError（server）
      */
     async meAdmin(signal?: AbortSignal): Promise<{ user: User; isAdmin: boolean }> {
       const { data, error, response } = await api.client(signal).GET("/me");
       if (data === undefined) throw errorFromBody(response.status, error);
-      return {
-        user: toUser(data),
-        isAdmin: (data as { isAdmin?: unknown } | null)?.isAdmin === true,
-      };
+      const isAdmin = (data as { isAdmin?: unknown } | null)?.isAdmin;
+      if (typeof isAdmin !== "boolean") {
+        throw new ApiError("server", "sendo の /me の応答の形が違う（isAdmin）");
+      }
+      return { user: toUser(data), isAdmin };
     },
 
     getDiscord(signal?: AbortSignal): Promise<DiscordIntegration> {
@@ -155,13 +156,11 @@ export function createAccountApi(options: SendoApiOptions) {
     },
 
     /**
-     * Web Push を使えるか（docs/decisions/notifications.md の 1）。404（Web Push に対応する前の
-     * Sendo）は使えないとする。応答の形が読めなければ ApiError（server）。届かない、401 などは
-     * ApiError のまま投げる
+     * Web Push を使えるか（docs/decisions/notifications.md の 1）。応答の形が読めなければ
+     * ApiError（server）。届かない、401、404 などは ApiError のまま投げる
      */
     async getPush(signal?: AbortSignal): Promise<PushStatus> {
       const { data, error, response } = await api.client(signal).GET("/push");
-      if (response.status === 404) return { available: false };
       if (data === undefined) throw errorFromBody(response.status, error);
       const body = data as { available?: unknown; publicKey?: unknown } | null;
       if (body?.available === false) return { available: false };

@@ -257,10 +257,11 @@ describe("Web Push", () => {
     });
   });
 
-  test("Web Push に対応する前の Sendo（404）は、使えないとする", async () => {
+  test("404 は使えないとせず、ほかの失敗と同じく not_found のまま投げる", async () => {
     const { server, account } = setup();
-    server.push = "unsupported";
-    expect(await account.getPush()).toEqual({ available: false });
+    server.failNext(404);
+    expect(await account.getPush().catch((e: unknown) => e)).toMatchObject({ kind: "not_found" });
+    expect(await account.getPush()).toMatchObject({ available: true });
   });
 
   test.each([

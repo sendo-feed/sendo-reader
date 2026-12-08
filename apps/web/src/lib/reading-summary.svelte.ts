@@ -17,16 +17,15 @@ export interface ReadingRequest {
 }
 
 /**
- * 読めなかったわけ（8）。unauthorized はログインし直す、unavailable は集計の API のない古い sendo（404）、
- * rejected は入力を断られた（400）、unreachable は届かない（オフライン、sendo の失敗、応答の形の誤り）
+ * 読めなかったわけ（8）。unauthorized はログインし直す、rejected は入力を断られた（400）、unreachable は
+ * 届かない（オフライン、sendo の失敗、応答の形の誤り。404 などほかの失敗もここ）
  */
-export type ReadingFailure = "unauthorized" | "unavailable" | "rejected" | "unreachable";
+export type ReadingFailure = "unauthorized" | "rejected" | "unreachable";
 
 export function readingFailure(error: unknown): ReadingFailure | "accountChanged" {
   if (error instanceof ApiError) {
     if (error.code === ACCOUNT_CHANGED) return "accountChanged";
     if (error.kind === "unauthorized") return "unauthorized";
-    if (error.kind === "not_found") return "unavailable";
     if (error.status === 400) return "rejected";
   }
   return "unreachable";
@@ -47,7 +46,7 @@ export interface ReadingEnv {
  * - 同じ期間と範囲を読み直す（裏から前に戻った、つながった、Retry）ときは、前の表示を残す。ただし、日付が
  *   変わって期間の端が変わっていたら、前の表示を消す
  * - 前の読み込みの途中で次を始めたら、前の答えは使わない
- * - 届かずに失敗したら前の表示を残して失敗を添え、404・400・401 は表示を消して文に替える
+ * - 届かずに失敗したら前の表示を残して失敗を添え、400・401 は表示を消して文に替える
  * - ユーザーが替わったと分かった（account_changed）ら、表示を消して読み込み中のままにする（画面は、新しい
  *   ユーザーで作り直される）
  */

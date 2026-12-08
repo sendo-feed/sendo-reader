@@ -17,8 +17,8 @@
   /**
    * System の画面（docs/decisions/system.md）。sendo の管理者が、裏の仕事が進んでいるか、詰まっていないかを
    * 確かめる。sendo のその時の値なので、手元に置かず、開くたびに sendo に聞く（2）。今の状態は、画面が
-   * 見えている間だけ、状態の通知で変わったと知らされたときと 15 秒ごとに読み直す（3）。管理者でない（403）か、管理者の API のない古い sendo（404）
-   * なら、中身を出さず、読み直しも止める（6）。
+   * 見えている間だけ、状態の通知で変わったと知らされたときと 15 秒ごとに読み直す（3）。管理者でない（403）なら、
+   * 中身を出さず、読み直しも止める（6）。
    *
    * 仕組みの名前と仕事の種類は sendo から来た文字なので、プレーンテキストのまま出す。
    *
@@ -37,13 +37,13 @@
 
   /**
    * 健全性の指標の直近の記録（7）。今の状態とは別の求めにし、同じく見えている間だけ、知らせと 15 秒ごとに
-   * 読み直す。記録の API のない古い sendo（404）では、区画ごと出さず、画面全体は替えない。403 は画面全体を替える
+   * 読み直す。403 は画面全体を替える
    */
   const healthPoller = new StatusPoller(
     (signal) => admin.recentHealthEvents(signal),
     document,
     STATUS_INTERVAL_MS,
-    { unavailable: "hide", onResumed: () => connection.resumed() },
+    { onResumed: () => connection.resumed() },
   );
 
   /**
@@ -147,17 +147,12 @@
 
   {#if fatal === "admin_required"}
     <p class="message" role="alert">この画面は管理者だけが見られます。</p>
-  {:else if fatal === "unavailable"}
-    <p class="message" role="alert">この sendo は System の画面に対応していません。</p>
   {:else}
     {@render statusMeta()}
-    {#if status !== null && status.health !== null && status.health.length > 0}
-      <!-- 今の判定を返さない前の版の sendo では、区画ごと出さない（8） -->
+    {#if status !== null && status.health.length > 0}
       <Health health={status.health} collectedAt={status.collectedAt} onMove={moveTo} />
     {/if}
-    {#if !healthPoller.hidden}
-      <RecentIssues poller={healthPoller} />
-    {/if}
+    <RecentIssues poller={healthPoller} />
     {@render current()}
 
     <section class="history" aria-labelledby="system-history">

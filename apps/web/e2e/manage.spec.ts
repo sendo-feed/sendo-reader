@@ -173,26 +173,6 @@ test("サイトマップの方式のフィードは、購読詳細に基準を�
   await expect(dialog.locator(".sitemap-baseline")).toHaveCount(0);
 });
 
-test("基準を返さない前の版の sendo では、取得時刻だけを出す", async ({ page, context }) => {
-  const { server } = seed();
-  const feed = server.subscribe({ url: "https://block.example/news", title: "Block" });
-  feed.sitemap = { baselineAt: server.now, urlCount: 266, prefixes: ["/inside/"] };
-  feed.lastFetchedAt = Date.parse("2026-11-21T09:00:00.000Z");
-  server.sitemapBaselineSupported = false;
-  await routeFakeSendo(context, server);
-  await page.goto("/manage");
-  await signIn(page);
-  const dialog = page.getByRole("dialog");
-  await page.getByRole("button", { name: "Feed options: Block", exact: true }).click();
-  await expect(dialog.locator("time").nth(0)).toHaveAttribute(
-    "datetime",
-    "2026-11-21T09:00:00.000Z",
-  );
-  await expect(dialog.getByText("No record", { exact: true })).toBeVisible();
-  await expect(dialog.locator(".sitemap-baseline")).toHaveCount(0);
-  await expect(dialog.getByText("Sitemap baseline", { exact: true })).toHaveCount(0);
-});
-
 test("最新記事の公開日を表示し、フォルダをまたいで古い順に並べる", async ({ page, context }) => {
   const { server, blog, news } = seed();
   const old = "2023-04-03T12:00:00.000Z";

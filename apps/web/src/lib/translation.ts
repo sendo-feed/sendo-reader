@@ -70,8 +70,10 @@ export function modelName(model: string): string {
  * 記事の画面のラベルの終わりに足す、訳したモデルと思考量の枠（`[Haiku 5.5] [low]`。
  * docs/decisions/translation.md の 1）。届いた翻訳（手元の DB）の状態が translated のときだけで、
  * Translating の間（頼んだ印のある間は core が translating にして返す。訳し直しの最中も）は足さない。
- * 思考量は届いたまま出し、なければモデルの枠だけ。モデルがなければ（条件に対応する前の sendo や
- * reader の版で受けた記事）null。文字でない値と空の文字は、届かないものとする
+ * 思考量は届いたまま出し、なければモデルの枠だけ。モデルがなければ null。文字でない値と空の文字は、届かない
+ * ものとする。
+ * check-old-sendo: 手元に残った行
+ * モデルがないのは、条件に対応する前の sendo や reader の版で受けて手元に残った記事
  */
 export function translationConditions(
   translation: ArticleTranslation | null | undefined,

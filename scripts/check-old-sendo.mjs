@@ -9,31 +9,24 @@
 //   処理と説明は残してよい
 //
 // 確かめ方：
-// - 対象（TARGET_FILES）の行に、古い sendo を指す言い回し（PATTERNS。「古い sendo」「前の版の sendo」
-//   「対応する前の sendo」など。sendo の大文字と小文字は問わない）があれば落とす。分岐には、その理由を書いた
-//   コメントが付くので、言い回しで見つける
+// - 対象のディレクトリ（TARGET_DIRECTORIES）の中の本番のコード（.ts、.svelte、.js、.mjs）の行に、古い sendo を
+//   指す言い回し（PATTERNS。「古い sendo」「前の版の sendo」「対応する前の sendo」など。sendo の大文字と小文字は
+//   問わない）があれば落とす。分岐には、その理由を書いたコメントが付くので、言い回しで見つける
+// - sendo の OpenAPI から生成したファイル（*.gen.ts）は見ない。手で直さず、中の説明は sendo の決まり（sendo が
+//   前の版で取った標本の値など）なので
 // - 手元に残った行を読むための記述は、その行か、すぐ前の行に、印のコメント「check-old-sendo: 手元に残った行」
 //   を付けると通す。印のない行だけを挙げる
-// - 対象のファイルがなければ落とす（名前を変えたら、一覧も直す）
+// - 対象のディレクトリがなければ落とす（名前を変えたら、一覧も直す）
 //
-// 対象は、古い sendo のための分岐を消し終えたファイルだけ。消し終えたら、ここに足す（残りは
-// sendo-feed/sendo-reader#548 で消し、対象を packages/core/src、apps/web/src、apps/web/sw、
-// apps/web/server の全体に広げる）。読み込むのは Node の組み込みだけにする。
-import { existsSync, readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+// 読み込むのは Node の組み込みだけにする。
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const TARGET_FILES = [
-  "packages/core/src/api/feed-fetch-state.ts",
-  "packages/core/src/api/sync-contract.ts",
-  "packages/core/src/db/workspaces.ts",
-  "packages/core/src/reader.ts",
-  "packages/core/src/sync/ops.ts",
-  "packages/core/src/sync/page.ts",
-  "packages/core/src/sync/pull.ts",
-  "packages/core/src/sync/queue.ts",
-  "packages/core/src/sync/scheduler.ts",
-];
+const TARGET_DIRECTORIES = ["packages/core/src", "apps/web/src", "apps/web/sw", "apps/web/server"];
+
+const EXTENSIONS = [".ts", ".svelte", ".js", ".mjs"];
+const GENERATED = ".gen.ts";
 
 const PATTERNS = [
   /古い(?:版の)?\s*sendo/i,
@@ -49,8 +42,8 @@ const PATTERNS = [
   /sendo\s*は[^。]*に対応していません/i,
   /に対応した\s*sendo/i,
   /対応した版に替わ/,
-  // sendo の版を戻した・前の版が返さない、という書き方（相手が sendo と書かれていなくても、同期の対象のファイルでは
-  // sendo の版のこと）
+  // sendo の版を戻した・前の版が返さない、という書き方（相手が sendo と書かれていなくても、sendo の版のことが多い。
+  // reader の版のことなら、言い回しを変える）
   /旧版/,
   /版を戻/,
   /(?:配る|返す|付ける|足す)前の版/,
@@ -67,20 +60,42 @@ function parseArgs(argv) {
   return options;
 }
 
+/** ディレクトリの中の、対象の拡張子のファイル（生成したファイルを除く。名前の順） */
+function sourceFiles(directory) {
+  const files = [];
+  for (const entry of readdirSync(directory, { withFileTypes: true })) {
+    const path = join(directory, entry.name);
+    if (entry.isDirectory()) files.push(...sourceFiles(path));
+    else if (
+      entry.isFile() &&
+      EXTENSIONS.some((extension) => entry.name.endsWith(extension)) &&
+      !entry.name.endsWith(GENERATED)
+    ) {
+      files.push(path);
+    }
+  }
+  return files.sort();
+}
+
 function check(root) {
   const problems = [];
-  for (const file of TARGET_FILES) {
-    const path = join(root, file);
+  for (const directory of TARGET_DIRECTORIES) {
+    const path = join(root, directory);
     if (!existsSync(path)) {
-      problems.push(`${file}: 対象のファイルがない（名前を変えたら、TARGET_FILES も直す）`);
+      problems.push(
+        `${directory}: 対象のディレクトリがない（名前を変えたら、TARGET_DIRECTORIES も直す）`,
+      );
       continue;
     }
-    const lines = readFileSync(path, "utf8").split("\n");
-    lines.forEach((line, i) => {
-      if (!PATTERNS.some((pattern) => pattern.test(line))) return;
-      if (line.includes(MARKER) || (lines[i - 1] ?? "").includes(MARKER)) return;
-      problems.push(`${file}:${i + 1}: 古い sendo のための言い回し：${line.trim()}`);
-    });
+    for (const source of sourceFiles(path)) {
+      const file = relative(root, source).split("\\").join("/");
+      const lines = readFileSync(source, "utf8").split("\n");
+      lines.forEach((line, i) => {
+        if (!PATTERNS.some((pattern) => pattern.test(line))) return;
+        if (line.includes(MARKER) || (lines[i - 1] ?? "").includes(MARKER)) return;
+        problems.push(`${file}:${i + 1}: 古い sendo のための言い回し：${line.trim()}`);
+      });
+    }
   }
   return problems;
 }

@@ -421,7 +421,9 @@ const migrations: readonly (readonly string[])[] = [
   [
     // サイトマップの方式のフィードの基準（sendo の page-feed-sitemaps.md の 15）。取得時刻と同じ GET /feeds で
     // 読み、取得時刻と一緒に置き換える。sitemap_prefixes（区切りの JSON の配列）が null の行は、基準がない
-    // （ほかのフィード、基準を返す前の版の sendo、この列を足す前に置いた行）
+    // （ほかのフィード、この列を足す前に置いた行）。
+    // check-old-sendo: 手元に残った行
+    // 基準を返す前の版の sendo から受けて置いた行も null
     "alter table feed_fetch_times add column sitemap_prefixes text",
     "alter table feed_fetch_times add column sitemap_baseline_at integer",
     "alter table feed_fetch_times add column sitemap_url_count integer",

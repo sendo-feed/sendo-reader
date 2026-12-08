@@ -16,19 +16,10 @@ import { afterEach, describe, expect, it } from "vitest";
 // scripts/check-old-sendo.mjs のテスト（Node で動く道具なので、server/ の tsconfig で調べる）
 const repository = fileURLToPath(new URL("../../../../", import.meta.url));
 const script = join(repository, "scripts/check-old-sendo.mjs");
-// 検査の対象（scripts/check-old-sendo.mjs の TARGET_FILES と同じ）
-const targets = [
-  "packages/core/src/api/feed-fetch-state.ts",
-  "packages/core/src/api/sync-contract.ts",
-  "packages/core/src/db/workspaces.ts",
-  "packages/core/src/reader.ts",
-  "packages/core/src/sync/ops.ts",
-  "packages/core/src/sync/page.ts",
-  "packages/core/src/sync/pull.ts",
-  "packages/core/src/sync/queue.ts",
-  "packages/core/src/sync/scheduler.ts",
-];
+// 検査の対象（scripts/check-old-sendo.mjs の TARGET_DIRECTORIES と同じ）
+const targets = ["packages/core/src", "apps/web/src", "apps/web/sw", "apps/web/server"];
 const PULL = "packages/core/src/sync/pull.ts";
+const ADMIN = "packages/core/src/admin.ts";
 // このファイルも言い回しを含むので、検査の対象には入れない（対象は本番のコードだけ）
 const marker = ["check-old-sendo", "手元に残った行"].join(": ");
 
@@ -38,13 +29,12 @@ afterEach(() => {
     rmSync(directory, { recursive: true, force: true });
 });
 
-/** 今の対象のファイルを写したディレクトリ（ほかのファイルも置ける） */
+/** 今の対象のディレクトリを写したディレクトリ（ほかのファイルも置ける） */
 function copied(files: Record<string, string> = {}): string {
   const root = mkdtempSync(join(tmpdir(), "check-old-sendo-"));
   directories.push(root);
-  for (const file of targets) {
-    mkdirSync(dirname(join(root, file)), { recursive: true });
-    cpSync(join(repository, file), join(root, file));
+  for (const directory of targets) {
+    cpSync(join(repository, directory), join(root, directory), { recursive: true });
   }
   for (const [file, content] of Object.entries(files)) {
     mkdirSync(dirname(join(root, file)), { recursive: true });
@@ -60,10 +50,14 @@ function check(root?: string) {
   return { status: result.status, stderr: result.stderr };
 }
 
-/** pull.ts の最後に足した行の行番号 */
+/** ファイルの最後に足した行の行番号 */
+function append(root: string, file: string, text: string): number {
+  appendFileSync(join(root, file), text);
+  return readFileSync(join(root, file), "utf8").split("\n").length - 1;
+}
+
 function appendToPull(root: string, text: string): number {
-  appendFileSync(join(root, PULL), text);
-  return readFileSync(join(root, PULL), "utf8").split("\n").length - 1;
+  return append(root, PULL, text);
 }
 
 describe("古い sendo のための分岐の検査", () => {
@@ -129,16 +123,46 @@ describe("古い sendo のための分岐の検査", () => {
     expect(result.stderr.match(/古い sendo のための言い回し/g)).toHaveLength(1);
   });
 
-  it("対象の外のファイル（sendo-feed/sendo-reader#548 で広げる）は、まだ見ない", () => {
-    const root = copied({ "packages/core/src/admin.ts": "// 古い sendo では 404\n" });
+  it("admin.ts に「古い sendo では」と書くと、ファイルと行を挙げて落ちる", () => {
+    const root = copied();
+    const line = append(root, ADMIN, "// 古い sendo では 404\n");
+    const result = check(root);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(`${ADMIN}:${line}: 古い sendo のための言い回し`);
+  });
+
+  it.each([
+    [
+      "apps/web/src/routes/System.svelte",
+      "<!-- この sendo は System の画面に対応していません -->\n",
+    ],
+    ["apps/web/src/lib/new-file.ts", "// 前の版の sendo が返さない\n"],
+    ["apps/web/sw/new-file.ts", "// 古い sendo では\n"],
+    ["apps/web/server/new-file.mjs", "// older sendo omits it\n"],
+    ["packages/core/src/deep/nested/new-file.js", "// 旧 Sendo に戻った場合\n"],
+  ])("4 つのディレクトリの下の %s でも落ちる", (file, text) => {
+    const root = copied();
+    mkdirSync(dirname(join(root, file)), { recursive: true });
+    appendFileSync(join(root, file), text);
+    const result = check(root);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(`${file}:`);
+  });
+
+  it("生成したファイル（*.gen.ts）と、対象の外の拡張子・ディレクトリのファイルは見ない", () => {
+    const root = copied({
+      "packages/core/src/api/new.gen.ts": "// 前の版の sendo が取った標本では null\n",
+      "packages/core/src/api/new.json": '{"description": "古い sendo は 404"}\n',
+      "packages/core/test/fake.ts": "// 古い sendo のふり\n",
+    });
     expect(check(root).status).toBe(0);
   });
 
-  it("対象のファイルがなければ落ちる", () => {
+  it.each(targets)("対象のディレクトリ %s がなければ落ちる", (directory) => {
     const root = copied();
-    rmSync(join(root, PULL));
+    rmSync(join(root, directory), { recursive: true });
     const result = check(root);
     expect(result.status).toBe(1);
-    expect(result.stderr).toContain(`${PULL}: 対象のファイルがない`);
+    expect(result.stderr).toContain(`${directory}: 対象のディレクトリがない`);
   });
 });

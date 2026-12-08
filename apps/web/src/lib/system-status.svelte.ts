@@ -3,7 +3,6 @@ import {
   ApiError,
   adminStatusUpdatesUrl,
   isAdminRequired,
-  isAdminUnavailable,
   type WebSocketLike,
 } from "@sendo-reader/core";
 import { untrack } from "svelte";
@@ -12,14 +11,13 @@ import { untrack } from "svelte";
 export const STATUS_INTERVAL_MS = 15_000;
 
 /**
- * 画面全体を替える失敗（system.md の 6）。どちらも読み直しても変わらないので、読み直しも止める。
- * admin_required は管理者でない（403）、unavailable は管理者の API のない古い sendo（404）
+ * 画面全体を替える失敗（system.md の 6）。読み直しても変わらないので、読み直しも止める。admin_required は
+ * 管理者でない（403）。404 などほかの失敗は、区画ごとに失敗を出して読み直し続ける
  */
-export type AdminFatal = "admin_required" | "unavailable";
+export type AdminFatal = "admin_required";
 
 export function adminFatal(error: unknown): AdminFatal | null {
   if (isAdminRequired(error)) return "admin_required";
-  if (isAdminUnavailable(error)) return "unavailable";
   return null;
 }
 
@@ -32,18 +30,13 @@ export interface Visibility {
 
 export interface PollerOptions {
   /**
-   * 管理者の API のない古い sendo（404）を受けたときの扱い。fatal は画面全体を替える（今の状態）。hide は
-   * その区画だけを出さないと決め、読み直しを止める（健全性の記録。system.md の 7）
-   */
-  unavailable?: "fatal" | "hide";
-  /**
    * 401 で止めたあと（suspend）に、Retry で読めたとき。画面は、もう片方の読み直しと状態の通知を再開する
    * （system.md の 3）
    */
   onResumed?: () => void;
 }
 
-/** 1008 のあとの確かめの結果。fatal（403、404）は、画面全体を替えて止めたことを表す */
+/** 1008 のあとの確かめの結果。fatal（403）は、画面全体を替えて止めたことを表す */
 export type SessionCheck = "ok" | "unauthorized" | "fatal";
 
 /**
@@ -55,9 +48,8 @@ export type SessionCheck = "ok" | "unauthorized" | "fatal";
  * - 1008 のあとの確かめ（check）は、同じ列に乗せる。読み直しの途中なら、その次の 1 回を確かめにする
  * - 裏に回ったら、待っているのをやめ、読み直しの途中なら中断し、知らせの印を捨てる（確かめは残し、前に
  *   戻ったときのすぐの読み直しで確かめる）。前に戻ったら、すぐ読み直す
- * - 失敗しても（403 と 404、確かめで受けた 401 を除く）読み直し続ける。一度出した値は残し、失敗を添える
- * - 403 と 404 では、読み直しを止め、fatal に印を付ける（unavailable を hide にしたら、404 では hidden に印を
- *   付ける）
+ * - 失敗しても（403 と、確かめで受けた 401 を除く）読み直し続ける。一度出した値は残し、失敗を添える
+ * - 403 では、読み直しを止め、fatal に印を付ける
  * - 確かめで 401 を受けたら、読み直しを止め、signedOut に印を付ける。Retry で読めたら再開する（前に戻った
  *   だけでは再開しない）
  */
@@ -66,8 +58,6 @@ export class StatusPoller<T> {
   /** 最後の読み直しの失敗。届けば null に戻す */
   error = $state<unknown>(null);
   fatal = $state<AdminFatal | null>(null);
-  /** 404 を受けて、区画ごと出さないと決めたか（unavailable を hide にしたとき） */
-  hidden = $state(false);
   /** 読み直しの途中か */
   loading = $state(false);
   /** 1008 のあとの確かめで 401 を受けて、読み直しを止めているか（Retry で読めたら再開する） */
@@ -76,7 +66,6 @@ export class StatusPoller<T> {
   readonly #load: (signal: AbortSignal) => Promise<T>;
   readonly #visibility: Visibility;
   readonly #interval: number;
-  readonly #unavailable: "fatal" | "hide";
   readonly #onResumed: () => void;
   #controller: AbortController | null = null;
   #timer: ReturnType<typeof setTimeout> | null = null;
@@ -97,18 +86,17 @@ export class StatusPoller<T> {
     this.#load = load;
     this.#visibility = visibility;
     this.#interval = interval;
-    this.#unavailable = options.unavailable ?? "fatal";
     this.#onResumed = options.onResumed ?? (() => {});
   }
 
-  /** 読み直しを止めたか（画面全体を替えたか、区画を出さないと決めたか、確かめで 401 を受けたか） */
+  /** 読み直しを止めたか（画面全体を替えたか、確かめで 401 を受けたか） */
   get #stopped(): boolean {
-    return this.fatal !== null || this.hidden || this.signedOut;
+    return this.fatal !== null || this.signedOut;
   }
 
-  /** 読み直しを、画面全体を替えて止めたか（403、404） */
+  /** 読み直しを、画面全体を替えて止めたか（403） */
   get #halted(): boolean {
-    return this.fatal !== null || this.hidden;
+    return this.fatal !== null;
   }
 
   /** 読み直しを始める。止める関数を返す（画面を離れるときに呼ぶ） */
@@ -126,7 +114,7 @@ export class StatusPoller<T> {
   }
 
   /**
-   * 画面のほかの読み込み（グラフなど）で、画面全体を替える失敗（403、404）を受けたとき。今の状態の読み直しも
+   * 画面のほかの読み込み（グラフなど）で、画面全体を替える失敗（403）を受けたとき。今の状態の読み直しも
    * 止め、もう読み直さない（system.md の 6）
    */
   fail(fatal: AdminFatal): void {
@@ -257,8 +245,7 @@ export class StatusPoller<T> {
       if (controller.signal.aborted) return;
       const fatal = adminFatal(error);
       if (fatal !== null) {
-        if (fatal === "unavailable" && this.#unavailable === "hide") this.hidden = true;
-        else this.fatal = fatal;
+        this.fatal = fatal;
         this.#controller = null;
         this.loading = false;
         this.#notified = false;
@@ -358,7 +345,7 @@ export class StatusUpdatesConnection {
     this.#updates.restart();
   }
 
-  /** 403 か 404 で読み直しを止めた。もうつながない */
+  /** 403 で読み直しを止めた。もうつながない */
   stop(): void {
     this.#updates.stop();
   }

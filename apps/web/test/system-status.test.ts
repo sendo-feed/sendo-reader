@@ -42,7 +42,7 @@ function status(collectedAt: number): AdminStatus {
     storage: { usedBytes: 0, limitBytes: 0, databaseBytes: 0 },
     memory: { rssBytes: 0, heapUsedBytes: 0 },
     lastSampleAt: null,
-    health: null,
+    health: [],
   };
 }
 
@@ -210,7 +210,6 @@ describe("今の状態の読み直し", () => {
       new ApiError("invalid", "403", 403, "admin_required"),
       "admin_required",
     ],
-    ["404（古い sendo）", new ApiError("not_found", "404", 404, "not_found"), "unavailable"],
   ] as const)("%s なら読み直しを止める", async (_, failure, fatal) => {
     const visibility = new FakeVisibility();
     const { load, calls } = controllableLoad();
@@ -263,7 +262,7 @@ describe("今の状態の読み直し", () => {
     stop();
   });
 
-  test("ほかの読み込みで 404 を受けたら（fail）、読みかけを中断して、もう読み直さない", async () => {
+  test("ほかの読み込みで 403 を受けたら（fail）、読みかけを中断して、もう読み直さない", async () => {
     const visibility = new FakeVisibility();
     const { load, calls } = controllableLoad();
     const poller = new StatusPoller(load, visibility);
@@ -272,8 +271,8 @@ describe("今の状態の読み直し", () => {
     await settle();
     await vi.advanceTimersByTimeAsync(STATUS_INTERVAL_MS);
     expect(calls).toHaveLength(2);
-    poller.fail("unavailable");
-    expect(poller.fatal).toBe("unavailable");
+    poller.fail("admin_required");
+    expect(poller.fatal).toBe("admin_required");
     expect(calls[1]?.signal.aborted).toBe(true);
     calls[1]?.resolve(status(2));
     await vi.advanceTimersByTimeAsync(STATUS_INTERVAL_MS * 3);
@@ -300,49 +299,37 @@ describe("今の状態の読み直し", () => {
 });
 
 describe("健全性の直近の記録の読み直し（docs/decisions/system.md の 7）", () => {
-  test("404 なら区画を出さないと決め（画面全体は替えない）、読み直しを止める", async () => {
+  test("404 は、ほかの失敗と同じく失敗を添え、画面全体を替えずに読み直し続ける", async () => {
     const visibility = new FakeVisibility();
     const { load, calls } = controllableLoad();
-    const poller = new StatusPoller(load, visibility, STATUS_INTERVAL_MS, { unavailable: "hide" });
-    const stop = poller.start();
-    calls[0]?.reject(new ApiError("not_found", "404", 404, "not_found"));
-    await settle();
-    expect(poller.hidden).toBe(true);
-    expect(poller.fatal).toBeNull();
-    expect(poller.loading).toBe(false);
-    await vi.advanceTimersByTimeAsync(STATUS_INTERVAL_MS * 3);
-    visibility.set(true);
-    visibility.set(false);
-    poller.retry();
-    expect(calls).toHaveLength(1);
-    stop();
-  });
-
-  test("一度出したあとで 404 を受けても、区画を出さないと決める", async () => {
-    const visibility = new FakeVisibility();
-    const { load, calls } = controllableLoad();
-    const poller = new StatusPoller(load, visibility, STATUS_INTERVAL_MS, { unavailable: "hide" });
+    const poller = new StatusPoller(load, visibility);
     const stop = poller.start();
     calls[0]?.resolve(status(1));
     await settle();
     await vi.advanceTimersByTimeAsync(STATUS_INTERVAL_MS);
-    calls[1]?.reject(new ApiError("not_found", "404", 404, "not_found"));
+    const notFound = new ApiError("not_found", "404", 404, "not_found");
+    calls[1]?.reject(notFound);
     await settle();
-    expect(poller.hidden).toBe(true);
-    await vi.advanceTimersByTimeAsync(STATUS_INTERVAL_MS * 3);
-    expect(calls).toHaveLength(2);
+    expect(poller.fatal).toBeNull();
+    expect(poller.error).toBe(notFound);
+    expect(poller.status?.collectedAt).toBe(1);
+    await vi.advanceTimersByTimeAsync(STATUS_INTERVAL_MS);
+    expect(calls).toHaveLength(3);
+    calls[2]?.resolve(status(2));
+    await settle();
+    expect(poller.error).toBeNull();
+    expect(poller.status?.collectedAt).toBe(2);
     stop();
   });
 
-  test("403 は区画を隠さず、画面全体を替える印を付ける", async () => {
+  test("403 は、画面全体を替える印を付ける", async () => {
     const visibility = new FakeVisibility();
     const { load, calls } = controllableLoad();
-    const poller = new StatusPoller(load, visibility, STATUS_INTERVAL_MS, { unavailable: "hide" });
+    const poller = new StatusPoller(load, visibility);
     const stop = poller.start();
     calls[0]?.reject(new ApiError("invalid", "403", 403, "admin_required"));
     await settle();
     expect(poller.fatal).toBe("admin_required");
-    expect(poller.hidden).toBe(false);
     stop();
   });
 });
@@ -395,7 +382,7 @@ function systemPage() {
     healthLoad,
     visibility,
     STATUS_INTERVAL_MS,
-    { unavailable: "hide", onResumed: () => connection.resumed() },
+    { onResumed: () => connection.resumed() },
   );
   const connection = new StatusUpdatesConnection(poller, health, {
     visibility,
@@ -530,7 +517,7 @@ describe("状態の通知で読み直す（docs/decisions/system.md の 3）", (
     expect(page.sockets).toHaveLength(1);
   });
 
-  test("つながらない（古い sendo、断られた）ときも、15 秒ごとに読み直し、間を延ばしてつなぎ直す", async () => {
+  test("つながらない（断られた）ときも、15 秒ごとに読み直し、間を延ばしてつなぎ直す", async () => {
     const page = systemPage();
     await page.answerAll(1);
     page.socket().end(1006);
@@ -739,17 +726,18 @@ describe("状態の通知で読み直す（docs/decisions/system.md の 3）", (
     page.stop();
   });
 
-  test("Recent issues を出さないと決めたら（404）、知らせを受けても Recent issues は読み直さない", async () => {
+  test("Recent issues が 404 でも、画面全体を替えず、知らせを受けたら両方を読み直す", async () => {
     const page = systemPage();
     page.statusCalls[0]?.resolve(status(1));
     page.healthCalls[0]?.reject(new ApiError("not_found", "404", 404, "not_found"));
     await settle();
-    expect(page.health.hidden).toBe(true);
+    expect(page.health.fatal).toBeNull();
+    expect(page.poller.fatal).toBeNull();
     page.socket().open();
     page.socket().changed();
     await page.answerAll(2);
     expect(page.statusCalls.length).toBeGreaterThan(1);
-    expect(page.healthCalls).toHaveLength(1);
+    expect(page.healthCalls.length).toBeGreaterThan(1);
     page.stop();
   });
 });

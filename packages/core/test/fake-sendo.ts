@@ -47,8 +47,8 @@ import { parseBellWords } from "../src/bell-words";
  * 応答は、型の付いた関数だけで作る（経路の関数の戻り値は FakeResponse で、new Response(...) は返せない）。
  * - respond：src/api/schema.gen.ts の paths から、経路・メソッド・状態コードごとの本文の型を取る。
  *   経路の決まった誤りも、errorBody を渡してこれで返す
- * - olderSendoResponse：前の版の sendo のふり（〜Supported などのフラグ）で項目を省く経路。省ける
- *   項目は OlderSendoBodies に経路ごとに書いたものだけ
+ * - partialResponse：偽の sendo が持たない項目（reader が読まない項目）を省く経路。省ける項目は
+ *   PartialBodies に経路ごとに書いたものだけ
  * - failure：経路によらない失敗（セッションがない、ほかのサイトから、経路がない、その版にない機能、
  *   テストが注入した状態コード）と、OpenAPI にない状態コードを返す経路。本文は Error の型で縛る
  * - brokenResponse：わざと壊した応答。型の外に出るただ 1 つの道で、偽の sendo の中では呼ばない。
@@ -352,11 +352,6 @@ export class FakeSendo {
   oauthEnabled = true;
   /** 管理者のメール（sendo の ADMIN_EMAILS。sendo の docs/decisions/system-status.md の 5） */
   readonly adminEmails = new Set<string>();
-  /**
-   * 管理者の API に対応しているか。対応する前の sendo のふりをするなら false（/me に isAdmin がなく、
-   * /admin/ の下は 404）
-   */
-  adminSupported = true;
   /** GET /admin/status が返す本文（JSON の形のまま）。null なら既定の形を作る */
   adminStatus: ResponseBody<"/admin/status", "get", 200> | null = null;
   /** 取った標本（JSON の形のまま。takenAt は ISO の時刻）。GET /admin/samples が期間で絞って返す */
@@ -374,8 +369,6 @@ export class FakeSendo {
    * （sendo の docs/decisions/system-status.md の 10）
    */
   readonly adminHealthEvents: Schemas["AdminHealthEvent"][] = [];
-  /** 健全性の記録の API に対応しているか。対応する前の sendo のふりをするなら false（その API だけ 404） */
-  adminHealthEventsSupported = true;
   /** 次の GET /admin/health-events を、この状態コードで失敗させる（数だけ） */
   adminHealthEventsFailures: { status: number; count: number } = { status: 500, count: 0 };
 
@@ -405,25 +398,8 @@ export class FakeSendo {
   readonly views = new Map<string, RecordedView>();
   /** 受けたリンクを開いた記録（ユーザー ID:イベント ID ごと） */
   readonly links = new Map<string, Omit<LinkOpenedEvent, "type">>();
-  /** 閲覧を記録できない前の版の sendo のふりをする（新しい形の項目を 400 で断る） */
-  viewsSupported = true;
-  /**
-   * 読書の記録の集計（GET /activity/summary。sendo の docs/decisions/activity.md の 8）に対応しているか。対応する
-   * 前の sendo のふりをするなら false（404）
-   */
-  activitySummarySupported = true;
-  /**
-   * 集計がワークスペースの指定を知っているか。知らない前の版の sendo のふりをするなら false（応答に workspaces の
-   * 項目がなく、workspaceIds は無視する）
-   */
-  activitySummaryWorkspacesSupported = true;
   /** 集計をこの状態コードで断る（400 なら invalid_request）。null なら断らない */
   activitySummaryStatus: number | null = null;
-  /**
-   * 利用者の健全性の指標（GET /health。sendo の docs/decisions/user-health.md の 6・7）に対応しているか。対応する
-   * 前の sendo のふりをするなら false（404）
-   */
-  userHealthSupported = true;
   /** 指標をこの状態コードで断る（400 なら invalid_request）。null なら断らない */
   userHealthStatus: number | null = null;
   /**
@@ -441,26 +417,11 @@ export class FakeSendo {
   /** 購読できるフィードの URL と、そのタイトル（POST /feeds で取得できたことにする） */
   readonly fetchable = new Map<string, string | null>();
   /**
-   * 購読する前のプレビュー（GET /feeds/preview。sendo の page-feed-discovery.md の 12）に対応しているか。
-   * 対応する前の sendo のふりをするなら false（404）
-   */
-  previewSupported = true;
-  /**
    * フィードのないサイトの URL ごとの、一覧のページとして読んだ結果か、断る理由。プレビューと POST /feeds の
    * 両方が使う（記事が 1 件以上なら、POST /feeds は一覧のページから作るフィードとして購読する）。
    * 候補（discoverable）か購読できるフィード（fetchable）にある URL は、ふつうのフィードとして扱う
    */
   readonly previewable = new Map<string, FakePreviewPage | { status: number; code: string }>();
-  /**
-   * プレビューの page に、サイトマップの区切りの候補（sitemap）の項目を返すか。返す前の版の sendo の
-   * ふりをするなら false（項目そのものを省く）
-   */
-  sitemapPreviewSupported = true;
-  /**
-   * GET /feeds の項目に、サイトマップの方式のフィードの基準（sitemap）を付けるか。付ける前の版の sendo の
-   * ふりをするなら false（項目そのものを省く）
-   */
-  sitemapBaselineSupported = true;
   /** サイトマップの方式のフィードの、並べ替えた区切りの組（フィードの ID ごと。ほかのフィードにはない） */
   readonly #sitemapKeys = new Map<string, string>();
   /** プレビューの応答をこれが済むまで待たせる（待っている間の表示を確かめる） */
@@ -517,9 +478,9 @@ export class FakeSendo {
   readonly bellRequests: Record<string, unknown>[] = [];
   /**
    * Web Push（sendo の web-push.md の 3・4）。unavailable は使えない設定（GET /push は
-   * available: false、PUT は 501）、unsupported は Web Push に対応する前の版（/push は 404）
+   * available: false、PUT は 501）
    */
-  push: "available" | "unavailable" | "unsupported" = "available";
+  push: "available" | "unavailable" = "available";
   /** VAPID の公開鍵（GET /push の publicKey） */
   pushPublicKey = FAKE_VAPID_PUBLIC_KEY;
   /** 置いた Web Push の登録（セッションのクッキーの値から）。セッションが消えると一緒に消える */
@@ -638,7 +599,6 @@ export class FakeSendo {
   }
 
   #admin(request: Request, path: string, user: FakeUser): FakeResponse {
-    if (!this.adminSupported) return failure(404, "not_found", "not found");
     if (!this.adminEmails.has(user.email)) {
       return failure(403, "admin_required", "administrator access is required");
     }
@@ -662,7 +622,6 @@ export class FakeSendo {
       return this.#adminJobRunSummary(new URL(request.url).searchParams);
     }
     if (request.method === "GET" && path === "/admin/health-events") {
-      if (!this.adminHealthEventsSupported) return failure(404, "not_found", "not found");
       if (this.adminHealthEventsFailures.count > 0) {
         this.adminHealthEventsFailures.count--;
         const status = this.adminHealthEventsFailures.status;
@@ -713,7 +672,7 @@ export class FakeSendo {
       const bucket = Math.floor(at / stepMs);
       if (!picked.has(bucket)) picked.set(bucket, sample);
     }
-    return olderSendoResponse("/admin/samples", "get", 200, {
+    return partialResponse("/admin/samples", "get", 200, {
       since: new Date(since).toISOString(),
       until: new Date(until).toISOString(),
       stepMinutes,
@@ -1506,7 +1465,7 @@ export class FakeSendo {
       }
     }
     let workspaceIds: Set<string> | null = null;
-    if (this.activitySummaryWorkspacesSupported && params.has("workspaceIds")) {
+    if (params.has("workspaceIds")) {
       const values = params.getAll("workspaceIds");
       if (values.length !== 1) return invalid("workspaceIds more than once");
       const ids = (values[0] ?? "").split(",");
@@ -1628,22 +1587,20 @@ export class FakeSendo {
     }
 
     const iso = (ms: number) => new Date(ms).toISOString();
-    return olderSendoResponse("/activity/summary", "get", 200, {
+    return respond("/activity/summary", "get", 200, {
       totals: {
         views: views.length,
         activeSeconds: views.reduce((sum, [, view]) => sum + view.activeSeconds, 0),
         articles: new Set([...views, ...links].map(([, row]) => row.articleId)).size,
         linkOpens: links.length,
       },
-      ...(this.activitySummaryWorkspacesSupported && {
-        workspaces:
-          workspaceIds === null
-            ? null
-            : [...this.workspaces.values()]
-                .filter((row) => row.deletedAt === null && workspaceIds.has(row.id))
-                .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
-                .map((row) => ({ id: row.id, name: row.name })),
-      }),
+      workspaces:
+        workspaceIds === null
+          ? null
+          : [...this.workspaces.values()]
+              .filter((row) => row.deletedAt === null && workspaceIds.has(row.id))
+              .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+              .map((row) => ({ id: row.id, name: row.name })),
       articles:
         groupBy === "article"
           ? sorted.slice(0, limit).map((group) => {
@@ -1781,9 +1738,9 @@ export class FakeSendo {
       return failure(403, "forbidden", "cross-site requests are not allowed");
     }
     if (request.method === "GET" && path === "/me") {
-      return olderSendoResponse("/me", "get", 200, {
+      return respond("/me", "get", 200, {
         user: { id: user.id, email: user.email },
-        ...(this.adminSupported && { isAdmin: this.adminEmails.has(user.email) }),
+        isAdmin: this.adminEmails.has(user.email),
       });
     }
     if (path.startsWith("/admin/")) return this.#admin(request, path, user);
@@ -1836,14 +1793,6 @@ export class FakeSendo {
       const { events } = (await request.json()) as { events: ActivityEvent[] };
       if (events.length > 50)
         return respond("/activity", "post", 400, errorBody("invalid_request", "at most 50 events"));
-      if (!this.viewsSupported && events.some((event) => !("occurredAt" in event))) {
-        return respond(
-          "/activity",
-          "post",
-          400,
-          errorBody("invalid_request", "occurredAt is required"),
-        );
-      }
       this.activityRequests.push(events);
       let recorded = 0;
       for (const event of events) {
@@ -1878,14 +1827,12 @@ export class FakeSendo {
       return respond("/activity", "post", 200, { recorded });
     }
     if (request.method === "GET" && path === "/activity/summary") {
-      if (!this.activitySummarySupported) return failure(404, "not_found", "not found");
       if (this.activitySummaryStatus !== null) {
         return failure(this.activitySummaryStatus, "invalid_request", "injected");
       }
       return this.#activitySummary(url.searchParams, user);
     }
     if (request.method === "GET" && path === "/health") {
-      if (!this.userHealthSupported) return failure(404, "not_found", "not found");
       if (this.userHealthStatus !== null) {
         return failure(this.userHealthStatus, "invalid_request", "injected");
       }
@@ -1939,10 +1886,10 @@ export class FakeSendo {
     }
     if (request.method === "GET" && path === "/feeds") {
       const items = [...this.feeds.values()].filter((row) => row.deletedAt === null);
-      return olderSendoResponse("/feeds", "get", 200, {
+      return respond("/feeds", "get", 200, {
         items: items.map((feed) => ({
           ...this.#feedJson(feed),
-          ...(this.sitemapBaselineSupported && { sitemap: sitemapJson(feed.sitemap) }),
+          sitemap: sitemapJson(feed.sitemap),
         })),
       });
     }
@@ -1956,7 +1903,6 @@ export class FakeSendo {
       return respond("/feeds/discover", "get", 200, { candidates });
     }
     if (request.method === "GET" && path === "/feeds/preview") {
-      if (!this.previewSupported) return failure(404, "not_found", "not found");
       const target = url.searchParams.get("url") ?? "";
       if (!target.startsWith("https://"))
         return respond("/feeds/preview", "get", 400, errorBody("url_not_allowed", "not allowed"));
@@ -1979,14 +1925,6 @@ export class FakeSendo {
       const sitemap = preview.sitemap ?? null;
       if (preview.articles.length === 0 && sitemap === null) {
         return respond("/feeds/preview", "get", 422, errorBody("no_articles", "no articles"));
-      }
-      if (!this.sitemapPreviewSupported) {
-        const { sitemap: _, ...older } = preview;
-        return olderSendoResponse("/feeds/preview", "get", 200, {
-          kind: "page",
-          feed: null,
-          page: older,
-        });
       }
       return respond("/feeds/preview", "get", 200, {
         kind: "page",
@@ -2079,7 +2017,7 @@ export class FakeSendo {
           (this.#sitemapKeys.get(row.id) ?? null) === sitemapKey,
       );
       if (existing !== undefined)
-        return olderSendoResponse("/feeds", "post", 200, { feed: this.#feedJson(existing) });
+        return respond("/feeds", "post", 200, { feed: this.#feedJson(existing) });
       if (listPage === undefined && !this.fetchable.has(feedUrl)) {
         return respond("/feeds", "post", 422, errorBody("feed_not_found", "no feed"));
       }
@@ -2106,7 +2044,7 @@ export class FakeSendo {
         this.#sitemapKeys.set(created.id, sitemapKey);
         created.sitemap = { baselineAt: null, urlCount: null, prefixes: sitemapKey.split(" ") };
       }
-      return olderSendoResponse("/feeds", "post", 201, { feed: this.#feedJson(created) });
+      return respond("/feeds", "post", 201, { feed: this.#feedJson(created) });
     }
 
     const contentMatch = /^\/articles\/([^/]+)\/content$/.exec(path);
@@ -2360,7 +2298,7 @@ export class FakeSendo {
           autoTagging === feed.autoTagging;
         if (autoTagging !== undefined) feed.autoTagging = autoTagging;
         if (!unchanged) feed.seq = this.#bump("feeds");
-        return olderSendoResponse("/feeds/{id}", "patch", 200, { feed: this.#feedJson(feed) });
+        return respond("/feeds/{id}", "patch", 200, { feed: this.#feedJson(feed) });
       }
       if (request.method === "DELETE") {
         this.unsubscribe(feed.id);
@@ -2796,7 +2734,6 @@ export class FakeSendo {
   }
 
   async #pushRequest(request: Request, path: string, session: string): Promise<FakeResponse> {
-    if (this.push === "unsupported") return failure(404, "not_found", "not found");
     if (request.method === "GET" && path === "/push") {
       return respond(
         "/push",
@@ -3626,10 +3563,6 @@ type Omittable<T, K extends PropertyKey> = T extends object
   ? Omit<T, K & keyof T> & Partial<Pick<T, K & keyof T>>
   : T;
 type ItemOf<T> = T extends readonly (infer U)[] ? U : never;
-/** 前の版の sendo が返さなかった、購読の項目（サイトマップ） */
-type OlderFeedField = "sitemap";
-type FeedBody = ResponseBody<"/feeds", "post", 201>;
-type OlderFeedBody = { feed: Omittable<FeedBody["feed"], OlderFeedField> };
 /**
  * 記事の翻訳（sendo の docs/decisions/sync.md の 10）。翻訳のない記事は null。テストの書く手間を省くため、
  * 訳し直しの印、訳せなかった理由、モデル、思考量は省ける。省いた項目は、応答に既定の値（false、null）で入れる
@@ -3640,30 +3573,13 @@ export type FakeTranslation = Omittable<
   "retranslated" | "failure" | "model" | "effort"
 > | null;
 /** 偽の sendo が持つ標本（あとから足された項目を持たない） */
-type FakeAdminSample = ItemOf<OlderSendoBodies["/admin/samples"]["get"][200]["samples"]>;
-type PreviewBody = ResponseBody<"/feeds/preview", "get", 200>;
+type FakeAdminSample = ItemOf<PartialBodies["/admin/samples"]["get"][200]["samples"]>;
 
 /**
- * 前の版の sendo のふり（フラグ）で、経路ごとに省いてよい項目。ここに書いた項目のほかは、今の
- * OpenAPI のとおり必須のまま
+ * 偽の sendo が持たないので、経路ごとに省いてよい項目（reader が読まない項目だけ）。ここに書いた項目の
+ * ほかは、今の OpenAPI のとおり必須のまま
  */
-interface OlderSendoBodies {
-  "/me": { get: { 200: Omittable<ResponseBody<"/me", "get", 200>, "isAdmin"> } };
-  "/feeds": {
-    get: {
-      200: {
-        items: Omittable<ItemOf<ResponseBody<"/feeds", "get", 200>["items"]>, OlderFeedField>[];
-      };
-    };
-    post: { 200: OlderFeedBody; 201: OlderFeedBody };
-  };
-  "/feeds/{id}": { patch: { 200: OlderFeedBody } };
-  "/feeds/preview": {
-    get: { 200: Omit<PreviewBody, "page"> & { page: Omittable<PreviewBody["page"], "sitemap"> } };
-  };
-  "/activity/summary": {
-    get: { 200: Omittable<ResponseBody<"/activity/summary", "get", 200>, "workspaces"> };
-  };
+interface PartialBodies {
   /** 標本の、あとから足された項目（偽の sendo は持たない） */
   "/admin/samples": {
     get: {
@@ -3678,14 +3594,14 @@ interface OlderSendoBodies {
 }
 
 /**
- * 前の版の sendo のふりをする経路の応答。OlderSendoBodies に書いた項目だけを省ける（フラグで前の版の
- * ふりをするときに省く）。ほかの項目は respond と同じく OpenAPI の型で縛る
+ * 偽の sendo が持たない項目を省く経路の応答。PartialBodies に書いた項目だけを省ける。ほかの項目は
+ * respond と同じく OpenAPI の型で縛る
  */
-function olderSendoResponse<
-  P extends keyof OlderSendoBodies,
-  M extends keyof OlderSendoBodies[P],
-  S extends keyof OlderSendoBodies[P][M] & number,
->(_path: P, _method: M, status: S, body: OlderSendoBodies[P][M][S]): FakeResponse {
+function partialResponse<
+  P extends keyof PartialBodies,
+  M extends keyof PartialBodies[P],
+  S extends keyof PartialBodies[P][M] & number,
+>(_path: P, _method: M, status: S, body: PartialBodies[P][M][S]): FakeResponse {
   return new Response(JSON.stringify(body), {
     status,
     headers: { "content-type": "application/json" },

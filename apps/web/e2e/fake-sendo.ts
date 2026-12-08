@@ -1,5 +1,5 @@
 import type { BrowserContext, Page } from "@playwright/test";
-import { FakeSendo, USER } from "../../../packages/core/test/fake-sendo";
+import { brokenResponse, FakeSendo, USER } from "../../../packages/core/test/fake-sendo";
 
 export {
   breakResponseBody,
@@ -7,7 +7,7 @@ export {
   breakSyncRows,
 } from "../../../packages/core/test/broken-response";
 export type { FakeTranslation } from "../../../packages/core/test/fake-sendo";
-export { FakeSendo, USER };
+export { brokenResponse, FakeSendo, USER };
 
 /**
  * 画面（とそのワーカー）から /api への通信を、偽の sendo に答えさせる。

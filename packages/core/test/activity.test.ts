@@ -171,21 +171,6 @@ test("書き込みの直後に応答を失っても、同じイベント ID で�
   expect((await reopened.beginArticleView(article.id)).eventId).toBe(start.eventId);
 });
 
-test("前の版の sendo が新しい形を断っても、操作を捨てて同期を続ける", async () => {
-  const { core, server } = await setup();
-  const feed = server.subscribe({ url: "https://example.com/feed" });
-  const article = server.deliver(feed.id);
-  await core.sync();
-  server.viewsSupported = false;
-  const start = await core.beginArticleView(article.id);
-  server.advance(30_000);
-  await core.recordArticleView(valuesOf(start, { activeMs: 30_000, depth: 10 }, server.now));
-  await core.setRead(article.id, true);
-  await core.sync();
-  expect(await core.countPending()).toBe(0);
-  expect(server.views.size).toBe(0);
-});
-
 test("前の版で積んだ開封の記録が残っていれば、送って捨てる", async () => {
   const { core, server, db } = await setup();
   const feed = server.subscribe({ url: "https://example.com/feed" });
