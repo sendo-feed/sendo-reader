@@ -7,7 +7,6 @@
     "apps/web/src/components/dashboard/IssuesContent.svelte": 819,
     "apps/web/src/components/manage/Feeds.svelte": 847,
     "apps/web/src/routes/Dashboard.svelte": 976,
-    "apps/web/src/routes/Reader.svelte": 1348,
-    "packages/core/src/reader.ts": 1299
+    "apps/web/src/routes/Reader.svelte": 1348
   }
 }

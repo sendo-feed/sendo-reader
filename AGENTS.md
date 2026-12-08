@@ -33,7 +33,7 @@ Sendo の公式リーダー。`packages/core`（同期エンジン）と `apps/w
 
 ## ディレクトリ
 
-- `packages/core/`：同期エンジンとローカル DB（UI に依存しない）。窓口は `packages/core/src/reader.ts` の `ReaderCore`、テストは `packages/core/test/`（偽の sendo が相手）
+- `packages/core/`：同期エンジンとローカル DB（UI に依存しない）。窓口は `packages/core/src/reader.ts` の `ReaderCore`（分けた先に任せる 1 行の窓口だけ）、テストは `packages/core/test/`（偽の sendo が相手）
   - `packages/core/src/api/`：sendo の API。`/sync` の応答の形を扱うのは `sync-contract.ts` だけ。応答の形を確かめる関数と `ShapeError` は `shape.ts` の外で定義しない
   - `packages/core/src/db/`：手元の DB（スキーマは足すだけ）。`packages/core/src/sync/`：差分同期と操作キュー
   - `packages/core/src/web/`：Web の実装（ワーカー、タブの間のやり取り）。頼める処理・引数・答え・知らせの形か意味を変えたら `PROTOCOL_VERSION` を上げる（docs/decisions/local-first.md の 5）
