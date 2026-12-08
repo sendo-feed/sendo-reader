@@ -6,8 +6,9 @@
  * - 手元の DB（db）、sendo の API（api）、時計（now）
  * - ログインしている人（user）と、今のログインの中断の合図（session）。ログアウトやログインのし直しで
  *   beginSession が合図を中断し、新しい合図に替える
- * - sendo とのやり取りを 1 本に並べる列（exclusive）と、通信が要る操作の区切り（barriers）、通信が要る操作が
- *   応答を受けて積んだ操作の印（onlineOps）、最後に積んだ操作の番号（lastOpId）
+ * - sendo とのやり取りを 1 本に並べる列（exclusive）と、通信が要る操作の区切り（openBarrier、closeBarrier、
+ *   pushLimit）、通信が要る操作が応答を受けて積んだ操作の印（isOnlineOp）、最後に積んだ操作の番号（lastOpId）。
+ *   区切りと印は入れ物の中にだけ持ち、分けた先はこの口を通して読み書きする
  * - 操作を手元に反映して積む口（enqueue。すべての書き込みはここを通す）
  * - 変更の通知（onChange、emit）と、操作を断られた知らせ（onReject、emitRejection）
  *
@@ -18,9 +19,8 @@
  * - sendo を待つ処理は、待つ前に ctx.session を取っておき、待ったあと手元の DB に書く前に、同じ
  *   トランザクションの中で throwIfSessionEnded で確かめる
  * - ログインごとに覚えた状態（取っている途中の本文、先読みの状態など）は、onSessionEnd に渡した関数で消す
- * - ReaderCore（reader.ts）にまだ残っている処理は、分け終えるまでこの決まりの検査の外にある
- * - sendo に送る前に、セッションのユーザーを確かめる（confirmUser、confirmSameUser。ログインの処理は ReaderCore
- *   にあり、作るときに渡してもらう）
+ * - sendo に送る前に、セッションのユーザーを確かめる（confirmUser、confirmSameUser。ログインの処理は
+ *   ./login.ts にあり、ReaderCore が作るときに渡す）
  */
 import { ApiError, type SendoApi } from "../api/client";
 import type { Database, Executor } from "../db/database";
@@ -37,7 +37,7 @@ export interface CoreContextOptions {
   now: () => number;
   /**
    * sendo のセッションのユーザーを確かめる。違うユーザーなら手元を消してそのユーザーに替え、新しいログインの
-   * 中断の合図を返す。同じなら signal をそのまま返す（ReaderCore のログインの処理）
+   * 中断の合図を返す。同じなら signal をそのまま返す（./login.ts の ReaderLogin の confirmUser）
    */
   confirmUser: (signal: AbortSignal) => Promise<AbortSignal>;
 }
@@ -50,12 +50,12 @@ export class CoreContext {
    * 通信が要る操作（購読、OPML の取り込み）を呼んだ時点の、最後の操作の番号。その操作が終わる
    * までは、これより後に積んだ操作を送らず、これ以下の操作にまとめない（呼んだ順を守る）
    */
-  readonly barriers = new Set<{ id: number }>();
+  readonly #barriers = new Set<{ id: number }>();
   /**
    * 通信が要る操作が、応答を受けて積んだ操作（購読で頼んだフォルダへの移動）。呼んだ順では、
    * その操作の位置にあるので、あとから呼んだ通信が要る操作より前に送ってよい
    */
-  readonly onlineOps = new Set<number>();
+  readonly #onlineOps = new Set<number>();
   readonly #confirmUser: (signal: AbortSignal) => Promise<AbortSignal>;
   readonly #listeners = new Set<ChangeListener>();
   readonly #rejectionListeners = new Set<(rejection: RejectedOperation) => void>();
@@ -102,7 +102,7 @@ export class CoreContext {
   beginSession(): AbortSignal {
     this.#session.abort();
     this.#session = new AbortController();
-    this.onlineOps.clear();
+    this.#onlineOps.clear();
     for (const end of this.#sessionEnds) end();
     return this.#session.signal;
   }
@@ -155,16 +155,36 @@ export class CoreContext {
     this.#lastOpId = Math.max(this.#lastOpId, lastOpId);
   }
 
+  /**
+   * 通信が要る操作の区切りを、最後に積んだ操作の番号で置く。操作が終わったら closeBarrier で外す。呼んだ側は、
+   * 呼ぶ前に始めた書き込みを含むように、返した区切りの id を上げてよい（下げない）
+   */
+  openBarrier(): { id: number } {
+    const barrier = { id: this.#lastOpId };
+    this.#barriers.add(barrier);
+    return barrier;
+  }
+
+  /** openBarrier で置いた区切りを外す */
+  closeBarrier(barrier: { id: number }): void {
+    this.#barriers.delete(barrier);
+  }
+
+  /** 通信が要る操作が応答を受けて積んだ操作か（区切りより後でも、先に送ってよい） */
+  isOnlineOp(id: number): boolean {
+    return this.#onlineOps.has(id);
+  }
+
   /** 送ってよい最後の番号（通信が要る操作が走っていなければ null） */
   pushLimit(): number | null {
-    const ids = [...this.barriers].map((barrier) => barrier.id);
+    const ids = [...this.#barriers].map((barrier) => barrier.id);
     return ids.length === 0 ? null : Math.min(...ids);
   }
 
   /** 積むときに、まとめてはいけない番号（通信が要る操作より前に送る操作） */
   #mergeAbove(): number {
     // 通信が要る操作が積んだ操作にも、あとの操作をまとめない（その操作の位置で送るため）
-    const ids = [...[...this.barriers].map((barrier) => barrier.id), ...this.onlineOps];
+    const ids = [...[...this.#barriers].map((barrier) => barrier.id), ...this.#onlineOps];
     return ids.length === 0 ? 0 : Math.max(...ids);
   }
 
@@ -175,7 +195,7 @@ export class CoreContext {
   async enqueue(tx: Executor, op: Operation, fromOnline = false): Promise<void> {
     const id = await enqueue(tx, op, this.now(), { mergeAbove: this.#mergeAbove() });
     this.#lastOpId = Math.max(this.#lastOpId, id);
-    if (fromOnline) this.onlineOps.add(id);
+    if (fromOnline) this.#onlineOps.add(id);
   }
 
   // --- 変更の通知 ---
