@@ -6,7 +6,6 @@ test("オフラインで Public を既読にし、後から表示を切り替え
   context,
 }) => {
   const server = new FakeSendo();
-  server.workspacesSupported = true;
   const publicSpace = server.createWorkspace("Public");
   const privateSpace = server.createWorkspace("Personal");
   const publicFeed = server.subscribe({

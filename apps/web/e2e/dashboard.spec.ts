@@ -208,7 +208,6 @@ test("ワークスペースを 1 つ選んだタブでは範囲を渡して読�
   page,
 }) => {
   const server = new FakeSendo();
-  server.workspacesSupported = true;
   const work = server.createWorkspace("Public");
   const home = server.createWorkspace("Personal");
   const publicFeed = server.subscribe({
@@ -277,7 +276,6 @@ test("ワークスペースへ移す操作を送り終えるまで読まず、�
   page,
 }) => {
   const server = new FakeSendo();
-  server.workspacesSupported = true;
   const work = server.createWorkspace("Public");
   const home = server.createWorkspace("Personal");
   const feed = server.subscribe({
@@ -467,7 +465,6 @@ test("ワークスペースの範囲の文：指定を知らない sendo、sendo
   page,
 }) => {
   const server = new FakeSendo();
-  server.workspacesSupported = true;
   const work = server.createWorkspace("Public");
   server.createWorkspace("Personal");
   const feed = server.subscribe({
@@ -545,7 +542,6 @@ test("出している間に別のタブで購読をワークスペースへ移�
   context,
 }) => {
   const server = new FakeSendo();
-  server.workspacesSupported = true;
   server.createWorkspace("Public");
   const home = server.createWorkspace("Personal");
   const feed = server.subscribe({
@@ -589,7 +585,6 @@ test("所属を変える操作が残っていて、ログインが切れて送�
   page,
 }) => {
   const server = new FakeSendo();
-  server.workspacesSupported = true;
   server.createWorkspace("Public");
   const home = server.createWorkspace("Personal");
   server.subscribe({ url: "https://blog.example/feed", title: "Blog", workspaceId: home.id });

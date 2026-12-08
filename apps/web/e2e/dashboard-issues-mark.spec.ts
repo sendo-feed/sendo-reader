@@ -150,7 +150,6 @@ test("ワークスペースの範囲で読み、替えたら読み直す。0 件
   page,
 }) => {
   const server = new FakeSendo();
-  server.workspacesSupported = true;
   const work = server.createWorkspace("Public");
   server.createWorkspace("Personal");
   server.userHealth = [metric("subscription-quiet", "warning")];
@@ -187,7 +186,6 @@ test("購読をワークスペースへ移す操作を送り終えたら読む�
   page,
 }) => {
   const server = new FakeSendo();
-  server.workspacesSupported = true;
   server.createWorkspace("Public");
   const home = server.createWorkspace("Personal");
   server.subscribe({ url: "https://blog.example/feed", title: "Blog", workspaceId: home.id });
@@ -253,7 +251,6 @@ test("Dashboard を開いている間は裏で読まず、印は Issues のタ�
   page,
 }) => {
   const server = new FakeSendo();
-  server.workspacesSupported = true;
   server.createWorkspace("Public");
   server.createWorkspace("Personal");
   server.userHealth = [metric("subscription-fetch-failure", "critical"), metric("x", "warning")];

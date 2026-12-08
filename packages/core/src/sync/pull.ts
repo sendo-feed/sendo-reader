@@ -61,9 +61,9 @@ export interface PullOptions {
   onPage?: (changed: Set<Table>) => void;
   /**
    * 最後まで同期し終えたときに、最後のページの書き込みと同じトランザクションの中で呼ぶ。
-   * settings は、sendo が設定を配っているか（配る前の版なら false）。表を変えたら、その表を返す
+   * 表を変えたら、その表を返す
    */
-  onComplete?: (tx: Executor, info: { settings: boolean }) => Promise<Iterable<Table>>;
+  onComplete?: (tx: Executor) => Promise<Iterable<Table>>;
 }
 
 /**
@@ -87,6 +87,8 @@ export async function pull(db: Database, api: SendoApi, options: PullOptions): P
   }
 
   let cursor = await getSetting(db, CURSOR_KEY);
+  // デフォルトの印を持つ前に手元に置いたワークスペースの行は、カーソルの続きでは届き直さない。
+  // 印をまだ確かめていなければ、sendo の今のデフォルトを読んで補う
   const bootstrap =
     cursor !== null &&
     (await workspacesAvailable(db)) &&
@@ -115,14 +117,11 @@ export async function pull(db: Database, api: SendoApi, options: PullOptions): P
       options.signal?.throwIfAborted();
       const changed = await applyPage(tx, page);
       // 古い記事の記事のタグを補うかは、タグが初めて載ったページの求め方で決める（tags.md の 2）
-      if (page.tags !== null) await noteTagsPage(tx, cursor !== null);
+      await noteTagsPage(tx, cursor !== null);
       if (await reconcilePendingMarkRead(tx, page.articles, !page.hasMore)) {
         changed.add("articles");
       }
-      if (
-        !page.hasMore &&
-        (await finishWorkspaceDefaults(tx, page.workspaces !== null, bootstrap))
-      ) {
+      if (!page.hasMore && (await finishWorkspaceDefaults(tx, bootstrap))) {
         changed.add("workspaces");
       }
       if (await reapplyPending(tx)) changed.add("workspaces");
@@ -130,7 +129,7 @@ export async function pull(db: Database, api: SendoApi, options: PullOptions): P
       if (!page.hasMore) {
         await markSyncComplete(tx, page.cursor);
         await fixTagBackfillTargets(tx);
-        const more = await options.onComplete?.(tx, { settings: page.settings !== null });
+        const more = await options.onComplete?.(tx);
         for (const table of more ?? []) changed.add(table);
       }
       return changed;
@@ -180,17 +179,14 @@ async function resync(
        )`,
     );
     await clearSyncedRows(tx);
-    // 設定も、届いたもので置き換える（設定を配る前の版の sendo が相手なら、手元のまま残す）
-    const settings = pages.some((page) => page.settings !== null);
-    if (settings) await clearSyncedSettings(tx);
-    if (pages.some((page) => page.savedPages !== null)) await clearSavedPages(tx);
-    if (pages.some((page) => page.bells !== null)) await clearBells(tx);
+    // 設定、保存したページ、ベルも、届いたもので置き換える
+    await clearSyncedSettings(tx);
+    await clearSavedPages(tx);
+    await clearBells(tx);
     // タグも置き換える（回収されて届かない消した印の行を残さない）。取り直しはカーソルなしで
     // 始めるので、補う印がまだなければ補わない（tags.md の 2）
-    if (pages.some((page) => page.tags !== null)) {
-      await clearTags(tx);
-      await noteTagsPage(tx, false);
-    }
+    await clearTags(tx);
+    await noteTagsPage(tx, false);
     for (const page of pages) {
       await applyPage(tx, page);
       await reconcilePendingMarkRead(tx, page.articles);
@@ -204,13 +200,13 @@ async function resync(
       );
     }
     if (cursor !== null) await reconcilePendingMarkRead(tx, [], true);
-    await finishWorkspaceDefaults(tx, pages.at(-1)?.workspaces != null);
+    await finishWorkspaceDefaults(tx);
     await reapplyPending(tx);
     if (cursor !== null) {
       await setSetting(tx, CURSOR_KEY, cursor);
       await markSyncComplete(tx, cursor);
       await fixTagBackfillTargets(tx);
-      await options.onComplete?.(tx, { settings });
+      await options.onComplete?.(tx);
     }
     await deleteSetting(tx, RESYNC_KEY);
   });
@@ -231,28 +227,19 @@ async function applyPage(tx: Executor, page: SyncPage): Promise<Set<Table>> {
     if (await applyFolder(tx, folder)) changed.add("feeds");
   }
   if (page.folders.length > 0) changed.add("folders");
-  for (const workspace of page.workspaces ?? []) {
+  for (const workspace of page.workspaces) {
     if (workspace.deleted) await tx.run("delete from workspaces where id = ?", [workspace.id]);
     else await putWorkspace(tx, workspace);
   }
-  const availabilityChanged = await setWorkspacesAvailable(tx, page.workspaces !== null);
-  const subscriptionDefaultChanged = await setDefaultWorkspaceOnSubscribe(
-    tx,
-    page.defaultWorkspaceOnSubscribe,
-  );
-  if (availabilityChanged || subscriptionDefaultChanged || (page.workspaces?.length ?? 0) > 0) {
+  // ワークスペース、購読先の省略、自動のタグを付けないは、同期を受けたら使える（画面は、同期の
+  // 前には出さない）
+  const availabilityChanged = await setWorkspacesAvailable(tx, true);
+  const subscriptionDefaultChanged = await setDefaultWorkspaceOnSubscribe(tx, true);
+  if (availabilityChanged || subscriptionDefaultChanged || page.workspaces.length > 0) {
     changed.add("workspaces");
   }
   for (const feed of page.feeds) await applyFeed(tx, feed);
-  // 購読の項目に autoTagging があれば、自動のタグを付けないを選べる sendo（auto-tagging.md の 9）。
-  // 有効な購読が届かなかったページでは決めない（購読が変わらなければ、同期では届かない）
-  const liveFeeds = page.feeds.filter((feed) => !feed.deleted);
-  if (liveFeeds.length > 0) {
-    await setAutoTaggingAvailable(
-      tx,
-      liveFeeds.some((feed) => feed.autoTagging !== undefined),
-    );
-  }
+  if (await setAutoTaggingAvailable(tx, true)) changed.add("feeds");
   if (page.feeds.length > 0) {
     changed.add("feeds");
     // 見えるベルは購読の行にもよる。ベルが先のページに届き、購読があとのページに届くことがある
@@ -261,31 +248,31 @@ async function applyPage(tx: Executor, page: SyncPage): Promise<Set<Table>> {
   for (const article of page.articles) await applyArticle(tx, article);
   if (page.articles.length > 0) changed.add("articles");
   // 配列は変更番号の順。同じ項目が続けて来たら、後のものが残る
-  for (const setting of page.settings ?? []) {
+  for (const setting of page.settings) {
     if (setting.deleted) await removeSyncedSetting(tx, setting.deviceType, setting.name);
     else await putSyncedSetting(tx, setting.deviceType, setting.name, setting.value);
   }
-  if ((page.settings?.length ?? 0) > 0) changed.add("settings");
-  for (const saved of page.savedPages ?? []) {
+  if (page.settings.length > 0) changed.add("settings");
+  for (const saved of page.savedPages) {
     if (saved.deleted) await removeSavedPage(tx, saved.id);
     else await putSavedPage(tx, saved);
   }
-  if ((page.savedPages?.length ?? 0) > 0) changed.add("savedPages");
-  for (const bell of page.bells ?? []) {
+  if (page.savedPages.length > 0) changed.add("savedPages");
+  for (const bell of page.bells) {
     if (bell.deleted) await removeBell(tx, bell.id);
     else await putBell(tx, bell);
   }
-  if ((page.bells?.length ?? 0) > 0) changed.add("bells");
-  for (const tag of page.tags ?? []) {
+  if (page.bells.length > 0) changed.add("bells");
+  for (const tag of page.tags) {
     if (tag.deleted) await removeTag(tx, tag.id);
     else await putTag(tx, tag);
   }
   // 記事のタグは、その行の消した印でだけ消す（記事の消した記録からは消さない。tags.md の 1）
-  for (const row of page.articleTags ?? []) {
+  for (const row of page.articleTags) {
     if (row.deleted) await removeArticleTag(tx, row.id);
     else await putArticleTag(tx, row);
   }
-  if ((page.tags?.length ?? 0) > 0 || (page.articleTags?.length ?? 0) > 0) changed.add("tags");
+  if (page.tags.length > 0 || page.articleTags.length > 0) changed.add("tags");
   return changed;
 }
 
@@ -387,10 +374,10 @@ async function writeArticle(tx: Executor, article: Article): Promise<void> {
 }
 
 /**
- * sendo から autoTagging を受け取っていない購読があれば、GET /feeds で、自動のタグを付けないを
- * 選べるかを確かめ、その購読に sendo の値を置く（sendo の auto-tagging.md の 9）。差分同期は
- * 変わった購読しか送らないので、項目を足す前に同期した購読や、項目に対応する前の sendo か reader で
- * 受けた購読には、同期では値が届かない。同期のあとに呼ぶ。手元を変えたら true
+ * autoTagging の値のない購読（手元に残った行）があれば、GET /feeds で購読の今の値を取り直し、その購読に
+ * 置く（sendo の auto-tagging.md の 9）。差分同期は変わった購読しか送らないので、値の列を足す前の
+ * reader の版で置いた購読（手元に残った行）には、同期では値が届かない。同期のあとに呼ぶ。手元を変えたら
+ * true。応答の値が真偽でなければ、形の違う応答として ApiError（server）を投げる
  */
 export async function confirmAutoTagging(
   db: Database,
@@ -400,25 +387,23 @@ export async function confirmAutoTagging(
   if (!(await hasUnknownAutoTagging(db))) return false;
   const { data, error, response } = await api.client(signal).GET("/feeds");
   if (data === undefined) throw errorFromBody(response.status, error);
-  // 対応する前の sendo は配らない（生成した型では必ずある）
-  const items: { id: string; autoTagging?: unknown }[] = data.items;
-  const known = items.flatMap((item) =>
-    typeof item.autoTagging === "boolean" ? [{ id: item.id, autoTagging: item.autoTagging }] : [],
-  );
+  const items: { id: string; autoTagging: unknown }[] = data.items;
+  const known = items.map((item, i) => {
+    if (typeof item.autoTagging !== "boolean") {
+      throw new ApiError("server", `sendo の購読の応答の形が正しくない：items[${i}].autoTagging`);
+    }
+    return { id: item.id, autoTagging: item.autoTagging };
+  });
   return db.transaction(async (tx) => {
     signal?.throwIfAborted();
-    // 購読がなければ決めない（購読したときの応答で分かる）
-    const availabilityChanged =
-      items.length > 0 && (await setAutoTaggingAvailable(tx, known.length > 0));
-    const filled = await fillAutoTagging(tx, known);
-    return availabilityChanged || filled;
+    return fillAutoTagging(tx, known);
   });
 }
 
 /**
- * sendo から取得の状態を受け取っていない購読（取得の状態の列を足す前の版で置いた購読）があれば、GET /feeds で
+ * 取得の状態のない購読（取得の状態の列を足す前の reader の版で置いた、手元に残った行）があれば、GET /feeds で
  * 購読の今の値を取り直し、その購読に置く（docs/decisions/dashboard-issues.md の 5）。差分同期は変わった購読しか
- * 送らないので、前の版で置いた購読には、同期では値が届かない。同期のあとに呼ぶ。手元を変えたら true。
+ * 送らないので、手元に残った行には、同期では値が届かない。同期のあとに呼ぶ。手元を変えたら true。
  *
  * 置くのは、まだ受け取っていない行だけにする（取り直している間に同期で届いた値のほうが新しい）。取り直している
  * 途中にログアウトかユーザーの切り替えで signal を止めたら、書かない（前のユーザーの答えを使わない）
@@ -436,8 +421,7 @@ export async function confirmFetchState(
     if (typeof item !== "object" || item === null) return [];
     const row = item as Record<string, unknown>;
     if (typeof row.id !== "string") return [];
-    const fetchState = parseFeedFetchState(row, `items[${i}]`);
-    return fetchState === undefined ? [] : [{ id: row.id, fetchState }];
+    return [{ id: row.id, fetchState: parseFeedFetchState(row, `items[${i}]`) }];
   });
   return db.transaction(async (tx) => {
     signal?.throwIfAborted();

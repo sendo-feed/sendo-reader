@@ -379,18 +379,11 @@ export class FakeSendo {
   /** 次の GET /admin/health-events を、この状態コードで失敗させる（数だけ） */
   adminHealthEventsFailures: { status: number; count: number } = { status: 500, count: 0 };
 
-  workspacesSupported = false;
   /**
-   * 購読ごとの自動のタグを付けないに対応する前の版の sendo のふりをする（false なら、購読の応答と
-   * 同期の購読の項目に autoTagging がなく、PATCH /feeds/{id} は autoTagging を読まない）
+   * デフォルトのワークスペース（sendo の workspaces.md の 2）。sendo は利用者を作るときに作るが、偽のほうは
+   * ワークスペースを使わないテストの手間を省くため、最初にワークスペースを作るまで持たない。最初に作った
+   * ものをデフォルトにする
    */
-  autoTaggingSupported = true;
-  /**
-   * 購読の取得の状態（status、lastErrorCode、relocationCandidate）を配るか。false なら、配る前の版の sendo
-   * （同期の購読の項目と、購読の応答に入れない）
-   */
-  fetchStateSupported = true;
-  defaultWorkspaceOnSubscribe = false;
   workspaceDefaultId: string | null = null;
   readonly workspaces = new Map<string, FolderRow>();
   readonly folders = new Map<string, FolderRow>();
@@ -481,21 +474,14 @@ export class FakeSendo {
   readonly settings = new Map<string, SettingRow>();
   /** 受けた PATCH /settings/{deviceType} */
   readonly settingsRequests: { deviceType: string; body: Record<string, unknown> }[] = [];
-  /** 設定を配る前の版の sendo のふりをする（/sync に settings がなく、/settings は 404） */
-  settingsSupported = true;
   /** 端末の種類ごとの、項目の数の上限（超えると 409 の settings_full） */
   maxSettings = 1000;
-  savedPagesSupported = true;
   maxSavedPages = 2000;
   readonly #savedPages = new Map<string, Map<string, SavedPageRow>>();
-  /** ベルに対応する前の版の sendo のふりをする（/sync に bells がなく、/bells は 404） */
-  bellsSupported = true;
   /** 有効なベルの数の上限（超えると 409 の bell_limit_reached） */
   maxBells = 100;
   /** ベル（外したものも、外した印を付けて残す） */
   readonly bells = new Map<string, BellRow>();
-  /** タグに対応する前の版の sendo のふりをする（/sync に tags がなく、/tags は 404） */
-  tagsSupported = true;
   /** タグ（消したものも、消した印を付けて残す） */
   readonly tags = new Map<string, TagRow>();
   /** 記事のタグ（消したものも、消した印を付けて残す） */
@@ -915,6 +901,7 @@ export class FakeSendo {
   createWorkspace(name: string, id: string = crypto.randomUUID()): FolderRow {
     const row = { id, name, createdAt: this.now, deletedAt: null, seq: this.#bump("workspaces") };
     this.workspaces.set(id, row);
+    if (this.workspaceDefaultId === null) this.workspaceDefaultId = id;
     return row;
   }
 
@@ -928,12 +915,7 @@ export class FakeSendo {
   }
 
   #workspaceJson(row: FolderRow) {
-    return {
-      ...folderJson(row),
-      ...(this.workspaceDefaultId === null
-        ? {}
-        : { isDefault: this.workspaceDefaultId === row.id }),
-    };
+    return { ...folderJson(row), isDefault: this.workspaceDefaultId === row.id };
   }
 
   deleteFolder(id: string): void {
@@ -1243,10 +1225,6 @@ export class FakeSendo {
   readonly contentGone = new Set<string>();
   /** 本文の出どころとして返す値（あとで、記事のページから抜いた本文の値が増える） */
   contentSource: "feed" | "page" = "feed";
-  /** 本文を配る前の版の sendo のふりをする（記事に hasContent を付けない） */
-  omitHasContent = false;
-  /** 翻訳に対応する前の版の sendo のふりをする（記事に translation を付けない） */
-  omitTranslation = false;
   /**
    * 訳した本文（GET /articles/{id}/translation の content）。記事の翻訳に訳した時刻があれば返す。
    * 決めていない記事と null は、本文を訳さなかったことにする
@@ -1825,19 +1803,19 @@ export class FakeSendo {
     if (request.method === "GET" && path === "/sync") {
       return this.#sync(
         url.searchParams.get("cursor"),
-        this.savedPagesSupported && url.searchParams.get("includeSaved") === "true",
-        this.workspacesSupported && url.searchParams.get("includeWorkspaces") === "true",
+        url.searchParams.get("includeSaved") === "true",
+        url.searchParams.get("includeWorkspaces") === "true",
         user.id,
-        this.bellsSupported && url.searchParams.get("includeBells") === "true",
-        this.tagsSupported && url.searchParams.get("includeTags") === "true",
+        url.searchParams.get("includeBells") === "true",
+        url.searchParams.get("includeTags") === "true",
       );
     }
-    if (this.tagsSupported && path.startsWith("/tags")) {
+    if (path.startsWith("/tags")) {
       const tagResponse = await this.#tagRequest(request, path);
       if (tagResponse !== null) return tagResponse;
     }
     const articleTag = /^\/articles\/([^/]+)\/tags\/([^/]+)$/.exec(path);
-    if (this.tagsSupported && articleTag !== null) {
+    if (articleTag !== null) {
       const articleId = decodeURIComponent(articleTag[1] ?? "");
       const tagId = decodeURIComponent(articleTag[2] ?? "");
       return this.#articleTagRequest(request, articleId, tagId);
@@ -1913,7 +1891,7 @@ export class FakeSendo {
       }
       return this.#userHealth(url.searchParams);
     }
-    if (this.savedPagesSupported && (path === "/saved" || path.startsWith("/saved/"))) {
+    if (path === "/saved" || path.startsWith("/saved/")) {
       const pages = this.#savedPages.get(user.id) ?? new Map<string, SavedPageRow>();
       this.#savedPages.set(user.id, pages);
       if (request.method === "PUT" && path === "/saved") {
@@ -1952,7 +1930,7 @@ export class FakeSendo {
         return respond("/saved/{id}", "delete", 204);
       }
     }
-    if (this.bellsSupported && (path === "/bells" || path.startsWith("/bells/"))) {
+    if (path === "/bells" || path.startsWith("/bells/")) {
       return this.#bellRequest(request, path);
     }
     if (request.method === "GET" && path === "/folders") {
@@ -2024,17 +2002,14 @@ export class FakeSendo {
     }
     const body = request.body === null ? {} : ((await request.json()) as Record<string, unknown>);
     if (path.startsWith("/settings/")) {
-      if (!this.settingsSupported) return failure(404, "not_found", "not found");
       return this.#settings(request.method, path.slice("/settings/".length), body);
     }
-    if (this.workspacesSupported && (path === "/workspaces" || path.startsWith("/workspaces/"))) {
+    if (path === "/workspaces" || path.startsWith("/workspaces/")) {
       return this.#workspaceRequest(request.method, path, body);
     }
     if (request.method === "POST" && path === "/feeds") {
       this.subscribeRequests.push(body);
-      const workspaceId = this.workspacesSupported
-        ? (body.workspaceId as string | null | undefined)
-        : undefined;
+      const workspaceId = body.workspaceId as string | null | undefined;
       if (typeof workspaceId === "string" && this.workspaces.get(workspaceId)?.deletedAt !== null) {
         return respond(
           "/feeds",
@@ -2122,8 +2097,8 @@ export class FakeSendo {
       const created = this.subscribe({
         url: feedUrl,
         folderId,
-        workspaceId:
-          workspaceId ?? (this.defaultWorkspaceOnSubscribe ? this.workspaceDefaultId : null),
+        // 所属の指定がなければ、デフォルトに入れる（sendo の workspaces.md の 7）
+        workspaceId: workspaceId ?? this.workspaceDefaultId,
         ...(title ? { title } : {}),
         ...(previous !== undefined && { id: previous.id }),
       });
@@ -2319,9 +2294,7 @@ export class FakeSendo {
       }
       if (request.method === "PATCH") {
         const folderId = body.folderId as string | null | undefined;
-        const workspaceId = this.workspacesSupported
-          ? (body.workspaceId as string | null | undefined)
-          : undefined;
+        const workspaceId = body.workspaceId as string | null | undefined;
         if (workspaceId !== undefined && body.subscriptionId !== feed.subscriptionId) {
           return respond(
             "/feeds/{id}",
@@ -2342,7 +2315,7 @@ export class FakeSendo {
           );
         }
         const displayName = body.displayName;
-        const autoTagging = this.autoTaggingSupported ? body.autoTagging : undefined;
+        const autoTagging = body.autoTagging;
         if (autoTagging !== undefined && typeof autoTagging !== "boolean") {
           return respond(
             "/feeds/{id}",
@@ -2609,8 +2582,7 @@ export class FakeSendo {
     const subscriptionIds = body.subscriptionIds;
     if (
       subscriptionIds !== undefined &&
-      (!this.workspacesSupported ||
-        !Array.isArray(subscriptionIds) ||
+      (!Array.isArray(subscriptionIds) ||
         subscriptionIds.length === 0 ||
         subscriptionIds.length > 90 ||
         ["all", "folderId", "feedId", "until"].some((key) => key in body))
@@ -2931,12 +2903,10 @@ export class FakeSendo {
   #feedJson(feed: FeedRow) {
     return {
       ...feedJson(feed),
-      ...(this.workspacesSupported && {
-        workspaceId: feed.workspaceId,
-        subscriptionId: feed.subscriptionId,
-      }),
-      ...(this.autoTaggingSupported && { autoTagging: feed.autoTagging }),
-      ...(this.fetchStateSupported && feed.fetchState),
+      workspaceId: feed.workspaceId,
+      subscriptionId: feed.subscriptionId,
+      autoTagging: feed.autoTagging,
+      ...feed.fetchState,
     };
   }
 
@@ -2945,7 +2915,7 @@ export class FakeSendo {
       (workspace) => workspace.deletedAt === null,
     );
     if (method === "GET")
-      return olderSendoResponse("/workspaces", "get", 200, {
+      return respond("/workspaces", "get", 200, {
         items: active.map((row) => this.#workspaceJson(row)),
       });
     const name = String(body.name ?? "").trim();
@@ -2981,7 +2951,7 @@ export class FakeSendo {
       }
       return respond("/workspaces/{id}", "delete", 204);
     }
-    if (method === "PATCH" && body.isDefault === true && this.workspaceDefaultId !== null) {
+    if (method === "PATCH" && body.isDefault === true) {
       if (current === undefined)
         return respond(
           "/workspaces/{id}",
@@ -2990,7 +2960,7 @@ export class FakeSendo {
           errorBody("not_found", "workspace does not exist"),
         );
       this.setDefaultWorkspace(id);
-      return olderSendoResponse("/workspaces/{id}", "patch", 200, {
+      return respond("/workspaces/{id}", "patch", 200, {
         workspace: this.#workspaceJson(current),
       });
     }
@@ -3004,7 +2974,7 @@ export class FakeSendo {
             errorBody("invalid_request", "invalid workspace"),
           );
     if (method === "POST" && current !== undefined)
-      return olderSendoResponse("/workspaces", "post", 200, {
+      return respond("/workspaces", "post", 200, {
         workspace: this.#workspaceJson(current),
       });
     if (active.some((workspace) => workspace.name === name && workspace.id !== id)) {
@@ -3016,7 +2986,7 @@ export class FakeSendo {
     if (method === "POST") {
       if (this.workspaces.has(id))
         return respond("/workspaces", "post", 409, errorBody("workspace_id_taken", "id taken"));
-      return olderSendoResponse("/workspaces", "post", 201, {
+      return respond("/workspaces", "post", 201, {
         workspace: this.#workspaceJson(this.createWorkspace(name, id)),
       });
     }
@@ -3029,7 +2999,7 @@ export class FakeSendo {
       );
     current.name = name;
     current.seq = this.#bump("workspaces");
-    return olderSendoResponse("/workspaces/{id}", "patch", 200, {
+    return respond("/workspaces/{id}", "patch", 200, {
       workspace: this.#workspaceJson(current),
     });
   }
@@ -3136,11 +3106,9 @@ export class FakeSendo {
             .filter((row) => row.seq > since.savedPages && !(savedInitial && row.deleted))
             .sort(bySeq)
         : [],
-      settings: this.settingsSupported
-        ? [...this.settings.values()]
-            .filter((row) => row.seq > since.settings && !(settingsInitial && row.deleted))
-            .sort(bySeq)
-        : [],
+      settings: [...this.settings.values()]
+        .filter((row) => row.seq > since.settings && !(settingsInitial && row.deleted))
+        .sort(bySeq),
       bells: includeBells
         ? [...this.bells.values()]
             .filter((row) => row.seq > since.bells && !(bellsInitial && row.deleted))
@@ -3208,7 +3176,6 @@ export class FakeSendo {
     } else delete next.articleTagsSince;
     next.done = !hasMore;
 
-    if (!this.settingsSupported) delete next.settings;
     if (!includeSaved) delete next.savedPages;
     if (!includeWorkspaces) delete next.workspaces;
     if (!includeBells) delete next.bells;
@@ -3217,23 +3184,19 @@ export class FakeSendo {
       delete next.articleTags;
     }
 
-    return olderSendoResponse("/sync", "get", 200, {
+    return respond("/sync", "get", 200, {
       cursor: encodeCursor(next),
       hasMore,
-      ...(this.settingsSupported
-        ? {
-            settings: page.settings.map((row) =>
-              row.deleted
-                ? { deviceType: row.deviceType, name: row.name, deleted: true as const }
-                : {
-                    deviceType: row.deviceType,
-                    name: row.name,
-                    value: row.value,
-                    deleted: false as const,
-                  },
-            ),
-          }
-        : {}),
+      settings: page.settings.map((row) =>
+        row.deleted
+          ? { deviceType: row.deviceType, name: row.name, deleted: true as const }
+          : {
+              deviceType: row.deviceType,
+              name: row.name,
+              value: row.value,
+              deleted: false as const,
+            },
+      ),
       ...(includeSaved
         ? {
             savedPages: page.savedPages.map((row) =>
@@ -3263,7 +3226,7 @@ export class FakeSendo {
         ),
       }),
       ...(includeWorkspaces && {
-        ...(this.defaultWorkspaceOnSubscribe && { defaultWorkspaceOnSubscribe: true }),
+        defaultWorkspaceOnSubscribe: true as const,
         workspaces: page.workspaces.map((row) =>
           row.deletedAt === null
             ? { ...this.#workspaceJson(row), deleted: false as const }
@@ -3288,8 +3251,8 @@ export class FakeSendo {
             workspaceId: row.workspaceId,
             subscriptionId: row.subscriptionId,
           }),
-        ...(this.autoTaggingSupported && { autoTagging: row.autoTagging }),
-        ...(this.fetchStateSupported && row.fetchState),
+        autoTagging: row.autoTagging,
+        ...row.fetchState,
         iconUrl: row.iconUrl,
         createdAt: iso(row.createdAt),
         deleted: row.deletedAt !== null,
@@ -3305,12 +3268,12 @@ export class FakeSendo {
               summary: item.row.summary,
               author: item.row.author,
               thumbnailUrl: item.row.thumbnailUrl,
-              ...(this.omitHasContent ? {} : { hasContent: item.row.content !== null }),
+              hasContent: item.row.content !== null,
               publishedAt: iso(item.row.publishedAt),
               receivedAt: iso(item.row.receivedAt),
               readAt: item.row.readAt === null ? null : iso(item.row.readAt),
               starredAt: item.row.starredAt === null ? null : iso(item.row.starredAt),
-              ...(this.omitTranslation ? {} : { translation: item.row.translation }),
+              translation: translationJson(item.row.translation),
               deleted: false as const,
             },
       ),
@@ -3465,7 +3428,7 @@ export class FakeSendo {
     return respond("/articles", "get", 200, {
       items: taken.map((row) => ({
         ...articleJson(row),
-        translation: row.translation,
+        translation: translationJson(row.translation),
         tags: live.filter((t) => t.articleId === row.id).map(articleTagJson),
       })),
       nextCursor: more ? `o${offset + limit}` : null,
@@ -3663,23 +3626,14 @@ type Omittable<T, K extends PropertyKey> = T extends object
   ? Omit<T, K & keyof T> & Partial<Pick<T, K & keyof T>>
   : T;
 type ItemOf<T> = T extends readonly (infer U)[] ? U : never;
-/** 前の版の sendo が返さなかった、購読の項目（サイトマップ、ワークスペース、自動のタグ付け、取得の状態） */
-type OlderFeedField =
-  | "sitemap"
-  | "workspaceId"
-  | "subscriptionId"
-  | "autoTagging"
-  | "status"
-  | "lastErrorCode"
-  | "relocationCandidate";
+/** 前の版の sendo が返さなかった、購読の項目（サイトマップ） */
+type OlderFeedField = "sitemap";
 type FeedBody = ResponseBody<"/feeds", "post", 201>;
 type OlderFeedBody = { feed: Omittable<FeedBody["feed"], OlderFeedField> };
-type WorkspaceBody = ResponseBody<"/workspaces/{id}", "patch", 200>;
-type OlderWorkspaceBody = { workspace: Omittable<WorkspaceBody["workspace"], "isDefault"> };
-type SyncBody = ResponseBody<"/sync", "get", 200>;
 /**
- * 記事の翻訳（sendo の docs/decisions/sync.md の 10）。あとから足された項目（訳し直しの印、訳せなかった
- * 理由、モデル、思考量）は、前の版の sendo のふりで省ける。翻訳のない記事は null
+ * 記事の翻訳（sendo の docs/decisions/sync.md の 10）。翻訳のない記事は null。テストの書く手間を省くため、
+ * 訳し直しの印、訳せなかった理由、モデル、思考量は省ける。省いた項目は、応答に既定の値（false、null）で入れる
+ * （今の sendo と同じく、応答にはどれも必ずある）
  */
 export type FakeTranslation = Omittable<
   NonNullable<Schemas["SyncArticleTranslation"]>,
@@ -3707,11 +3661,6 @@ interface OlderSendoBodies {
   "/feeds/preview": {
     get: { 200: Omit<PreviewBody, "page"> & { page: Omittable<PreviewBody["page"], "sitemap"> } };
   };
-  "/workspaces": {
-    get: { 200: { items: OlderWorkspaceBody["workspace"][] } };
-    post: { 200: OlderWorkspaceBody; 201: OlderWorkspaceBody };
-  };
-  "/workspaces/{id}": { patch: { 200: OlderWorkspaceBody } };
   "/activity/summary": {
     get: { 200: Omittable<ResponseBody<"/activity/summary", "get", 200>, "workspaces"> };
   };
@@ -3723,20 +3672,6 @@ interface OlderSendoBodies {
           ItemOf<ResponseBody<"/admin/samples", "get", 200>["samples"]>,
           "gaveUpRuns" | "feedActivity" | "externalCalls"
         >[];
-      };
-    };
-  };
-  "/sync": {
-    get: {
-      200: Omittable<Omit<SyncBody, "feeds" | "articles" | "workspaces">, "settings"> & {
-        feeds: Omittable<ItemOf<SyncBody["feeds"]>, OlderFeedField>[];
-        articles: (
-          | (Omittable<Omit<Schemas["SyncInboxArticle"], "translation">, "hasContent"> & {
-              translation?: FakeTranslation;
-            })
-          | Schemas["SyncRemovedArticle"]
-        )[];
-        workspaces?: Omittable<ItemOf<NonNullable<SyncBody["workspaces"]>>, "isDefault">[];
       };
     };
   };
@@ -3755,6 +3690,12 @@ function olderSendoResponse<
     status,
     headers: { "content-type": "application/json" },
   }) as FakeResponse;
+}
+
+/** 応答の記事の翻訳。テストが省いた項目は、既定の値で入れる（FakeTranslation） */
+function translationJson(translation: FakeTranslation): Schemas["SyncArticleTranslation"] {
+  if (translation === null) return null;
+  return { retranslated: false, failure: null, model: null, effort: null, ...translation };
 }
 
 /** 誤りの応答の中身（sendo の Error の形） */
@@ -3792,6 +3733,21 @@ export function brokenResponse(status: number, body: unknown): FakeResponse {
 
 function encodeCursor(cursor: Cursor): string {
   return btoa(JSON.stringify(cursor)).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
+}
+
+/**
+ * 前の版の reader が残したカーソルの代わりに、カーソルから表の位置を外す（その表を頼む前に同期した端末の
+ * カーソル。sendo は、位置のない表を最初から送る）
+ */
+export function cursorWithout(
+  value: string,
+  tables: readonly Exclude<TableName, "folders" | "feeds" | "articles">[],
+): string {
+  const cursor = decodeCursor(value);
+  if (cursor === null) throw new Error("偽の sendo のカーソルではない");
+  for (const table of tables) delete cursor[table];
+  if (tables.includes("articleTags")) delete cursor.articleTagsSince;
+  return encodeCursor(cursor);
 }
 
 function decodeCursor(value: string): Cursor | null {

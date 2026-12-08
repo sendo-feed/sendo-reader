@@ -95,8 +95,6 @@ import {
   defaultWorkspaceOnSubscribe,
   effectiveWorkspaceDefault,
   listWorkspaces,
-  setDefaultWorkspaceOnSubscribe,
-  setWorkspacesAvailable,
   workspaceSubscriptions,
   workspacesAvailable,
 } from "./db/workspaces";
@@ -407,10 +405,10 @@ export class ReaderCore {
   /** これまでに始めた同期の数（頼んだあとに始めた同期かを見分ける） */
   #startedSyncs = 0;
   /**
-   * 自動のタグを付けるかを sendo に確かめ終えたセッション（の中断の合図）と、そのときに選べたか。
-   * 選べないと確かめたあとで選べるようになったら（sendo が対応した版に替わった）、確かめ直す
+   * 自動のタグを付けるかの値のない購読を、sendo から取り直し終えたセッション（の中断の合図）。セッションに 1 回
+   * だけ取り直す（届かなければ、次の同期でやり直す）
    */
-  #autoTaggingConfirmed: { session: AbortSignal; available: boolean } | null = null;
+  #autoTaggingConfirmed: AbortSignal | null = null;
   /**
    * 取得の状態を受け取っていない購読を、sendo から取り直し終えたセッション（の中断の合図）。セッションに 1 回だけ
    * 取り直す（届かなければ、次の同期でやり直す。docs/decisions/dashboard-issues.md の 5）
@@ -671,8 +669,8 @@ export class ReaderCore {
     const pulled = await pull(this.#db, this.#api, {
       signal,
       onPage: (changed) => this.#emit(changed),
-      onComplete: async (tx, { settings }) => {
-        if (!settings || !(await this.#promoteSettingsSeed(tx))) return [];
+      onComplete: async (tx) => {
+        if (!(await this.#promoteSettingsSeed(tx))) return [];
         promoted = true;
         return ["settings"];
       },
@@ -684,22 +682,14 @@ export class ReaderCore {
       pushed.rejected.push(...again.rejected);
       pushed.remapped.push(...again.remapped);
     }
-    // 自動のタグを付けるかを受け取っていない購読があれば、sendo に確かめる（セッションに 1 回と、
-    // 選べるようになったとき。届かなくても同期は失敗にせず、次の同期でやり直す）
-    const confirmed = this.#autoTaggingConfirmed;
-    const nowAvailable = await autoTaggingAvailable(this.#db);
-    // 選べなくなったこと（対応する前の sendo に戻った）も覚え、また選べるようになったら確かめ直す
-    if (confirmed?.session === signal && confirmed.available && !nowAvailable) {
-      this.#autoTaggingConfirmed = { session: signal, available: false };
-    } else if (confirmed?.session !== signal || (!confirmed.available && nowAvailable)) {
+    // 自動のタグを付けるかの値のない購読（手元に残った行）があれば、sendo から取り直す（セッションに 1 回。
+    // 届かなくても同期は失敗にせず、次の同期でやり直す）
+    if (this.#autoTaggingConfirmed !== signal) {
       try {
         if (await confirmAutoTagging(this.#db, this.#api, signal)) {
           this.#emit(new Set<Table>(["feeds"]));
         }
-        this.#autoTaggingConfirmed = {
-          session: signal,
-          available: await autoTaggingAvailable(this.#db),
-        };
+        this.#autoTaggingConfirmed = signal;
       } catch (error) {
         if (signal.aborted) throw error;
       }
@@ -1033,7 +1023,6 @@ export class ReaderCore {
     const session = this.#session.signal;
     const ids = await this.#db.transaction(async (tx) => {
       throwIfSessionEnded(session);
-      await requireWorkspacesAvailable(tx);
       const subscriptions =
         subscriptionIds === undefined
           ? await workspaceSubscriptions(tx, workspaceIds, "all" in scope ? {} : scope)
@@ -1147,14 +1136,6 @@ export class ReaderCore {
 
   setDefaultWorkspace(id: string): Promise<void> {
     return this.#writeWorkspace(async (tx) => {
-      if ((await effectiveWorkspaceDefault(tx)) === null) {
-        throw new ApiError(
-          "invalid",
-          "デフォルトに対応した Sendo と同期してください",
-          400,
-          "workspace_default_unavailable",
-        );
-      }
       await requireLocalWorkspace(tx, id);
       return { kind: "setDefaultWorkspace", workspaceId: id };
     });
@@ -1180,11 +1161,7 @@ export class ReaderCore {
           "workspace_not_empty",
         );
       }
-      return {
-        kind: "deleteWorkspace",
-        workspaceId: id,
-        ...(defaultId !== null && { requireDefaultSupport: true }),
-      };
+      return { kind: "deleteWorkspace", workspaceId: id };
     });
   }
 
@@ -1218,7 +1195,6 @@ export class ReaderCore {
     const session = this.#session.signal;
     const op = await this.#db.transaction(async (tx) => {
       throwIfSessionEnded(session);
-      await requireWorkspacesAvailable(tx);
       const op = await build(tx);
       await this.#enqueue(tx, op);
       return op;
@@ -1243,22 +1219,13 @@ export class ReaderCore {
 
   /**
    * 購読に自動のタグを付けるか（true）／付けないか（false）を切り替える
-   * （sendo の docs/decisions/auto-tagging.md の 9）。接続先の sendo が選べないときは ApiError（invalid、
-   * auto_tagging_unavailable）。記事のタグは手元では変えない（sendo が変え、同期で届く）
+   * （sendo の docs/decisions/auto-tagging.md の 9）。記事のタグは手元では変えない（sendo が変え、同期で届く）
    */
   async setFeedAutoTagging(feedId: string, autoTagging: boolean): Promise<void> {
     this.#requireSignedIn();
     const session = this.#session.signal;
     await this.#db.transaction(async (tx) => {
       throwIfSessionEnded(session);
-      if (!(await autoTaggingAvailable(tx))) {
-        throw new ApiError(
-          "invalid",
-          "接続先の Sendo は、自動のタグを付けない設定に対応していません",
-          400,
-          "auto_tagging_unavailable",
-        );
-      }
       await this.#enqueue(tx, { kind: "setFeedAutoTagging", feedId, autoTagging });
     });
     this.#emit(new Set<Table>(["feeds"]));
@@ -1493,30 +1460,6 @@ export class ReaderCore {
     const workspaceId = typeof workspace === "string" ? workspace : null;
     const { feed, workspacesChanged } = await this.#online(
       async (signal) => {
-        if (typeof workspace === "object" && workspace?.useDefault === true) {
-          // 同期後に接続先が旧版へ切り替わっていても、意図しない未割り当ての購読を作らない。
-          const cursor = await getSetting(this.#db, CURSOR_KEY);
-          const page = await this.#api.sync(cursor, signal);
-          const changed = await this.#db.transaction(async (tx) => {
-            throwIfSessionEnded(signal);
-            const availabilityChanged = await setWorkspacesAvailable(tx, page.workspaces !== null);
-            const defaultChanged = await setDefaultWorkspaceOnSubscribe(
-              tx,
-              page.defaultWorkspaceOnSubscribe,
-            );
-            return availabilityChanged || defaultChanged;
-          });
-          if (changed) this.#emit(new Set<Table>(["workspaces"]));
-          if (page.workspaces === null) await requireWorkspacesAvailable(this.#db);
-          if (!page.defaultWorkspaceOnSubscribe) {
-            throw new ApiError(
-              "invalid",
-              "接続先の Sendo は購読先の省略に対応していません",
-              400,
-              "workspace_default_on_subscribe_unavailable",
-            );
-          }
-        }
         const wanted = folderId === null ? null : (this.#folderIds.get(folderId) ?? folderId);
         // 呼ぶ前に積んだフォルダの作成は、ここまでに送ってある。sendo にあるフォルダにだけ、
         // そのまま購読する（あとから作った、断られて消えたフォルダには、購読してから移す）
@@ -1550,9 +1493,7 @@ export class ReaderCore {
         );
       },
       async (tx) => {
-        if (workspaceId === null) return;
-        await requireWorkspacesAvailable(tx);
-        await requireLocalWorkspace(tx, workspaceId);
+        if (workspaceId !== null) await requireLocalWorkspace(tx, workspaceId);
       },
     );
     this.#emit(new Set<Table>(workspacesChanged ? ["feeds", "workspaces"] : ["feeds"]));
@@ -2678,17 +2619,6 @@ function toTranslatedContent(stored: StoredTranslatedContent): TranslatedContent
 function requireDeviceType(value: unknown): asserts value is DeviceType {
   if (!DEVICE_TYPES.some((type) => type === value)) {
     throw new RangeError("端末の種類は mobile か desktop");
-  }
-}
-
-async function requireWorkspacesAvailable(db: Executor): Promise<void> {
-  if (!(await workspacesAvailable(db))) {
-    throw new ApiError(
-      "invalid",
-      "ワークスペースに対応した Sendo と同期してください",
-      400,
-      "workspaces_unavailable",
-    );
   }
 }
 

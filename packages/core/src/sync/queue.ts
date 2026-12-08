@@ -3,7 +3,7 @@ import { putBell, removeBell } from "../db/bells";
 import type { Database, Executor } from "../db/database";
 import { putSavedPage, removeSavedPage } from "../db/saved-pages";
 import { putArticleTag, removeManualArticleTag } from "../db/tags";
-import { invalidateWorkspaceDefault, putWorkspaceDefault } from "../db/workspaces";
+import { putWorkspaceDefault } from "../db/workspaces";
 import type { Table } from "../models";
 import {
   applyLocally,
@@ -342,9 +342,7 @@ export async function push(
       if ((await currentRev(db, next.id)) !== next.rev) continue;
       const rejectedProtectedDeletion =
         op.kind === "deleteWorkspace" &&
-        (error.code === "workspace_is_default" ||
-          error.code === "workspace_default_unavailable" ||
-          (op.requireDefaultSupport && error.code === "workspace_not_empty"));
+        (error.code === "workspace_is_default" || error.code === "workspace_not_empty");
       const rejectedDefaultChange = op.kind === "setDefaultWorkspace";
       // デフォルトの拒否は応答だけで戻せる。取り直しに失敗しても拒否済みの操作は再送しない。
       if (!rejectedProtectedDeletion && !rejectedDefaultChange) {
@@ -368,7 +366,6 @@ export async function push(
         if (rejectedDefaultChange && error.kind === "not_found") {
           await tx.run("delete from workspaces where id = ?", [op.workspaceId]);
         }
-        if (error.code === "workspace_default_unavailable") await invalidateWorkspaceDefault(tx);
         // 戻している間にまとめられたら残す（次の同期で、重ね直してから送る）
         await complete(tx, next.id, next.rev);
         // 戻したところに、残りの操作を重ね直す（このあと届かなくても、手元は最新の操作のまま）

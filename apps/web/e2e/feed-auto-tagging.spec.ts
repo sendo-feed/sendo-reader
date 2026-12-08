@@ -83,21 +83,3 @@ test("ほかの端末で切り替えた値が、同期で届く", async ({ page,
     dialog.getByRole("checkbox", { name: "Skip auto-tagging", exact: true }),
   ).toBeChecked();
 });
-
-test("autoTagging に対応する前の sendo が相手なら、切り替えを出さない", async ({
-  page,
-  context,
-}) => {
-  const { server } = seed();
-  server.autoTaggingSupported = false;
-  await routeFakeSendo(context, server);
-  await page.goto("/manage");
-  await signIn(page);
-  // 値のない購読を sendo に確かめ終えてから見る
-  await expect.poll(() => server.requests.includes("GET /feeds")).toBe(true);
-  await expect(page.getByRole("button", { name: "Sync now" })).toBeEnabled();
-  const dialog = await openOptions(page, "Blog");
-  await expect(dialog.getByRole("checkbox", { name: "Notify new articles" })).toBeVisible();
-  await expect(dialog.getByRole("checkbox", { name: "Skip auto-tagging" })).toHaveCount(0);
-  await expect(dialog.getByRole("heading", { name: "Tags" })).toHaveCount(0);
-});

@@ -27,17 +27,6 @@ describe("記事に本文があるか（hasContent）", () => {
       true,
     ]);
   });
-
-  test("本文を配る前の版の sendo が相手でも、同期は止まらない（本文なしになる）", async () => {
-    const { server, core, feed } = await seeded();
-    server.omitHasContent = true;
-    const article = server.deliver(feed.id, { content: "<p>本文</p>" });
-    await core.sync();
-    expect((await core.getArticle(article.id))?.hasContent).toBe(false);
-    expect(await core.getArticleContent(article.id)).toEqual({ status: "none" });
-    expect(await core.fetchArticleContent(article.id)).toBeNull();
-    expect(server.contentRequests).toEqual([]);
-  });
 });
 
 describe("本文を取る", () => {

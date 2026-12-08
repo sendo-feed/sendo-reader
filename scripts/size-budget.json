@@ -8,7 +8,7 @@
     "apps/web/src/components/manage/Feeds.svelte": 847,
     "apps/web/src/routes/Dashboard.svelte": 1014,
     "apps/web/src/routes/Reader.svelte": 1348,
-    "packages/core/src/reader.ts": 2781,
-    "packages/core/src/sync/ops.ts": 988
+    "packages/core/src/reader.ts": 2711,
+    "packages/core/src/sync/ops.ts": 932
   }
 }

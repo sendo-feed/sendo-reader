@@ -10,7 +10,6 @@ const SITE = "https://news.example/";
 
 function seed() {
   const server = new FakeSendo();
-  server.workspacesSupported = true;
   const workspace = server.createWorkspace("default");
   server.subscribe({
     url: "https://blog.example/feed.xml",

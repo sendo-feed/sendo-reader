@@ -48,7 +48,6 @@ test("ワークスペースで絞って開いた記事も、照合のあとに�
   page,
 }) => {
   const server = new FakeSendo();
-  server.workspacesSupported = true;
   const work = server.createWorkspace("Work");
   const feed = server.subscribe({
     url: "https://work.example/feed",

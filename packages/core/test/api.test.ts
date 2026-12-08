@@ -70,7 +70,20 @@ describe("リクエストの組み立て", () => {
       fetch: async (input) => {
         seen.push(input as Request);
         return new Response(
-          JSON.stringify({ cursor: "c2", hasMore: false, folders: [], feeds: [], articles: [] }),
+          JSON.stringify({
+            cursor: "c2",
+            hasMore: false,
+            folders: [],
+            feeds: [],
+            articles: [],
+            settings: [],
+            savedPages: [],
+            workspaces: [],
+            bells: [],
+            tags: [],
+            articleTags: [],
+            defaultWorkspaceOnSubscribe: true,
+          }),
         );
       },
     });

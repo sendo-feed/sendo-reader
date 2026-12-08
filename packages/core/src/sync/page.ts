@@ -26,23 +26,18 @@ export interface SyncPage {
   feeds: (Feed & { deleted: boolean })[];
   /** 受信箱の記事か、受信箱から消えた記録 */
   articles: SyncArticle[];
-  /**
-   * 設定の項目（どの端末の種類の分も届く）。deleted なら、消した印。手元からも消す。
-   * 設定を配る前の版の sendo が相手なら null
-   */
-  settings: SyncSetting[] | null;
-  /** 保存したページ。未対応の sendo からは null */
-  savedPages: SyncSavedPage[] | null;
-  /** ワークスペース。未対応の Sendo からは null。 */
-  workspaces: SyncWorkspace[] | null;
-  /** 所属先を省いた書き込みを、サーバーがデフォルトに入れる。 */
-  defaultWorkspaceOnSubscribe: boolean;
-  /** 通知のベル。deleted なら、外した印。ベルに対応する前の sendo からは null */
-  bells: SyncBell[] | null;
-  /** タグ。deleted なら、消した印。タグに対応する前の sendo からは null（空の配列とは別） */
-  tags: SyncTag[] | null;
-  /** 記事のタグ。deleted なら、消した印。タグに対応する前の sendo からは null */
-  articleTags: SyncArticleTag[] | null;
+  /** 設定の項目（どの端末の種類の分も届く）。deleted なら、消した印。手元からも消す */
+  settings: SyncSetting[];
+  /** 保存したページ。deleted なら、外した印 */
+  savedPages: SyncSavedPage[];
+  /** ワークスペース。deleted なら、消した印 */
+  workspaces: SyncWorkspace[];
+  /** 通知のベル。deleted なら、外した印 */
+  bells: SyncBell[];
+  /** タグ。deleted なら、消した印 */
+  tags: SyncTag[];
+  /** 記事のタグ。deleted なら、消した印 */
+  articleTags: SyncArticleTag[];
 }
 
 export type SyncSetting =

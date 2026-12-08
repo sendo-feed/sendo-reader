@@ -420,7 +420,6 @@ test("Settings のベルの一覧には、選んでいないワークスペー�
   context,
 }) => {
   const server = new FakeSendo();
-  server.workspacesSupported = true;
   const publicSpace = server.createWorkspace("Public");
   const privateSpace = server.createWorkspace("Personal");
   const ordinary = server.subscribe({

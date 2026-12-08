@@ -66,6 +66,10 @@ jobs:
       - name: Check AGENTS.md
         run: node scripts/check-agents.mjs
 
+      # 本番のコードに、古い sendo のための分岐が戻っていないか（docs/decisions/container.md の 10）
+      - name: Check old sendo branches
+        run: node scripts/check-old-sendo.mjs
+
   static:
     name: Lint and unit tests
     needs: changes

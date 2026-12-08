@@ -5,7 +5,6 @@ import { setup } from "./helpers";
 
 async function seed() {
   const { db, core, server } = await setup();
-  server.workspacesSupported = true;
   const publicSpace = server.createWorkspace("Public");
   const privateSpace = server.createWorkspace("Personal");
   const folder = server.createFolder("Shared folder");

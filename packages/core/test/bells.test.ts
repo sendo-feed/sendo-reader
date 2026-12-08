@@ -12,7 +12,7 @@ import {
 import { migrate } from "../src/db/schema";
 
 import { FakeSendo, USER } from "./fake-sendo";
-import { openMemoryDb, setup } from "./helpers";
+import { forgetCursorPositions, openMemoryDb, setup } from "./helpers";
 
 /** 言葉のベルの照合用の言葉を置く前の版 */
 const BEFORE_BELL_MATCH_KEY = 24;
@@ -312,8 +312,7 @@ describe("購読のベル", () => {
 
   test("ベルを付けて購読をやめ、同期が届く前に購読し直しても、古いベルは見えない", async () => {
     const { server, core } = await setup();
-    // 購読し直したことは、購読の ID で分かる（ワークスペースに対応した sendo が返す）
-    server.workspacesSupported = true;
+    // 購読し直したことは、購読の ID で分かる
     const feed = server.subscribe({ url: "https://blog.example/feed.xml", title: "Blog" });
     server.fetchable.set(feed.url, "Blog");
     await core.sync();
@@ -332,10 +331,9 @@ describe("購読のベル", () => {
     expect(await core.listBells()).toEqual([]);
   });
 
-  test("ワークスペースに対応した sendo でも、付けて同期したベルは見え、上限に数える", async () => {
+  test("付けて同期したベルは、購読の ID で突き合わせて見え、上限に数える", async () => {
     const { server, core } = await setup();
     // 手元の購読に ID が入るので、ベルの購読の ID と突き合わせて見せる
-    server.workspacesSupported = true;
     const feed = server.subscribe({ url: "https://blog.example/feed.xml", title: "Blog" });
     const second = server.subscribe({ url: "https://news.example/rss", title: "News" });
     for (let i = 1; i < MAX_BELLS; i++) server.addBell({ words: `word${i}` });
@@ -367,19 +365,14 @@ describe("購読のベル", () => {
     expect(await core.countPending()).toBe(1);
   });
 
-  test("ベルに対応する前の sendo でも同期は止まらず、付けたベルは断られて戻る", async () => {
-    const { server, core, feed } = await subscribed();
-    server.bellsSupported = false;
-    await core.setFeedBell(feed.id, true);
-    await core.sync();
-    expect(await core.listBells()).toEqual([]);
-    expect(await core.countPending()).toBe(0);
-
-    // 対応したら、ベルの位置のないカーソルにも、有効なベルが最初から届く
+  test("ベルを頼む前の版の reader が残したカーソル（ベルの位置がない）でも、有効なベルが最初から届く", async () => {
+    const { server, core, db, feed } = await subscribed();
     const removed = server.addBell({ words: "removed" });
     server.removeBell(removed.id);
     const kept = server.addBell({ feedId: feed.id });
-    server.bellsSupported = true;
+    // 手元に残ったカーソルは、ベルの位置を持たない（ベルの行も手元にない）
+    await db.run("delete from bells");
+    await forgetCursorPositions(db, ["bells"]);
     await core.sync();
     expect(await core.listBells()).toMatchObject([{ id: kept.id }]);
   });
@@ -747,7 +740,10 @@ describe("言葉のベル", () => {
 async function previousVersionDb(server: FakeSendo) {
   const db = await openMemoryDb();
   await migrate(db, BEFORE_BELL_MATCH_KEY);
-  const response = await server.fetch("https://sendo.test/api/v1/sync?includeBells=true");
+  // 前の版の reader も、今と同じ項目を頼んでいた（頼まない表の位置のないカーソルだと、sendo は購読を送り直す）
+  const response = await server.fetch(
+    "https://sendo.test/api/v1/sync?includeSaved=true&includeWorkspaces=true&includeBells=true&includeTags=true",
+  );
   const page = (await response.json()) as {
     cursor: string;
     feeds: { id: string; url: string }[];

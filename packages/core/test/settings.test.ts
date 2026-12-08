@@ -438,26 +438,6 @@ describe("localStorage からの移行", () => {
     expect(server.settingsOf("mobile")).toEqual({ "reader.theme": "light" });
     expect(await settingsOf(core)).toEqual({ "reader.theme": "light" });
   });
-
-  test("設定を配る前の版の sendo が相手なら、同期は止めず、移行待ちのまま残す", async () => {
-    const { server, core } = await setup();
-    server.settingsSupported = false;
-    server.subscribe({ url: "https://a.example/feed" });
-    await core.seedSettings("mobile", seed);
-
-    await core.sync();
-    expect(await core.listFeeds()).toHaveLength(1);
-    expect(await core.countPending()).toBe(0);
-    expect(await settingsOf(core)).toEqual({ "reader.theme": "dark", "reader.textSize": "large" });
-
-    // sendo を新しくしたら、今のカーソルのままで、移行が進む
-    server.settingsSupported = true;
-    await core.sync();
-    expect(server.settingsOf("mobile")).toEqual({
-      "reader.theme": "dark",
-      "reader.textSize": "large",
-    });
-  });
 });
 
 describe("同期し直しとログアウト", () => {

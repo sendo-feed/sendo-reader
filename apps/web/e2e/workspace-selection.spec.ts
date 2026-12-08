@@ -6,7 +6,6 @@ test("選択中の購読だけを表示し、記事を直接開いても再読�
   page,
 }) => {
   const server = new FakeSendo();
-  server.workspacesSupported = true;
   const publicSpace = server.createWorkspace("Public");
   const privateSpace = server.createWorkspace("Personal");
   const privateFolder = server.createFolder("Hidden folder");
@@ -83,7 +82,6 @@ test("ワークスペースを All の上から切り替えられ、サイドバ
   page,
 }) => {
   const server = new FakeSendo();
-  server.workspacesSupported = true;
   for (const name of ["Public", "Personal"]) {
     const workspace = server.createWorkspace(name);
     const feed = server.subscribe({
@@ -151,7 +149,6 @@ test("ワークスペースを All の上から切り替えられ、サイドバ
 
 test("選択を保ったまま新しい空のフォルダへ最初の購読を移せる", async ({ context, page }) => {
   const server = new FakeSendo();
-  server.workspacesSupported = true;
   const workspace = server.createWorkspace("Public");
   server.createFolder("Hidden folder");
   server.subscribe({
@@ -181,7 +178,6 @@ test("選択を保ったまま新しい空のフォルダへ最初の購読を�
 /** Public と Personal に、それぞれ購読と記事を 1 つずつ置く */
 function twoWorkspaces() {
   const server = new FakeSendo();
-  server.workspacesSupported = true;
   const spaces: Record<string, ReturnType<FakeSendo["createWorkspace"]>> = {};
   const articles: Record<string, ReturnType<FakeSendo["deliver"]>> = {};
   for (const name of ["Public", "Personal"]) {
