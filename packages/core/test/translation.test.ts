@@ -104,13 +104,10 @@ describe("記事の翻訳を受ける", () => {
     expect((await core.getArticle(ok.id))?.translation).toEqual(queued);
   });
 
-  test("訳し直しの印を置き、替わったら置き換える。印に対応する前の sendo（項目がない）なら、訳し直していない", async () => {
+  test("訳し直しの印を置き、替わったら置き換える", async () => {
     const { server, core, feed } = await seeded();
-    const { retranslated: _, ...withoutFlag } = translated;
-    const old = server.deliver(feed.id, { title: "Old", translation: withoutFlag });
     const article = server.deliver(feed.id, { title: "New", translation: translated });
     await core.sync();
-    expect((await core.getArticle(old.id))?.translation?.retranslated).toBe(false);
     expect((await core.getArticle(article.id))?.translation?.retranslated).toBe(false);
 
     server.setTranslation(article.id, {
@@ -129,14 +126,6 @@ describe("記事の翻訳を受ける", () => {
       effort: "high",
       retranslated: true,
     });
-  });
-
-  test("翻訳に対応する前の sendo が相手でも、同期は止まらない（翻訳なし）", async () => {
-    const { server, core, feed } = await seeded();
-    server.omitTranslation = true;
-    const article = server.deliver(feed.id, { translation: translated });
-    await core.sync();
-    expect((await core.getArticle(article.id))?.translation).toBeNull();
   });
 
   test("最初から同期し直したときも、翻訳を置き直す", async () => {
@@ -254,17 +243,6 @@ describe("訳せなかった理由を受ける（sendo の translation.md の 17
       });
     },
   );
-
-  test("理由に対応する前の sendo（項目がない）なら、理由なし", async () => {
-    const { server, core, feed } = await seeded();
-    const { failure: _, ...withoutFailure } = refused;
-    const article = server.deliver(feed.id, { translation: withoutFailure });
-    await core.sync();
-    expect((await core.getArticle(article.id))?.translation).toMatchObject({
-      status: "untranslated",
-      failure: null,
-    });
-  });
 
   test("理由を持つ前の版の手元の DB は、ある記事を残したまま理由なしにし、そのあとの同期で理由が入る", async () => {
     const server = new FakeSendo();
@@ -386,19 +364,6 @@ describe("訳したモデルと思考量を受ける（sendo の translation.md 
     await core.sync();
     expect((await core.getArticle(article.id))?.translation).toMatchObject({
       model: "claude-haiku-5-5",
-      effort: null,
-    });
-  });
-
-  test("条件に対応する前の sendo（項目がない）でも同期は止まらず、モデルと思考量は null", async () => {
-    const { server, core, feed } = await seeded();
-    const { model: _m, effort: _e, ...withoutConditions } = haiku;
-    const article = server.deliver(feed.id, { translation: withoutConditions });
-    await core.sync();
-    expect((await core.getArticle(article.id))?.translation).toMatchObject({
-      status: "translated",
-      title: haiku.title,
-      model: null,
       effort: null,
     });
   });

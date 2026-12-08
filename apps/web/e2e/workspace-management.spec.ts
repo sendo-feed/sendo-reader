@@ -6,7 +6,6 @@ test("購読管理で空のデフォルトの削除を防ぎ、切り替え後�
   page,
 }) => {
   const server = new FakeSendo();
-  server.workspacesSupported = true;
   const original = server.createWorkspace("default");
   const personal = server.createWorkspace("Personal");
   server.setDefaultWorkspace(original.id);
@@ -43,7 +42,6 @@ test("ワークスペースを作成・改名し、購読のフォルダを保�
   page,
 }) => {
   const server = new FakeSendo();
-  server.workspacesSupported = true;
   const original = server.createWorkspace("default");
   const folder = server.createFolder("Technology");
   const feed = server.subscribe({
@@ -94,8 +92,6 @@ test("対応 Sendo では表示範囲によらずデフォルトで購読し、�
   page,
 }) => {
   const server = new FakeSendo();
-  server.workspacesSupported = true;
-  server.defaultWorkspaceOnSubscribe = true;
   const initial = server.createWorkspace("default");
   const personal = server.createWorkspace("personal");
   server.setDefaultWorkspace(personal.id);
@@ -183,7 +179,6 @@ test("購読先の省略に未対応の Sendo では、デフォルトが同期�
   page,
 }) => {
   const server = new FakeSendo();
-  server.workspacesSupported = true;
   const initial = server.createWorkspace("default");
   const personal = server.createWorkspace("personal");
   server.setDefaultWorkspace(personal.id);
@@ -259,49 +254,36 @@ test("購読先の省略に未対応の Sendo では、デフォルトが同期�
   ]);
 });
 
-for (const { supported, guidance } of [
-  { supported: false, guidance: "ワークスペースに対応した Sendo と同期してください。" },
-  { supported: true, guidance: "先にワークスペースを作成してください。" },
-]) {
-  test(`所属先を使えないときは案内を出して購読を止める（対応: ${supported}）`, async ({
-    context,
-    page,
-  }) => {
-    const server = new FakeSendo();
-    server.workspacesSupported = supported;
-    const url = "https://blog.example/feed";
-    server.discoverable.set(url, [{ url, title: "Blog" }]);
-    server.fetchable.set(url, "Blog");
-    await routeFakeSendo(context, server);
-    await page.goto("/manage");
-    await signIn(page);
-    await expect(page.getByRole("button", { name: "Sync now", exact: true })).toHaveAttribute(
-      "title",
-      /Synced /,
-    );
-    if (supported) {
-      await expect(page.getByRole("button", { name: "Workspaces", exact: true })).toBeVisible();
-    }
-    await page.getByRole("button", { name: "Add feed", exact: true }).click();
-    const dialog = page.getByRole("dialog", { name: "Add feed", exact: true });
-    await dialog.getByLabel("Website or feed URL").fill(url);
-    await dialog.getByRole("button", { name: "Find", exact: true }).click();
-    await expect(dialog.getByText(guidance)).toBeVisible();
-    await expect(dialog.getByRole("button", { name: "Subscribe", exact: true })).toBeDisabled();
-    expect(server.requests).not.toContain("POST /feeds");
-  });
-}
+test("ワークスペースがなければ、案内を出して購読を止める", async ({ context, page }) => {
+  const server = new FakeSendo();
+  const url = "https://blog.example/feed";
+  server.discoverable.set(url, [{ url, title: "Blog" }]);
+  server.fetchable.set(url, "Blog");
+  await routeFakeSendo(context, server);
+  await page.goto("/manage");
+  await signIn(page);
+  await expect(page.getByRole("button", { name: "Sync now", exact: true })).toHaveAttribute(
+    "title",
+    /Synced /,
+  );
+  await expect(page.getByRole("button", { name: "Workspaces", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Add feed", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Add feed", exact: true });
+  await dialog.getByLabel("Website or feed URL").fill(url);
+  await dialog.getByRole("button", { name: "Find", exact: true }).click();
+  await expect(dialog.getByText("先にワークスペースを作成してください。")).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Subscribe", exact: true })).toBeDisabled();
+  expect(server.requests).not.toContain("POST /feeds");
+});
 
 test("明示したワークスペースが削除されたら、デフォルトを選び直して購読できる", async ({
   context,
   page,
 }) => {
   const server = new FakeSendo();
-  server.workspacesSupported = true;
   const original = server.createWorkspace("default");
   const personal = server.createWorkspace("personal");
   server.setDefaultWorkspace(original.id);
-  server.defaultWorkspaceOnSubscribe = true;
   const url = "https://blog.example/feed";
   server.discoverable.set(url, [{ url, title: "Blog" }]);
   server.fetchable.set(url, "Blog");

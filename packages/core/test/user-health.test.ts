@@ -105,7 +105,6 @@ describe("checkUserHealth", () => {
 
   test("ワークスペースを渡すと workspaceIds に入れて読み、当たったワークスペースを返す。当たらなければ空", async () => {
     const { server, core } = await setup();
-    server.workspacesSupported = true;
     const work = server.createWorkspace("Work");
     await core.sync();
     server.requests.length = 0;

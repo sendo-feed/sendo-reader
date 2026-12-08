@@ -178,7 +178,6 @@ test("タブが 2 つでも同じ数を出し、代表でないタブの操作�
 
 test("ワークスペースで絞っていても、すべての未読の数を出す", async ({ page, context }) => {
   const server = new FakeSendo();
-  server.workspacesSupported = true;
   const publicSpace = server.createWorkspace("Public");
   const privateSpace = server.createWorkspace("Personal");
   const ordinary = server.subscribe({

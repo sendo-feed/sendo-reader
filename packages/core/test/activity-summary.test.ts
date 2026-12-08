@@ -109,7 +109,6 @@ describe("summarizeReading", () => {
 
   test("ワークスペースを渡すと、その範囲の購読の記録だけを数え、当たったワークスペースの名前を返す", async () => {
     const { server, core } = await setup();
-    server.workspacesSupported = true;
     const work = server.createWorkspace("Work");
     const home = server.createWorkspace("Home");
     const workFeed = server.subscribe({ url: "https://w.example/feed", workspaceId: work.id });
@@ -372,7 +371,6 @@ describe("readReadingSummary の応答の確かめ", () => {
 describe("hasPendingScopeChanges", () => {
   test("ワークスペースへ移す操作か購読をやめる操作が残っている間は true、送り終えたら false", async () => {
     const { server, core } = await setup();
-    server.workspacesSupported = true;
     const work = server.createWorkspace("Work");
     const feed = server.subscribe({ url: "https://w.example/feed" });
     const other = server.subscribe({ url: "https://o.example/feed" });

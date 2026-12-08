@@ -15,6 +15,12 @@
  * 応答は外から来たデータなので、使う項目の形を確かめてから、生成した型（SyncChanges）を基に
  * 組み立てる。sendo が使う項目の形を変えたら、ここが型チェックで止まる。
  *
+ * 相手は同じかそれより新しい sendo だけ（docs/decisions/container.md の 10）。reader が頼んだ項目
+ * （includeSaved、includeWorkspaces、includeBells、includeTags の分と、defaultWorkspaceOnSubscribe）と、
+ * 今の sendo が必ず返す項目がなければ、形の違う応答として失敗にする。sendo があとから足す項目は
+ * 読まないので、届いても止まらない。記事の翻訳の中身だけは、崩れていても同期を止めず、その記事を
+ * 翻訳なしとして扱う（parseTranslation）
+ *
  * /sync の応答の形を扱うのはこのファイルだけにし、同期のロジック（sync/）は SyncPage だけを扱う。
  */
 
@@ -40,8 +46,7 @@ import type { components } from "./schema.gen";
 type Schemas = components["schemas"];
 export type SyncChanges = Schemas["SyncChanges"];
 // 取得の状態（status、lastErrorCode、relocationCandidate）は、core の中の形（FeedFetchState）にして持つ
-// （api/feed-fetch-state.ts。項目を配る前の sendo からは届かない）。autoTagging はあとから足された項目で、
-// 対応する前の sendo は配らない（sendo の auto-tagging.md の 9）。
+// （api/feed-fetch-state.ts）。消した印の行は、取得の状態、自動のタグ付け、所属を使わない
 type ParsedSyncFeed = Omit<
   Schemas["SyncFeed"],
   "status" | "lastErrorCode" | "relocationCandidate" | "autoTagging"
@@ -66,39 +71,31 @@ export function toSyncPage(body: unknown): SyncPage {
   const changes = parseSyncChanges(body);
   return {
     // 知らない端末の種類の項目は、使わない（置かない）
-    settings:
-      changes.settings === undefined
-        ? null
-        : changes.settings.flatMap((setting): SyncSetting[] => {
-            const deviceType = DEVICE_TYPES.find((type) => type === setting.deviceType);
-            if (deviceType === undefined) return [];
-            return setting.deleted
-              ? [{ deviceType, name: setting.name, deleted: true }]
-              : [
-                  {
-                    deviceType,
-                    name: setting.name,
-                    value: (setting.value ?? null) as JsonValue,
-                    deleted: false,
-                  },
-                ];
-          }),
-    savedPages:
-      changes.savedPages?.map((page) =>
-        page.deleted ? page : { ...page, savedAt: Date.parse(page.savedAt) },
-      ) ?? null,
-    workspaces:
-      changes.workspaces?.map((row) =>
-        row.deleted ? row : { ...row, createdAt: Date.parse(row.createdAt) },
-      ) ?? null,
-    defaultWorkspaceOnSubscribe:
-      changes.workspaces !== undefined && changes.defaultWorkspaceOnSubscribe === true,
-    bells:
-      changes.bells?.map((row) =>
-        row.deleted ? row : { ...toLocalBell(row), deleted: false as const },
-      ) ?? null,
-    tags: changes.tags ?? null,
-    articleTags: changes.articleTags ?? null,
+    settings: changes.settings.flatMap((setting): SyncSetting[] => {
+      const deviceType = DEVICE_TYPES.find((type) => type === setting.deviceType);
+      if (deviceType === undefined) return [];
+      return setting.deleted
+        ? [{ deviceType, name: setting.name, deleted: true }]
+        : [
+            {
+              deviceType,
+              name: setting.name,
+              value: (setting.value ?? null) as JsonValue,
+              deleted: false,
+            },
+          ];
+    }),
+    savedPages: changes.savedPages.map((page) =>
+      page.deleted ? page : { ...page, savedAt: Date.parse(page.savedAt) },
+    ),
+    workspaces: changes.workspaces.map((row) =>
+      row.deleted ? row : { ...row, createdAt: Date.parse(row.createdAt) },
+    ),
+    bells: changes.bells.map((row) =>
+      row.deleted ? row : { ...toLocalBell(row), deleted: false as const },
+    ),
+    tags: changes.tags,
+    articleTags: changes.articleTags,
     cursor: changes.cursor,
     hasMore: changes.hasMore,
     folders: changes.folders.map((folder) => ({
@@ -164,97 +161,81 @@ export function toSyncPage(body: unknown): SyncPage {
  */
 function parseSyncChanges(body: unknown): Omit<
   SyncChanges,
-  "feeds" | "settings" | "savedPages" | "articles" | "workspaces" | "bells" | "tags" | "articleTags"
+  | "feeds"
+  | "articles"
+  | "savedPages"
+  | "workspaces"
+  | "bells"
+  | "tags"
+  | "articleTags"
+  | "defaultWorkspaceOnSubscribe"
 > & {
   feeds: ParsedSyncFeed[];
   articles: ParsedSyncArticle[];
-  settings: SyncChanges["settings"] | undefined;
-  savedPages: SyncChanges["savedPages"];
-  workspaces: ParsedSyncWorkspace[] | undefined;
-  bells: ParsedSyncBell[] | undefined;
-  tags: ((Tag & { deleted: false }) | { id: string; deleted: true })[] | undefined;
-  articleTags: ((ArticleTag & { deleted: false }) | { id: string; deleted: true })[] | undefined;
+  savedPages: Schemas["SyncSavedPage"][];
+  workspaces: ParsedSyncWorkspace[];
+  bells: ParsedSyncBell[];
+  tags: ((Tag & { deleted: false }) | { id: string; deleted: true })[];
+  articleTags: ((ArticleTag & { deleted: false }) | { id: string; deleted: true })[];
 } {
   const root = record(body, "(root)");
+  // includeWorkspaces=true には、差分の有無によらず付く（sendo の workspaces.md の 5）
+  if (root.defaultWorkspaceOnSubscribe !== true) throw invalid("defaultWorkspaceOnSubscribe");
   return {
-    ...(root.defaultWorkspaceOnSubscribe === true && { defaultWorkspaceOnSubscribe: true }),
-    // あとから足された項目。設定を配る前の版の sendo が相手でも、同期を止めない
-    settings:
-      root.settings === undefined
-        ? undefined
-        : array(root.settings, "settings").map((value, i): Schemas["SyncSetting"] => {
-            const row = record(value, `settings[${i}]`);
-            const at = (field: string) => `settings[${i}].${field}`;
-            const deviceType = string(row.deviceType, at("deviceType"));
-            const name = string(row.name, at("name"));
-            if (boolean(row.deleted, at("deleted"))) return { deviceType, name, deleted: true };
-            // 値は JSON の値なら何でもよい（JSON として届いているので、形は確かめない）
-            return { deviceType, name, value: row.value, deleted: false };
-          }),
-    savedPages:
-      root.savedPages === undefined
-        ? undefined
-        : array(root.savedPages, "savedPages").map((value, i): Schemas["SyncSavedPage"] => {
-            const field = `savedPages[${i}]`;
-            const row = record(value, field);
-            if (boolean(row.deleted, `${field}.deleted`)) {
-              return { id: savedId(row.id, `${field}.id`), deleted: true };
-            }
-            return { ...parseSavedPage(row, field), deleted: false };
-          }),
-    workspaces:
-      root.workspaces === undefined
-        ? undefined
-        : array(root.workspaces, "workspaces").map((value, i): ParsedSyncWorkspace => {
-            const field = `workspaces[${i}]`;
-            const row = record(value, field);
-            const id = string(row.id, `${field}.id`);
-            if (boolean(row.deleted, `${field}.deleted`)) return { id, deleted: true };
-            return {
-              id,
-              name: string(row.name, `${field}.name`),
-              createdAt: time(row.createdAt, `${field}.createdAt`),
-              ...(row.isDefault !== undefined && {
-                isDefault: boolean(row.isDefault, `${field}.isDefault`),
-              }),
-              deleted: false,
-            };
-          }),
-    // あとから足された項目。ベルに対応する前の sendo が相手でも、同期を止めない
-    bells:
-      root.bells === undefined
-        ? undefined
-        : array(root.bells, "bells").map((value, i): ParsedSyncBell => {
-            const field = `bells[${i}]`;
-            const row = record(value, field);
-            if (boolean(row.deleted, `${field}.deleted`)) {
-              return { id: string(row.id, `${field}.id`), deleted: true };
-            }
-            return { ...parseBell(row, field), deleted: false };
-          }),
-    // あとから足された項目。タグに対応する前の sendo が相手でも、同期を止めない
-    tags:
-      root.tags === undefined
-        ? undefined
-        : array(root.tags, "tags").map((value, i) => {
-            const field = `tags[${i}]`;
-            const row = record(value, field);
-            if (boolean(row.deleted, `${field}.deleted`)) {
-              return { id: string(row.id, `${field}.id`), deleted: true as const };
-            }
-            return { ...parseTag(row, field), deleted: false as const };
-          }),
-    articleTags:
-      root.articleTags === undefined
-        ? undefined
-        : array(root.articleTags, "articleTags").map((value, i) => {
-            const field = `articleTags[${i}]`;
-            const row = record(value, field);
-            if (boolean(row.deleted, `${field}.deleted`)) {
-              return { id: string(row.id, `${field}.id`), deleted: true as const };
-            }
-            return { ...parseArticleTag(row, field), deleted: false as const };
-          }),
+    settings: array(root.settings, "settings").map((value, i): Schemas["SyncSetting"] => {
+      const row = record(value, `settings[${i}]`);
+      const at = (field: string) => `settings[${i}].${field}`;
+      const deviceType = string(row.deviceType, at("deviceType"));
+      const name = string(row.name, at("name"));
+      if (boolean(row.deleted, at("deleted"))) return { deviceType, name, deleted: true };
+      // 値は JSON の値なら何でもよい（JSON として届いているので、形は確かめない）
+      return { deviceType, name, value: row.value, deleted: false };
+    }),
+    savedPages: array(root.savedPages, "savedPages").map((value, i): Schemas["SyncSavedPage"] => {
+      const field = `savedPages[${i}]`;
+      const row = record(value, field);
+      if (boolean(row.deleted, `${field}.deleted`)) {
+        return { id: savedId(row.id, `${field}.id`), deleted: true };
+      }
+      return { ...parseSavedPage(row, field), deleted: false };
+    }),
+    workspaces: array(root.workspaces, "workspaces").map((value, i): ParsedSyncWorkspace => {
+      const field = `workspaces[${i}]`;
+      const row = record(value, field);
+      const id = string(row.id, `${field}.id`);
+      if (boolean(row.deleted, `${field}.deleted`)) return { id, deleted: true };
+      return {
+        id,
+        name: string(row.name, `${field}.name`),
+        createdAt: time(row.createdAt, `${field}.createdAt`),
+        isDefault: boolean(row.isDefault, `${field}.isDefault`),
+        deleted: false,
+      };
+    }),
+    bells: array(root.bells, "bells").map((value, i): ParsedSyncBell => {
+      const field = `bells[${i}]`;
+      const row = record(value, field);
+      if (boolean(row.deleted, `${field}.deleted`)) {
+        return { id: string(row.id, `${field}.id`), deleted: true };
+      }
+      return { ...parseBell(row, field), deleted: false };
+    }),
+    tags: array(root.tags, "tags").map((value, i) => {
+      const field = `tags[${i}]`;
+      const row = record(value, field);
+      if (boolean(row.deleted, `${field}.deleted`)) {
+        return { id: string(row.id, `${field}.id`), deleted: true as const };
+      }
+      return { ...parseTag(row, field), deleted: false as const };
+    }),
+    articleTags: array(root.articleTags, "articleTags").map((value, i) => {
+      const field = `articleTags[${i}]`;
+      const row = record(value, field);
+      if (boolean(row.deleted, `${field}.deleted`)) {
+        return { id: string(row.id, `${field}.id`), deleted: true as const };
+      }
+      return { ...parseArticleTag(row, field), deleted: false as const };
+    }),
     cursor: string(root.cursor, "cursor"),
     hasMore: boolean(root.hasMore, "hasMore"),
     folders: array(root.folders, "folders").map((value, i): Schemas["SyncFolder"] => {
@@ -275,20 +256,16 @@ function parseSyncChanges(body: unknown): Omit<
         id: string(row.id, at("id")),
         url: string(row.url, at("url")),
         title: nullableString(row.title, at("title")),
-        displayName: optionalString(row.displayName, at("displayName")),
+        displayName: nullableString(row.displayName, at("displayName")),
         siteUrl: nullableString(row.siteUrl, at("siteUrl")),
         folderId: nullableString(row.folderId, at("folderId")),
-        ...(!deleted &&
-          root.workspaces !== undefined && {
-            workspaceId: nullableString(row.workspaceId, at("workspaceId")),
-            subscriptionId: string(row.subscriptionId, at("subscriptionId")),
-          }),
-        // 対応する前の sendo は配らない。ないことは、切り替えを出さない印に使う
-        ...(row.autoTagging !== undefined && {
+        ...(!deleted && {
+          workspaceId: nullableString(row.workspaceId, at("workspaceId")),
+          subscriptionId: string(row.subscriptionId, at("subscriptionId")),
           autoTagging: boolean(row.autoTagging, at("autoTagging")),
+          fetchState: parseFeedFetchState(row, `feeds[${i}]`),
         }),
-        ...fetchState(deleted ? undefined : parseFeedFetchState(row, `feeds[${i}]`)),
-        iconUrl: optionalString(row.iconUrl, at("iconUrl")),
+        iconUrl: nullableString(row.iconUrl, at("iconUrl")),
         createdAt: time(row.createdAt, at("createdAt")),
         deleted,
       };
@@ -306,15 +283,17 @@ function parseSyncChanges(body: unknown): Omit<
         title: nullableString(row.title, at("title")),
         summary: nullableString(row.summary, at("summary")),
         author: nullableString(row.author, at("author")),
-        thumbnailUrl: optionalString(row.thumbnailUrl, at("thumbnailUrl")),
-        // あとから足された項目。本文を配る前の版の sendo が相手なら、本文なし
-        hasContent:
-          row.hasContent === undefined ? false : boolean(row.hasContent, at("hasContent")),
+        thumbnailUrl: nullableString(row.thumbnailUrl, at("thumbnailUrl")),
+        hasContent: boolean(row.hasContent, at("hasContent")),
         publishedAt: time(row.publishedAt, at("publishedAt")),
         receivedAt: time(row.receivedAt, at("receivedAt")),
         readAt: nullableTime(row.readAt, at("readAt")),
         starredAt: nullableTime(row.starredAt, at("starredAt")),
-        translation: parseTranslation(row.translation),
+        // 項目は必ずある（訳さない記事は null）。中身は崩れていても止めない（parseTranslation）
+        translation:
+          row.translation === undefined
+            ? invalidField(at("translation"))
+            : parseTranslation(row.translation),
         deleted: false,
       };
     }),
@@ -325,14 +304,14 @@ function parseSyncChanges(body: unknown): Omit<
 const LANGUAGE_PATTERN = /^(?:[a-z]{2}|und)$/;
 
 /**
- * 記事の翻訳（あとから足された項目。sendo の docs/decisions/sync.md の 10）。翻訳に対応する前の
- * sendo（項目がない）と、翻訳の付かない記事（null）は、翻訳なし。
+ * 記事の翻訳（sendo の docs/decisions/sync.md の 10）。翻訳の付かない記事（null）は、翻訳なし。
  *
- * 翻訳はラベルと訳したタイトルにしか使わないので、形が崩れていても（知らない状態、読めない時刻など）
- * 同期は止めず、その記事を翻訳なしとして扱う。sendo が状態を足しても、古い reader が止まらない
+ * 翻訳はラベルと訳したタイトルにしか使わないので、形が崩れていても（知らない状態、読めない時刻、
+ * 訳し直しの印がないなど）同期は止めず、その記事を翻訳なしとして扱う。sendo が状態を足しても、
+ * 古い reader が止まらない
  */
 function parseTranslation(value: unknown): ParsedTranslation | null {
-  if (value === undefined || value === null) return null;
+  if (value === null) return null;
   if (typeof value !== "object" || Array.isArray(value)) return null;
   const row = value as Record<string, unknown>;
   const status = TRANSLATION_STATUSES.find((s) => s === row.status);
@@ -346,15 +325,14 @@ function parseTranslation(value: unknown): ParsedTranslation | null {
   ) {
     return null;
   }
-  // 訳し直しの印は、あとから足された項目。印に対応する前の sendo（項目がない）は、訳し直していない
-  if (retranslated !== undefined && typeof retranslated !== "boolean") return null;
+  if (typeof retranslated !== "boolean") return null;
   return {
     language,
     status,
     title,
     summary,
     translatedAt,
-    retranslated: retranslated === true,
+    retranslated,
     failure: parseTranslationFailure(failure),
     model: nonEmptyString(model),
     effort: nonEmptyString(effort),
@@ -362,10 +340,9 @@ function parseTranslation(value: unknown): ParsedTranslation | null {
 }
 
 /**
- * 訳したモデルと思考量（あとから足された項目。sendo の docs/decisions/translation.md の 18、この
- * reader の translation.md の 1）。ラベルに足すだけなので、条件に対応する前の sendo（項目がない）、
- * 文字でない値、空の文字は届かないもの（null）とし、翻訳のほかの項目は使う。知らない値（sendo が
- * モデルや思考量を足した）は捨てずに持ち、画面が届いたまま出す
+ * 訳したモデルと思考量（sendo の docs/decisions/translation.md の 18、この reader の translation.md の
+ * 1）。ラベルに足すだけなので、文字でない値と空の文字は届かないもの（null）とし、翻訳のほかの項目は
+ * 使う。知らない値（sendo がモデルや思考量を足した）は捨てずに持ち、画面が届いたまま出す
  */
 function nonEmptyString(value: unknown): string | null {
   return typeof value === "string" && value !== "" ? value : null;
@@ -377,13 +354,12 @@ type ParsedTranslation = Omit<Schemas["SyncArticleTranslation"] & object, "failu
 };
 
 /**
- * 訳せなかった理由（あとから足された項目。sendo の docs/decisions/translation.md の 17）。理由に
- * 対応する前の sendo（項目がない）は、理由なし。形が崩れていたら（文字列でない、など）、翻訳は残して
- * 理由だけをなしにする。知らない値（sendo が種類を足した）は捨てずに持ち、画面がそのほかの失敗と
- * して出す
+ * 訳せなかった理由（sendo の docs/decisions/translation.md の 17）。形が崩れていたら（文字列でない、
+ * など）、翻訳は残して理由だけをなしにする。知らない値（sendo が種類を足した）は捨てずに持ち、画面が
+ * そのほかの失敗として出す
  */
 function parseTranslationFailure(value: unknown): TranslationFailure | null {
-  if (value === undefined || value === null) return null;
+  if (value === null) return null;
   if (typeof value !== "object" || Array.isArray(value)) return null;
   const { kind, category, stage } = value as Record<string, unknown>;
   if (typeof kind !== "string" || typeof stage !== "string" || !isNullableString(category)) {
@@ -513,6 +489,10 @@ function invalid(field: string): ApiError {
   return new ApiError("server", `sendo の同期の応答の形が正しくない：${field}`);
 }
 
+function invalidField(field: string): never {
+  throw invalid(field);
+}
+
 function record(value: unknown, field: string): Record<string, unknown> {
   if (typeof value !== "object" || value === null || Array.isArray(value)) throw invalid(field);
   return value as Record<string, unknown>;
@@ -532,11 +512,6 @@ function nullableString(value: unknown, field: string): string | null {
   return value === null ? null : string(value, field);
 }
 
-/** あとから足された項目。まだ配っていない版の sendo が相手でも、同期を止めない（ないものは null） */
-function optionalString(value: unknown, field: string): string | null {
-  return value === undefined ? null : nullableString(value, field);
-}
-
 function boolean(value: unknown, field: string): boolean {
   if (typeof value !== "boolean") throw invalid(field);
   return value;
@@ -547,11 +522,6 @@ function time(value: unknown, field: string): string {
   const text = string(value, field);
   if (Number.isNaN(Date.parse(text))) throw invalid(field);
   return text;
-}
-
-/** 取得の状態の項目（受け取っていなければ、項目を省く）。消した印の行の取得の状態は使わない */
-function fetchState(state: FeedFetchState | undefined): { fetchState?: FeedFetchState } {
-  return state === undefined ? {} : { fetchState: state };
 }
 
 function nullableTime(value: unknown, field: string): string | null {

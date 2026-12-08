@@ -100,7 +100,6 @@ export class SyncScheduler {
         if (error.code === "workspace_not_empty") workspaceError = "not_empty";
         if (error.code === "workspace_exists") workspaceError = "exists";
         if (error.code === "workspace_is_default") workspaceError = "is_default";
-        if (error.code === "workspace_default_unavailable") workspaceError = "default_unavailable";
         if (op.kind === "setDefaultWorkspace" && error.kind === "not_found") {
           workspaceError = "default_target_missing";
         }

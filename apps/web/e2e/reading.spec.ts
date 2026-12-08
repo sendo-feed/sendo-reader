@@ -62,7 +62,6 @@ test("Google でログインし、記事を読んで、スターを付ける", a
 
 test("フィードを探して購読し、フォルダに入れる", async ({ page, context }) => {
   const server = new FakeSendo();
-  server.workspacesSupported = true;
   const workspace = server.createWorkspace("default");
   server.discoverable.set("https://blog.example/", [
     { url: "https://blog.example/feed.xml", title: "記事" },

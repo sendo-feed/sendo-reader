@@ -6,8 +6,6 @@ test("Chrome のブックマークレットから候補を見つけてフィー�
   context,
 }) => {
   const server = new FakeSendo();
-  server.workspacesSupported = true;
-  server.defaultWorkspaceOnSubscribe = true;
   server.createWorkspace("default");
   const workspace = server.createWorkspace("personal");
   server.setDefaultWorkspace(workspace.id);

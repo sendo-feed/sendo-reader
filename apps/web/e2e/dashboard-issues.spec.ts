@@ -419,7 +419,6 @@ test("ワークスペースを選ぶと範囲の ID を付けて読み、All で
   page,
 }) => {
   const server = new FakeSendo();
-  server.workspacesSupported = true;
   const work = server.createWorkspace("Public");
   server.createWorkspace("Personal");
   await open(page, server);
@@ -456,7 +455,6 @@ test("ワークスペースを選ぶと範囲の ID を付けて読み、All で
 
 test("購読を移す操作が残っている間は読まず、送り終えたら読む", async ({ page }) => {
   const server = new FakeSendo();
-  server.workspacesSupported = true;
   const work = server.createWorkspace("Public");
   const home = server.createWorkspace("Personal");
   const feed = server.subscribe({
@@ -554,8 +552,6 @@ test("Issues のタブに焦点があるときに 404 を受けたら、焦点�
 /** 移転先の候補を持つ止まった購読（ワークスペースの範囲を選んだ端末で出す） */
 function relocated(options: { workspace: boolean }) {
   const server = new FakeSendo();
-  server.workspacesSupported = true;
-  server.defaultWorkspaceOnSubscribe = true;
   const work = server.createWorkspace("Public");
   const home = server.createWorkspace("Personal");
   server.setDefaultWorkspace(home.id);
@@ -653,20 +649,6 @@ test("元の購読が未割り当てなら、所属を指定せずに足す（se
     (feed) => feed.url === "https://new.example/feed.xml",
   );
   expect(added?.workspaceId).toBe(home.id);
-});
-
-test("所属先の省略に対応していない sendo では、未割り当ての購読の候補を足さずに行に失敗の文を出す", async ({
-  page,
-}) => {
-  const { server } = relocated({ workspace: false });
-  server.defaultWorkspaceOnSubscribe = false;
-  await open(page, server, "/dashboard?tab=issues");
-  const row = issueRow(page, "Moved blog");
-  const requests = server.subscribeRequests.length;
-  await row.getByRole("button", { name: "Subscribe: Moved blog", exact: true }).click();
-  await expect(row.getByRole("alert")).not.toBeEmpty();
-  await expect(row.getByText("Subscribed", { exact: true })).toHaveCount(0);
-  expect(server.subscribeRequests).toHaveLength(requests);
 });
 
 test("足した購読の実際の所属が今の範囲の外なら知らせる", async ({ page }) => {

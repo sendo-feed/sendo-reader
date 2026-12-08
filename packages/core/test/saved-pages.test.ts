@@ -1,13 +1,12 @@
 import { expect, test } from "vitest";
 import { ReaderCore } from "../src";
-import { openMemoryDb, setup } from "./helpers";
+import { forgetCursorPositions, openMemoryDb, setup } from "./helpers";
 
 test("オフラインで保存し、同期した端末と新しい端末にも保存と解除が届く", async () => {
-  const { server, core } = await setup();
-  // 保存を配る前のカーソルを持った端末でも、保存の差分が届く。
-  server.savedPagesSupported = false;
+  const { server, core, db } = await setup();
   await core.sync();
-  server.savedPagesSupported = true;
+  // 保存を頼む前の版の reader が残したカーソル（保存の位置がない）を持った端末でも、保存の差分が届く
+  await forgetCursorPositions(db, ["savedPages"]);
   const other = await ReaderCore.open({
     db: await openMemoryDb(),
     baseUrl: "https://sendo.test/api/v1",

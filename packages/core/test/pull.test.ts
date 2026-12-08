@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { ApiError, ReaderCore } from "../src";
-import { DAY, openMemoryDb, setup } from "./helpers";
+import { DAY, EMPTY_SYNC_PAGE, openMemoryDb, setup } from "./helpers";
 
 const ids = (rows: { id: string }[]) => rows.map((row) => row.id).sort();
 
@@ -258,6 +258,10 @@ describe("変更の通知", () => {
     const changes: string[][] = [];
     core.onChange((tables) => changes.push([...tables].sort()));
 
+    // 最初の同期では、ワークスペースと自動のタグを付けないが使えるようになったことを知らせる
+    await core.sync();
+    expect(changes).toEqual([["feeds", "workspaces"]]);
+    changes.length = 0;
     await core.sync();
     expect(changes).toEqual([]);
 
@@ -304,7 +308,7 @@ describe("フォルダの削除の通知と、応答の形", () => {
 
   test("応答の形が違えば server として失敗し、手元は変えない", async () => {
     const { core } = await setup({ signIn: false });
-    const bad = await setupWithResponse({ cursor: "c", hasMore: false, folders: [{ id: 1 }] });
+    const bad = await setupWithResponse({ ...EMPTY_SYNC_PAGE, folders: [{ id: 1 }] });
     const error = await bad.sync().catch((e: unknown) => e);
     expect((error as ApiError).kind).toBe("server");
     expect((error as ApiError).message).toContain("folders[0].id");

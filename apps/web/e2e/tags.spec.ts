@@ -275,7 +275,6 @@ test.describe("サイドバーのタグの箱", () => {
     context,
   }) => {
     const server = new FakeSendo();
-    server.workspacesSupported = true;
     const work = server.createWorkspace("Work");
     const home = server.createWorkspace("Home");
     const misc = server.createWorkspace("Misc");

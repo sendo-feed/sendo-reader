@@ -145,16 +145,6 @@ describe("同期で届いた取得の状態", () => {
       relocationCandidate: null,
     });
   });
-
-  test("配る前の sendo からは受け取らず、GET /feeds で確かめるのはセッションに 1 回", async () => {
-    const { server, core } = await setup();
-    server.fetchStateSupported = false;
-    const feed = server.subscribe({ url: "https://a.example/feed" });
-    await core.sync();
-    await core.sync();
-    expect(await feedById(core, feed.id)).not.toHaveProperty("fetchState");
-    expect(feedListRequests(server)).toBe(1);
-  });
 });
 
 /**
@@ -164,7 +154,10 @@ describe("同期で届いた取得の状態", () => {
 async function previousVersionDb(server: FakeSendo): Promise<Database> {
   const db = await openMemoryDb();
   await migrate(db, BEFORE_FETCH_STATE);
-  const response = await server.fetch("https://sendo.test/api/v1/sync");
+  // 前の版の reader も、今と同じ項目を頼んでいた（頼まない表の位置のないカーソルだと、sendo は購読を送り直す）
+  const response = await server.fetch(
+    "https://sendo.test/api/v1/sync?includeSaved=true&includeWorkspaces=true&includeBells=true&includeTags=true",
+  );
   const page = (await response.json()) as {
     cursor: string;
     feeds: { id: string; url: string; title: string | null }[];
@@ -173,6 +166,11 @@ async function previousVersionDb(server: FakeSendo): Promise<Database> {
     JSON.stringify(USER),
     page.cursor,
   ]);
+  // 前の版でも、同期を受けたら置いていた印
+  await db.run(
+    `insert into settings (key, value) values ('sync.autoTaggingAvailable', '1'),
+       ('sync.workspacesAvailable', '1'), ('sync.defaultWorkspaceOnSubscribe', '1')`,
+  );
   for (const feed of page.feeds) {
     await db.run(
       "insert into feeds (id, url, title, created_at, auto_tagging) values (?, ?, ?, 1, 1)",

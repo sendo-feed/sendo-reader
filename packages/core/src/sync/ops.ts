@@ -2,16 +2,10 @@ import { ApiError, errorFromBody, type SendoApi } from "../api/client";
 import { toArticleTag, toBell, toSavedPage } from "../api/sync-contract";
 import type { BellTarget } from "../bells";
 import type { Executor } from "../db/database";
-import { setAutoTaggingAvailable } from "../db/feeds";
 import { getSetting, setSetting } from "../db/settings";
 import { requestResync } from "../db/synced";
 import { putSyncedSetting, removeSyncedSetting } from "../db/synced-settings";
-import {
-  effectiveWorkspaceDefault,
-  putWorkspace,
-  putWorkspaceDefault,
-  setWorkspacesAvailable,
-} from "../db/workspaces";
+import { effectiveWorkspaceDefault, putWorkspace, putWorkspaceDefault } from "../db/workspaces";
 import type { ArticleTag, Bell, DeviceType, JsonValue, SavedPage, SettingItem } from "../models";
 import { MAX_SETTINGS_PER_REQUEST } from "../settings";
 
@@ -105,7 +99,7 @@ export type WorkspaceOperation =
   | { kind: "createWorkspace"; workspaceId: string; name: string; at: number }
   | { kind: "renameWorkspace"; workspaceId: string; name: string }
   | { kind: "setDefaultWorkspace"; workspaceId: string }
-  | { kind: "deleteWorkspace"; workspaceId: string; requireDefaultSupport?: true }
+  | { kind: "deleteWorkspace"; workspaceId: string }
   | {
       kind: "moveFeedToWorkspace";
       feedId: string;
@@ -465,29 +459,13 @@ export type SendResult = {
   articleTag?: ArticleTag;
 };
 
+/** sendo の今のデフォルトのワークスペースの ID（GET /workspaces）。デフォルトの印の付いた項目がなければ null */
 export async function readWorkspaceDefault(
   api: SendoApi,
   signal?: AbortSignal,
 ): Promise<string | null> {
-  try {
-    const { items } = check(await api.client(signal).GET("/workspaces"));
-    return items.find((workspace) => workspace.isDefault === true)?.id ?? null;
-  } catch (error) {
-    if (error instanceof ApiError && error.kind === "not_found") return null;
-    throw error;
-  }
-}
-
-// キューに積んだあとで旧 Sendo に戻った場合も、デフォルトを前提にした書き込みは送らない。
-async function requireWorkspaceDefault(api: SendoApi, signal: AbortSignal): Promise<void> {
-  if ((await readWorkspaceDefault(api, signal)) === null) {
-    throw new ApiError(
-      "invalid",
-      "デフォルトに対応した Sendo と同期してください",
-      400,
-      "workspace_default_unavailable",
-    );
-  }
+  const { items } = check(await api.client(signal).GET("/workspaces"));
+  return items.find((workspace) => workspace.isDefault === true)?.id ?? null;
 }
 
 /** 操作を sendo に送る。失敗したら ApiError を投げる。signal で中断する（ログアウトなど） */
@@ -595,22 +573,12 @@ export async function send(api: SendoApi, op: Operation, signal: AbortSignal): P
       return {};
     case "setFeedAutoTagging": {
       // 今と同じ値なら、sendo は変更番号を進めない（何度送っても同じ）
-      const data = check(
+      check(
         await client.PATCH("/feeds/{id}", {
           params: { path: { id: op.feedId } },
           body: { autoTagging: op.autoTagging },
         }),
       );
-      // 対応する前の sendo は、ほかの項目のない本文を 400 で断る（undo が、選べないことを手元に
-      // 置く）。念のため、受け付けても値が返らなければ、同じく断られたものとして戻す
-      if (typeof (data?.feed as { autoTagging?: unknown } | undefined)?.autoTagging !== "boolean") {
-        throw new ApiError(
-          "invalid",
-          "接続先の Sendo は、自動のタグを付けない設定に対応していません",
-          400,
-          "auto_tagging_unavailable",
-        );
-      }
       return {};
     }
     case "createWorkspace":
@@ -625,7 +593,6 @@ export async function send(api: SendoApi, op: Operation, signal: AbortSignal): P
       );
       return {};
     case "setDefaultWorkspace":
-      await requireWorkspaceDefault(api, signal);
       check(
         await client.PATCH("/workspaces/{id}", {
           params: { path: { id: op.workspaceId } },
@@ -634,7 +601,6 @@ export async function send(api: SendoApi, op: Operation, signal: AbortSignal): P
       );
       return {};
     case "deleteWorkspace":
-      if (op.requireDefaultSupport) await requireWorkspaceDefault(api, signal);
       check(await client.DELETE("/workspaces/{id}", { params: { path: { id: op.workspaceId } } }));
       return {};
     case "moveFeedToWorkspace":
@@ -791,14 +757,10 @@ export async function undo(
         } else if (op.kind === "moveFeed") {
           await tx.run("update feeds set folder_id = ? where id = ?", [feed.folderId, feed.id]);
         } else if (op.kind === "setFeedAutoTagging") {
-          // 対応する前の sendo は配らない（生成した型では必ずある）。なければ、付けるとして扱い、
-          // 切り替えを出さない
-          const value: unknown = (feed as { autoTagging?: unknown }).autoTagging;
           await tx.run("update feeds set auto_tagging = ? where id = ?", [
-            typeof value === "boolean" ? (value ? 1 : 0) : null,
+            feed.autoTagging ? 1 : 0,
             feed.id,
           ]);
-          if (typeof value !== "boolean") await setAutoTaggingAvailable(tx, false);
         } else {
           await tx.run("update feeds set display_name = ? where id = ?", [
             feed.displayName ?? null,
@@ -811,31 +773,21 @@ export async function undo(
     case "createWorkspace":
     case "renameWorkspace":
     case "deleteWorkspace": {
-      try {
-        const { items } = check(await api.client(signal).GET("/workspaces"));
-        const current = items.find((workspace) => workspace.id === op.workspaceId);
-        await write(async (tx) => {
-          if (current === undefined) {
-            await tx.run("delete from workspaces where id = ?", [op.workspaceId]);
-            // 失効した移動を取り除き、その後で有効な未送信操作を重ね直す。
-            await tx.run(
-              "update feeds set workspace_id = synced_workspace_id where workspace_id = ?",
-              [op.workspaceId],
-            );
-          } else {
-            await putWorkspace(tx, { ...current, createdAt: Date.parse(current.createdAt) });
-          }
-          await putWorkspaceDefault(tx, items.find((workspace) => workspace.isDefault)?.id ?? null);
-        });
-      } catch (failure) {
-        if (!(failure instanceof ApiError && failure.kind === "not_found")) throw failure;
-        // 対応前の Sendo に戻った場合、表示範囲を広げずに再同期する。
-        await write(async (tx) => {
-          await setWorkspacesAvailable(tx, false);
-          await putWorkspaceDefault(tx, null);
-          await requestResync(tx);
-        });
-      }
+      const { items } = check(await api.client(signal).GET("/workspaces"));
+      const current = items.find((workspace) => workspace.id === op.workspaceId);
+      await write(async (tx) => {
+        if (current === undefined) {
+          await tx.run("delete from workspaces where id = ?", [op.workspaceId]);
+          // 失効した移動を取り除き、その後で有効な未送信操作を重ね直す。
+          await tx.run(
+            "update feeds set workspace_id = synced_workspace_id where workspace_id = ?",
+            [op.workspaceId],
+          );
+        } else {
+          await putWorkspace(tx, { ...current, createdAt: Date.parse(current.createdAt) });
+        }
+        await putWorkspaceDefault(tx, items.find((workspace) => workspace.isDefault)?.id ?? null);
+      });
       return;
     }
     case "setDefaultWorkspace":
@@ -867,19 +819,11 @@ export async function undo(
     case "setSettings": {
       // 手元には、置き換える前の値がない。sendo の今の値を読み、この操作が触った項目を置き直す
       // （名前の形や値の大きさで断られた、項目の数や合計の上限を超えた。settings.md の 7）
-      let items: { name: string; value?: unknown }[];
-      try {
-        items = check(
-          await api.client(signal).GET("/settings/{deviceType}", {
-            params: { path: { deviceType: op.deviceType } },
-          }),
-        ).items;
-      } catch (failure) {
-        // 届かなかったら、戻さずに残す（次の同期でやり直す）。読むこと自体を断られたら
-        // （設定を配る前の版の sendo）、戻す先が分からないので、手元はそのままにして捨てる
-        if (failure instanceof ApiError && !isRetryable(failure)) return;
-        throw failure;
-      }
+      const { items } = check(
+        await api.client(signal).GET("/settings/{deviceType}", {
+          params: { path: { deviceType: op.deviceType } },
+        }),
+      );
       const current = new Map(items.map((item) => [item.name, item.value]));
       await write(async (tx) => {
         for (const name of [...op.put.map((item) => item.name), ...op.remove]) {

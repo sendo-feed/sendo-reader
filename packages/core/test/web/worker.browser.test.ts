@@ -137,7 +137,6 @@ describe("1 つのタブ", () => {
 
   test("候補への操作は、タグにする操作が成功したときだけ、送り終えたあとに同期を頼む", async () => {
     const { server, open, signIn } = world();
-    server.tagsSupported = true;
     server.subscribe({ url: "https://example.com/feed.xml" });
     const { client } = open();
     await signIn({ client } as Tab);
@@ -182,7 +181,6 @@ describe("1 つのタブ", () => {
 
   test("名前と説明を打ってタグを作ったら、作れたときだけ（201 でも 200 でも）同期を頼む", async () => {
     const { server, open, signIn } = world();
-    server.tagsSupported = true;
     server.subscribe({ url: "https://example.com/feed.xml" });
     const { client } = open();
     await signIn({ client } as Tab);
@@ -217,7 +215,6 @@ describe("1 つのタブ", () => {
 
   test("タグを候補に戻したら、戻せたときだけ同期を頼み、同期で手元からタグが消える", async () => {
     const { server, open, signIn } = world();
-    server.tagsSupported = true;
     server.subscribe({ url: "https://example.com/feed.xml" });
     const go = server.addTag("Go");
     const { client } = open();
@@ -419,7 +416,6 @@ describe("手元の DB を消したとき", () => {
 
   test("名前からタグを作る前に別のユーザーと分かったら、作らずに手元を消し、同期してそのユーザーを画面に知らせる", async () => {
     const { server, open, signIn } = world();
-    server.tagsSupported = true;
     const tab = open();
     await signIn(tab);
     await tab.client.syncNow();
@@ -435,7 +431,6 @@ describe("手元の DB を消したとき", () => {
 
   test("タグを候補に戻す前に別のユーザーと分かったら、消さずに手元を消し、同期してそのユーザーを画面に知らせる", async () => {
     const { server, open, signIn } = world();
-    server.tagsSupported = true;
     const go = server.addTag("Go");
     const tab = open();
     await signIn(tab);
@@ -508,7 +503,6 @@ describe("代表が名乗り直したときと、代表が替わったとき", (
 
   test("ワークスペースを作った代表が応答前に閉じても、同じ ID でやり直す", async () => {
     const { server, open, signIn } = world();
-    server.workspacesSupported = true;
     const first = open();
     await signIn(first);
     await first.client.syncNow();

@@ -3,7 +3,7 @@ import { ReaderCore } from "../src";
 import { CONFIRMED_WORKSPACE_DEFAULT_KEY } from "../src/db/workspaces";
 import { getCompleteCursor } from "../src/sync/pull";
 import { FakeSendo } from "./fake-sendo";
-import { openMemoryDb } from "./helpers";
+import { EMPTY_SYNC_PAGE, openMemoryDb } from "./helpers";
 
 const DEFAULT = "72d91742-2fcd-442c-87f1-4457515824cd";
 const PRIVATE = "59d6d826-6f13-4f11-ba93-5778592ffb16";
@@ -12,24 +12,31 @@ const FEED = {
   id: "feed-1",
   url: "https://example.com/feed",
   title: null,
+  displayName: null,
   siteUrl: null,
   folderId: null,
+  iconUrl: null,
+  autoTagging: true,
+  status: "active",
+  lastErrorCode: null,
+  relocationCandidate: null,
   createdAt: "2026-11-25T00:00:00Z",
   deleted: false,
 };
-const workspace = (id: string, name: string) => ({
+const workspace = (id: string, name: string, isDefault = false) => ({
   id,
   name,
   createdAt: FEED.createdAt,
+  isDefault,
   deleted: false,
 });
 
 async function setup() {
   const db = await openMemoryDb();
-  const legacy = new FakeSendo();
-  legacy.signInAs();
+  const fake = new FakeSendo();
+  fake.signInAs();
   const server = {
-    fetch: legacy.fetch,
+    fetch: fake.fetch,
   };
   const core = await ReaderCore.open({
     db,
@@ -37,71 +44,30 @@ async function setup() {
     fetch: (input, init) => server.fetch(input, init),
   });
   await core.restoreSession();
-  return { core, db, legacy, server };
+  return { core, db, fake, server };
 }
 
-test("差分が空でも購読先の省略への対応を検出し、サーバーが書き込んだ所属を受け取る", async () => {
-  const { core, legacy } = await setup();
-  legacy.workspacesSupported = true;
-  legacy.createWorkspace("default", DEFAULT);
-  legacy.createWorkspace("Personal", PRIVATE);
-  legacy.setDefaultWorkspace(DEFAULT);
-  await core.sync();
+test("購読先を省くと、サーバーがデフォルトに入れた所属を受け取る", async () => {
+  const { core, fake } = await setup();
+  fake.createWorkspace("default", DEFAULT);
+  fake.createWorkspace("Personal", PRIVATE);
+  fake.setDefaultWorkspace(DEFAULT);
   expect((await core.workspaceData()).defaultWorkspaceOnSubscribe).toBe(false);
-  legacy.defaultWorkspaceOnSubscribe = true;
   await core.sync();
   expect((await core.workspaceData()).defaultWorkspaceOnSubscribe).toBe(true);
 
-  legacy.fetchable.set(FEED.url, "Blog");
-  legacy.setDefaultWorkspace(PRIVATE);
+  fake.fetchable.set(FEED.url, "Blog");
+  fake.setDefaultWorkspace(PRIVATE);
   const feed = await core.subscribe(FEED.url, null, { useDefault: true });
-  expect(legacy.subscribeRequests).toEqual([{ url: FEED.url, folderId: null }]);
+  expect(fake.subscribeRequests).toEqual([{ url: FEED.url, folderId: null }]);
   expect(feed?.workspaceId).toBe(PRIVATE);
 });
 
-test.each([true, false])(
-  "旧 Sendo に戻ったら購読先の省略を送らない（ワークスペース対応: %s）",
-  async (withWorkspaces) => {
-    const { core, legacy } = await setup();
-    legacy.workspacesSupported = true;
-    legacy.defaultWorkspaceOnSubscribe = true;
-    legacy.createWorkspace("default", DEFAULT);
-    legacy.createWorkspace("Personal", PRIVATE);
-    legacy.setDefaultWorkspace(DEFAULT);
-    legacy.fetchable.set(FEED.url, "Blog");
-    await core.sync();
-    expect((await core.workspaceData()).defaultWorkspaceOnSubscribe).toBe(true);
-
-    legacy.defaultWorkspaceOnSubscribe = false;
-    legacy.workspacesSupported = withWorkspaces;
-    await expect(core.subscribe(FEED.url, null, { useDefault: true })).rejects.toMatchObject({
-      code: withWorkspaces
-        ? "workspace_default_on_subscribe_unavailable"
-        : "workspaces_unavailable",
-    });
-    expect(legacy.subscribeRequests).toEqual([]);
-    expect((await core.workspaceData()).defaultWorkspaceOnSubscribe).toBe(false);
-    if (!withWorkspaces) {
-      await expect(core.subscribe(FEED.url, null, PRIVATE)).rejects.toMatchObject({
-        code: "workspaces_unavailable",
-      });
-      expect(legacy.subscribeRequests).toEqual([]);
-      return;
-    }
-    const feed = await core.subscribe(FEED.url, null, PRIVATE);
-    expect(legacy.subscribeRequests).toEqual([
-      { url: FEED.url, folderId: null, workspaceId: PRIVATE },
-    ]);
-    expect(feed?.workspaceId).toBe(PRIVATE);
-  },
-);
-
 test("デフォルト対応前の Reader のカーソルと一覧を引き継いでも、現在の印を補える", async () => {
-  const { core, db, legacy } = await setup();
-  legacy.workspacesSupported = true;
-  legacy.createWorkspace("default", DEFAULT);
-  legacy.createWorkspace("Personal", PRIVATE);
-  legacy.setDefaultWorkspace(PRIVATE);
+  const { core, db, fake } = await setup();
+  fake.createWorkspace("default", DEFAULT);
+  fake.createWorkspace("Personal", PRIVATE);
+  fake.setDefaultWorkspace(PRIVATE);
   await core.sync();
   const cursor = await getCompleteCursor(db);
   // この印を保存しなかった版の Reader が同じカーソルまで取得した状態。
@@ -114,24 +80,23 @@ test("デフォルト対応前の Reader のカーソルと一覧を引き継い
   expect(
     (await core.listWorkspaces()).filter((item) => item.isDefault).map((item) => item.id),
   ).toEqual([PRIVATE]);
-  expect(legacy.requests).toContain("GET /workspaces");
+  expect(fake.requests).toContain("GET /workspaces");
 });
 
 test.each([false, true])(
   "切り替えの差分の途中で切断しても、全ページが届くまで確定した印を保つ（旧項目の削除: %s）",
   async (deletePrevious) => {
-    const { core, db, legacy, server } = await setup();
-    legacy.workspacesSupported = true;
-    legacy.createWorkspace("default", DEFAULT);
-    legacy.createWorkspace("Personal", PRIVATE);
-    legacy.setDefaultWorkspace(DEFAULT);
+    const { core, db, fake, server } = await setup();
+    fake.createWorkspace("default", DEFAULT);
+    fake.createWorkspace("Personal", PRIVATE);
+    fake.setDefaultWorkspace(DEFAULT);
     await core.sync();
     const cursor = await getCompleteCursor(db);
     let online = false;
     server.fetch = async (input, init) => {
       const url = new URL((input as Request).url);
-      if (!url.pathname.endsWith("/sync")) return legacy.fetch(input, init);
-      const base = { folders: [], feeds: [], articles: [] };
+      if (!url.pathname.endsWith("/sync")) return fake.fetch(input, init);
+      const base = EMPTY_SYNC_PAGE;
       if (url.searchParams.get("cursor") === cursor) {
         return Response.json({
           ...base,
@@ -175,11 +140,10 @@ test.each([false, true])(
 );
 
 test("デフォルトを手元で切り替え、接続が戻ったら空の旧デフォルトの削除より先に送る", async () => {
-  const { core, legacy } = await setup();
-  legacy.workspacesSupported = true;
-  const initial = legacy.createWorkspace("default", DEFAULT);
-  legacy.createWorkspace("Personal", PRIVATE);
-  legacy.setDefaultWorkspace(DEFAULT);
+  const { core, fake } = await setup();
+  const initial = fake.createWorkspace("default", DEFAULT);
+  fake.createWorkspace("Personal", PRIVATE);
+  fake.setDefaultWorkspace(DEFAULT);
   await core.sync();
   await expect(core.deleteWorkspace(DEFAULT)).rejects.toMatchObject({
     code: "workspace_is_default",
@@ -192,25 +156,24 @@ test("デフォルトを手元で切り替え、接続が戻ったら空の旧�
     ]),
   );
   await core.deleteWorkspace(DEFAULT);
-  legacy.failNext("network");
+  fake.failNext("network");
   await expect(core.sync()).rejects.toMatchObject({ kind: "network" });
-  expect(legacy.workspaceDefaultId).toBe(DEFAULT);
+  expect(fake.workspaceDefaultId).toBe(DEFAULT);
   expect(await core.countPending()).toBe(2);
   await core.sync();
-  expect(legacy.workspaceDefaultId).toBe(PRIVATE);
+  expect(fake.workspaceDefaultId).toBe(PRIVATE);
   expect(initial.deletedAt).not.toBeNull();
   expect(await core.countPending()).toBe(0);
   expect(await core.listWorkspaces()).toMatchObject([{ id: PRIVATE, isDefault: true }]);
 });
 
 test("別端末でデフォルトになった項目の削除を拒否されたら、復元して印を揃える", async () => {
-  const { core, legacy } = await setup();
-  legacy.workspacesSupported = true;
-  legacy.createWorkspace("default", DEFAULT);
-  legacy.createWorkspace("Personal", PRIVATE);
-  legacy.setDefaultWorkspace(DEFAULT);
+  const { core, fake } = await setup();
+  fake.createWorkspace("default", DEFAULT);
+  fake.createWorkspace("Personal", PRIVATE);
+  fake.setDefaultWorkspace(DEFAULT);
   await core.sync();
-  legacy.setDefaultWorkspace(PRIVATE);
+  fake.setDefaultWorkspace(PRIVATE);
   await core.deleteWorkspace(PRIVATE);
   expect(await core.listWorkspaces()).toMatchObject([{ id: DEFAULT, isDefault: true }]);
   const result = await core.sync();
@@ -223,23 +186,22 @@ test("別端末でデフォルトになった項目の削除を拒否された�
 test.each(["workspace_is_default", "workspace_not_empty"])(
   "削除拒否後に通信が切れても、拒否された削除を再送しない（%s）",
   async (code) => {
-    const { core, legacy, server } = await setup();
-    legacy.workspacesSupported = true;
-    legacy.createWorkspace("default", DEFAULT);
-    const personal = legacy.createWorkspace("Personal", PRIVATE);
-    legacy.setDefaultWorkspace(DEFAULT);
+    const { core, fake, server } = await setup();
+    fake.createWorkspace("default", DEFAULT);
+    const personal = fake.createWorkspace("Personal", PRIVATE);
+    fake.setDefaultWorkspace(DEFAULT);
     await core.sync();
     const member =
       code === "workspace_not_empty"
-        ? legacy.subscribe({ url: FEED.url, workspaceId: PRIVATE })
+        ? fake.subscribe({ url: FEED.url, workspaceId: PRIVATE })
         : null;
-    if (member === null) legacy.setDefaultWorkspace(PRIVATE);
+    if (member === null) fake.setDefaultWorkspace(PRIVATE);
     await core.deleteWorkspace(PRIVATE);
     let rejected = false;
     server.fetch = async (input, init) => {
       const request = input as Request;
       if (rejected) throw new TypeError("offline");
-      const response = await legacy.fetch(input, init);
+      const response = await fake.fetch(input, init);
       if (request.method === "DELETE") {
         expect(response.status).toBe(409);
         expect(await response.clone().json()).toMatchObject({ error: { code } });
@@ -252,99 +214,58 @@ test.each(["workspace_is_default", "workspace_not_empty"])(
     expect((await core.listWorkspaces()).find((item) => item.id === PRIVATE)).toMatchObject({
       isDefault: member === null,
     });
-    server.fetch = legacy.fetch;
-    if (member === null) legacy.setDefaultWorkspace(DEFAULT);
-    else legacy.unsubscribe(member.id);
+    server.fetch = fake.fetch;
+    if (member === null) fake.setDefaultWorkspace(DEFAULT);
+    else fake.unsubscribe(member.id);
     await core.sync();
     expect(personal.deletedAt).toBeNull();
   },
 );
 
 test("切り替えが拒否されても、後から積んだ切り替えは表示とキューに残す", async () => {
-  const { core, legacy, server } = await setup();
-  legacy.workspacesSupported = true;
-  legacy.createWorkspace("default", DEFAULT);
-  const removed = legacy.createWorkspace("Personal", PRIVATE);
-  const reading = legacy.createWorkspace("Reading");
-  legacy.setDefaultWorkspace(DEFAULT);
+  const { core, fake, server } = await setup();
+  fake.createWorkspace("default", DEFAULT);
+  const removed = fake.createWorkspace("Personal", PRIVATE);
+  const reading = fake.createWorkspace("Reading");
+  fake.setDefaultWorkspace(DEFAULT);
   await core.sync();
   await core.setDefaultWorkspace(PRIVATE);
   await core.setDefaultWorkspace(reading.id);
-  removed.deletedAt = legacy.now;
+  removed.deletedAt = fake.now;
   let readingOnline = false;
   server.fetch = async (input, init) => {
     const request = input as Request;
     if (request.method === "PATCH" && request.url.endsWith(reading.id) && !readingOnline) {
       throw new TypeError("offline");
     }
-    return legacy.fetch(input, init);
+    return fake.fetch(input, init);
   };
   await expect(core.sync()).rejects.toMatchObject({ kind: "network" });
   expect(await core.countPending()).toBe(1);
   expect(
     (await core.listWorkspaces()).filter((item) => item.isDefault).map((item) => item.id),
   ).toEqual([reading.id]);
-  expect(legacy.workspaceDefaultId).toBe(DEFAULT);
+  expect(fake.workspaceDefaultId).toBe(DEFAULT);
   readingOnline = true;
   await core.sync();
-  expect(legacy.workspaceDefaultId).toBe(reading.id);
-});
-
-test("ワークスペースだけに対応した Sendo ではデフォルト設定を送らない", async () => {
-  const { core, legacy } = await setup();
-  legacy.workspacesSupported = true;
-  legacy.createWorkspace("default", DEFAULT);
-  legacy.createWorkspace("Personal", PRIVATE);
-  await core.sync();
-  await expect(core.setDefaultWorkspace(PRIVATE)).rejects.toMatchObject({
-    code: "workspace_default_unavailable",
-  });
-  expect(await core.countPending()).toBe(0);
-  await core.deleteWorkspace(PRIVATE);
-  await core.sync();
-  expect(legacy.requests).not.toContain(`PATCH /workspaces/${PRIVATE}`);
-  expect(legacy.requests).toContain(`DELETE /workspaces/${PRIVATE}`);
-});
-
-test("デフォルト非対応の Sendo に戻ったら、切り替えとそれに続く削除を送らない", async () => {
-  const { core, legacy } = await setup();
-  legacy.workspacesSupported = true;
-  legacy.createWorkspace("default", DEFAULT);
-  legacy.createWorkspace("Personal", PRIVATE);
-  legacy.setDefaultWorkspace(DEFAULT);
-  await core.sync();
-  await core.setDefaultWorkspace(PRIVATE);
-  await core.deleteWorkspace(DEFAULT);
-  legacy.workspaceDefaultId = null;
-  const result = await core.sync();
-  expect(result.push.rejected).toMatchObject([
-    { error: { code: "workspace_default_unavailable" } },
-    { error: { code: "workspace_default_unavailable" } },
-  ]);
-  expect(legacy.requests).not.toContain(`PATCH /workspaces/${PRIVATE}`);
-  expect(legacy.requests).not.toContain(`DELETE /workspaces/${DEFAULT}`);
-  expect((await core.listWorkspaces()).every((item) => item.isDefault === undefined)).toBe(true);
-  legacy.workspaceDefaultId = DEFAULT;
-  await core.sync();
-  expect((await core.listWorkspaces()).find((item) => item.id === DEFAULT)?.isDefault).toBe(true);
+  expect(fake.workspaceDefaultId).toBe(reading.id);
 });
 
 test("デフォルトの切り替えが拒否されたら、未送信の削除で現在のデフォルトを隠さない", async () => {
-  const { core, legacy, server } = await setup();
-  legacy.workspacesSupported = true;
-  legacy.createWorkspace("default", DEFAULT);
-  const removed = legacy.createWorkspace("Personal", PRIVATE);
-  legacy.setDefaultWorkspace(DEFAULT);
+  const { core, fake, server } = await setup();
+  fake.createWorkspace("default", DEFAULT);
+  const removed = fake.createWorkspace("Personal", PRIVATE);
+  fake.setDefaultWorkspace(DEFAULT);
   await core.sync();
   await core.setDefaultWorkspace(PRIVATE);
   await core.deleteWorkspace(DEFAULT);
   expect(await core.listWorkspaces()).toMatchObject([{ id: PRIVATE, isDefault: true }]);
-  removed.deletedAt = legacy.now;
+  removed.deletedAt = fake.now;
   let deleteOnline = false;
   server.fetch = async (input, init) => {
     const request = input as Request;
     if (request.method === "DELETE" && !deleteOnline) throw new TypeError("offline");
-    return legacy.fetch(input, init);
+    return fake.fetch(input, init);
   };
   await expect(core.sync()).rejects.toMatchObject({ kind: "network" });
   expect(await core.countPending()).toBe(1);
@@ -356,23 +277,22 @@ test("デフォルトの切り替えが拒否されたら、未送信の削除�
 });
 
 test("切り替えの拒否後に再表示した項目の削除が成功したら、同期を待たず通知する", async () => {
-  const { core, legacy, server } = await setup();
-  legacy.workspacesSupported = true;
-  const initial = legacy.createWorkspace("default", DEFAULT);
-  const removed = legacy.createWorkspace("Personal", PRIVATE);
-  const reading = legacy.createWorkspace("Reading");
-  legacy.setDefaultWorkspace(DEFAULT);
+  const { core, fake, server } = await setup();
+  const initial = fake.createWorkspace("default", DEFAULT);
+  const removed = fake.createWorkspace("Personal", PRIVATE);
+  const reading = fake.createWorkspace("Reading");
+  fake.setDefaultWorkspace(DEFAULT);
   await core.sync();
   await core.setDefaultWorkspace(PRIVATE);
   await core.deleteWorkspace(DEFAULT);
-  removed.deletedAt = legacy.now;
-  legacy.setDefaultWorkspace(reading.id);
+  removed.deletedAt = fake.now;
+  fake.setDefaultWorkspace(reading.id);
   const changes: string[][] = [];
   core.onChange((tables) => changes.push([...tables].sort()));
   server.fetch = async (input, init) => {
     const path = new URL((input as Request).url).pathname;
     if (path.endsWith("/sync")) throw new TypeError("offline");
-    return legacy.fetch(input, init);
+    return fake.fetch(input, init);
   };
   await expect(core.sync()).rejects.toMatchObject({ kind: "network" });
   expect(initial.deletedAt).not.toBeNull();
@@ -380,11 +300,19 @@ test("切り替えの拒否後に再表示した項目の削除が成功した�
   expect((await core.listWorkspaces()).map((item) => item.id)).toEqual([reading.id]);
 });
 
-test("古いカーソルを維持したまま購読の所属とワークスペースを別々のページから取り込む", async () => {
-  const { core, db, legacy, server } = await setup();
-  const feed = legacy.subscribe({ url: FEED.url });
-  const article = legacy.deliver(feed.id);
+test("ワークスペースを頼む前の版の reader のカーソルを維持したまま、購読の所属とワークスペースを別々のページから取り込む", async () => {
+  const { core, db, fake, server } = await setup();
+  const feed = fake.subscribe({ url: FEED.url });
+  const article = fake.deliver(feed.id);
   await core.sync();
+  // 前の版の reader で同期し終えた端末（購読の所属もワークスペースも手元にない）。本番の操作では作れない
+  // ので、手元を直接書き換える
+  await db.run(
+    "update feeds set workspace_id = null, synced_workspace_id = null, subscription_id = null",
+  );
+  await db.run(
+    "delete from settings where key in ('sync.workspacesAvailable', 'sync.defaultWorkspaceOnSubscribe')",
+  );
   const oldCursor = await getCompleteCursor(db);
   expect(await core.workspacesAvailable()).toBe(false);
   expect(await core.listFeeds()).toMatchObject([{ id: feed.id }]);
@@ -393,10 +321,10 @@ test("古いカーソルを維持したまま購読の所属とワークスペ�
   let secondPageOnline = false;
   server.fetch = async (input, init) => {
     const url = new URL((input as Request).url);
-    if (!url.pathname.endsWith("/sync")) return legacy.fetch(input, init);
+    if (!url.pathname.endsWith("/sync")) return fake.fetch(input, init);
     expect(url.searchParams.get("includeWorkspaces")).toBe("true");
     const cursor = url.searchParams.get("cursor");
-    const page = { folders: [], articles: [], feeds: [] };
+    const page = EMPTY_SYNC_PAGE;
     if (cursor === oldCursor) {
       return Response.json({
         ...page,
@@ -429,7 +357,7 @@ test("古いカーソルを維持したまま購読の所属とワークスペ�
 });
 
 test("作成、変更、購読の移動、空になったワークスペースの削除を順に同期する", async () => {
-  const { core, legacy, server } = await setup();
+  const { core, fake, server } = await setup();
   const writes: [string, unknown][] = [];
   let first = true;
   server.fetch = async (input, init) => {
@@ -439,15 +367,14 @@ test("作成、変更、購読の移動、空になったワークスペース�
       const initial = first;
       first = false;
       return Response.json({
+        ...EMPTY_SYNC_PAGE,
         cursor: initial ? "start" : "end",
         hasMore: false,
-        folders: [],
-        articles: [],
         feeds: initial ? [{ ...FEED, workspaceId: DEFAULT, subscriptionId: SUBSCRIPTION }] : [],
         workspaces: initial ? [workspace(DEFAULT, "default")] : [{ id: DEFAULT, deleted: true }],
       });
     }
-    if (request.method === "GET") return legacy.fetch(input, init);
+    if (request.method === "GET") return fake.fetch(input, init);
     writes.push([
       `${request.method} ${path}`,
       request.method === "DELETE" ? null : await request.json(),
@@ -480,7 +407,7 @@ test("作成、変更、購読の移動、空になったワークスペース�
 });
 
 test("別端末で購読が入ったため削除を拒否されたら、サーバーのワークスペースに戻す", async () => {
-  const { core, legacy, server } = await setup();
+  const { core, fake, server } = await setup();
   let first = true;
   server.fetch = async (input, init) => {
     const request = input as Request;
@@ -489,10 +416,9 @@ test("別端末で購読が入ったため削除を拒否されたら、サー�
       const initial = first;
       first = false;
       return Response.json({
+        ...EMPTY_SYNC_PAGE,
         cursor: initial ? "start" : "end",
         hasMore: false,
-        folders: [],
-        articles: [],
         feeds: initial ? [] : [{ ...FEED, workspaceId: DEFAULT, subscriptionId: SUBSCRIPTION }],
         workspaces: initial ? [workspace(DEFAULT, "default")] : [],
       });
@@ -506,7 +432,7 @@ test("別端末で購読が入ったため削除を拒否されたら、サー�
     if (path.endsWith("/workspaces")) {
       return Response.json({ items: [workspace(DEFAULT, "default")] });
     }
-    return legacy.fetch(input, init);
+    return fake.fetch(input, init);
   };
   await core.sync();
   await core.deleteWorkspace(DEFAULT);
@@ -517,30 +443,16 @@ test("別端末で購読が入ったため削除を拒否されたら、サー�
   expect(await core.listFeeds()).toMatchObject([{ workspaceId: DEFAULT }]);
 });
 
-test("未対応のサーバーでは以前の同期を続け、ワークスペースの操作をキューに入れない", async () => {
-  const { core, legacy } = await setup();
-  legacy.subscribe({ url: FEED.url });
-  await core.sync();
-  expect(await core.workspacesAvailable()).toBe(false);
-  expect(await core.listWorkspaces()).toEqual([]);
-  expect(await core.listFeeds()).toHaveLength(1);
-  await expect(core.createWorkspace("個人", PRIVATE)).rejects.toMatchObject({
-    code: "workspaces_unavailable",
-  });
-  expect(await core.countPending()).toBe(0);
-});
-
 test("移動先の作成拒否後に通信が途切れても、購読は最後に同期した所属に戻る", async () => {
-  const { core, legacy, server } = await setup();
+  const { core, fake, server } = await setup();
   server.fetch = async (input, init) => {
     const request = input as Request;
     const path = new URL(request.url).pathname;
     if (path.endsWith("/sync")) {
       return Response.json({
+        ...EMPTY_SYNC_PAGE,
         cursor: "start",
         hasMore: false,
-        folders: [],
-        articles: [],
         feeds: [{ ...FEED, workspaceId: DEFAULT, subscriptionId: SUBSCRIPTION }],
         workspaces: [workspace(DEFAULT, "default")],
       });
@@ -553,7 +465,7 @@ test("移動先の作成拒否後に通信が途切れても、購読は最後�
     }
     if (path.endsWith("/workspaces")) return Response.json({ items: [] });
     if (request.method === "PATCH") throw new TypeError("offline");
-    return legacy.fetch(input, init);
+    return fake.fetch(input, init);
   };
   await core.sync();
   await core.createWorkspace("個人", PRIVATE);
@@ -568,15 +480,15 @@ test("移動先の作成拒否後に通信が途切れても、購読は最後�
 });
 
 test("先に呼んだ購読追加を送ってから、同じワークスペースの削除を送る", async () => {
-  const { core, legacy } = await setup();
-  legacy.workspacesSupported = true;
-  const destination = legacy.createWorkspace("default", DEFAULT);
-  legacy.fetchable.set(FEED.url, "フィード");
+  const { core, fake } = await setup();
+  fake.createWorkspace("Home");
+  const destination = fake.createWorkspace("default", DEFAULT);
+  fake.fetchable.set(FEED.url, "フィード");
   await core.sync();
 
   const checkingUser = Promise.withResolvers<void>();
   const checkedUser = Promise.withResolvers<void>();
-  legacy.onRequest = async (path) => {
+  fake.onRequest = async (path) => {
     if (path === "GET /me") {
       checkingUser.resolve();
       await checkedUser.promise;
@@ -592,18 +504,20 @@ test("先に呼んだ購読追加を送ってから、同じワークスペー�
   const feed = await subscribing;
   expect(feed?.workspaceId).toBe(destination.id);
   expect((await core.sync()).push.rejected).toHaveLength(1);
-  expect(await core.listWorkspaces()).toMatchObject([{ id: DEFAULT, name: "default" }]);
+  expect((await core.listWorkspaces()).find((item) => item.id === DEFAULT)).toMatchObject({
+    name: "default",
+  });
 });
 
 test("差分で購読が届いて削除予定のワークスペースが戻ったら購読と一緒に通知する", async () => {
-  const { core, legacy } = await setup();
-  legacy.workspacesSupported = true;
-  legacy.createWorkspace("default", DEFAULT);
+  const { core, fake } = await setup();
+  fake.createWorkspace("Home");
+  fake.createWorkspace("default", DEFAULT);
   await core.sync();
 
   const pulling = Promise.withResolvers<void>();
   const release = Promise.withResolvers<void>();
-  legacy.onRequest = async (path) => {
+  fake.onRequest = async (path) => {
     if (path.startsWith("GET /sync")) {
       pulling.resolve();
       await release.promise;
@@ -613,8 +527,8 @@ test("差分で購読が届いて削除予定のワークスペースが戻っ�
   await pulling.promise;
   try {
     await core.deleteWorkspace(DEFAULT);
-    expect(await core.listWorkspaces()).toEqual([]);
-    legacy.subscribe({ url: FEED.url, workspaceId: DEFAULT });
+    expect((await core.listWorkspaces()).map((item) => item.id)).not.toContain(DEFAULT);
+    fake.subscribe({ url: FEED.url, workspaceId: DEFAULT });
   } finally {
     release.resolve();
   }
@@ -623,7 +537,7 @@ test("差分で購読が届いて削除予定のワークスペースが戻っ�
   try {
     await pending;
     expect(changes).toContainEqual(["bells", "feeds", "workspaces"]);
-    expect(await core.listWorkspaces()).toMatchObject([{ id: DEFAULT }]);
+    expect((await core.listWorkspaces()).map((item) => item.id)).toContain(DEFAULT);
   } finally {
     off();
   }

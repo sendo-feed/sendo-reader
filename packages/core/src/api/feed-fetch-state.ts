@@ -3,7 +3,7 @@
  * （FeedFetchState）にする。差分同期の購読の項目（sync-contract.ts）と、GET /feeds・POST /feeds の応答の購読が使う
  * （docs/decisions/dashboard-issues.md の 5）。
  *
- * - status がなければ、受け取っていない（undefined）。項目を配る前の sendo が相手でも止めない
+ * - 3 つの項目は、どれも必ずある（lastErrorCode と relocationCandidate は null もある）。なければ、形の違う応答にする
  * - status と lastErrorCode は、知らない値も文字のまま受ける
  * - 候補の URL は toSafeHttpUrl を通し、通らなければ候補ごと null。候補のサイトの URL は、null か通らなければ、
  *   サイトの URL だけを null にする
@@ -16,16 +16,9 @@ import { toSafeHttpUrl } from "../url";
 import { ApiError } from "./errors";
 
 /** row は購読の項目。field は失敗の文に出す、その購読の場所（例：feeds[0]） */
-export function parseFeedFetchState(
-  row: Record<string, unknown>,
-  field: string,
-): FeedFetchState | undefined {
-  if (row.status === undefined) return undefined;
+export function parseFeedFetchState(row: Record<string, unknown>, field: string): FeedFetchState {
   const status = text(row.status, `${field}.status`);
-  const lastErrorCode =
-    row.lastErrorCode === undefined || row.lastErrorCode === null
-      ? null
-      : text(row.lastErrorCode, `${field}.lastErrorCode`);
+  const lastErrorCode = nullableText(row.lastErrorCode, `${field}.lastErrorCode`);
   return {
     status,
     lastErrorCode,
@@ -34,7 +27,7 @@ export function parseFeedFetchState(
 }
 
 function parseCandidate(value: unknown, field: string): RelocationCandidate | null {
-  if (value === undefined || value === null) return null;
+  if (value === null) return null;
   if (typeof value !== "object" || Array.isArray(value)) throw invalid(field);
   const row = value as Record<string, unknown>;
   const url = toSafeHttpUrl(text(row.url, `${field}.url`));
@@ -50,7 +43,7 @@ function text(value: unknown, field: string): string {
 }
 
 function nullableText(value: unknown, field: string): string | null {
-  return value === undefined || value === null ? null : text(value, field);
+  return value === null ? null : text(value, field);
 }
 
 function invalid(field: string): ApiError {

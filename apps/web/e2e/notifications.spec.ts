@@ -848,7 +848,6 @@ test.describe("通知を押したとき", () => {
     context,
   }) => {
     const server = new FakeSendo();
-    server.workspacesSupported = true;
     const publicSpace = server.createWorkspace("Public");
     const privateSpace = server.createWorkspace("Personal");
     const ordinary = server.subscribe({
@@ -909,7 +908,6 @@ test.describe("通知を押したとき", () => {
   /** Public と Personal のワークスペースに 1 件ずつ記事を置き、Only Public を選ぶ */
   async function twoWorkspaces(page: Page, context: BrowserContext) {
     const server = new FakeSendo();
-    server.workspacesSupported = true;
     const publicSpace = server.createWorkspace("Public");
     const privateSpace = server.createWorkspace("Personal");
     const ordinary = server.subscribe({
@@ -1014,7 +1012,6 @@ test.describe("通知から開いた新しい窓", () => {
     context,
   }) => {
     const server = new FakeSendo();
-    server.workspacesSupported = true;
     const publicSpace = server.createWorkspace("Public");
     const privateSpace = server.createWorkspace("Personal");
     const ordinary = server.subscribe({
@@ -1114,7 +1111,6 @@ test.describe("通知から開いた新しい窓", () => {
     context,
   }) => {
     const server = new FakeSendo();
-    server.workspacesSupported = true;
     const publicSpace = server.createWorkspace("Public");
     server.subscribe({
       url: "https://public.example/feed",

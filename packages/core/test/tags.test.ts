@@ -4,14 +4,13 @@ import { getSetting } from "../src/db/settings";
 import { TAGS_BACKFILL_KEY, TAGS_BACKFILL_PROGRESS_KEY } from "../src/db/tags";
 import { breakResponseBody } from "./broken-response";
 import { FakeSendo, USER } from "./fake-sendo";
-import { DAY, openMemoryDb, setup } from "./helpers";
+import { DAY, forgetCursorPositions, openMemoryDb, setup } from "./helpers";
 
 const USER_B = { id: "user-b", email: "b@example.com" };
 
-/** 購読を 1 つ持ち、同期し終えた端末。tags が false なら、相手はタグに対応する前の sendo */
-async function subscribed(options: { tags?: boolean } = {}) {
+/** 購読を 1 つ持ち、同期し終えた端末 */
+async function subscribed() {
   const context = await setup();
-  context.server.tagsSupported = options.tags ?? true;
   const feed = context.server.subscribe({ url: "https://blog.example/feed.xml", title: "Blog" });
   await context.core.sync();
   return { ...context, feed };
@@ -36,12 +35,12 @@ async function localArticleTagRows(db: Context["db"], articleId: string): Promis
 }
 
 /**
- * タグを受け取る前から同期していた端末の、手元の古い記事（既読で、受信箱に入ってから 30 日より
- * たったもの。記事のタグの最初の同期の範囲の外）。sendo はまだタグに対応していない
+ * タグを頼む前の版の reader で同期していた端末の、手元の古い記事（既読で、受信箱に入ってから 30 日より
+ * たったもの。記事のタグの最初の同期の範囲の外）。手元に残ったカーソルはタグの位置を持たず、補う印も
+ * ない（本番の操作では作れないので、同期し終えたあとで直接書き換える）
  */
 async function oldDevice(count = 1) {
   const context = await setup();
-  context.server.tagsSupported = false;
   const feed = context.server.subscribe({ url: "https://blog.example/feed.xml", title: "Blog" });
   // 端末が最初に同期する前から sendo にある、既読の古い記事。手元には来ない
   const remote = context.server.deliver(feed.id, { title: "remote" });
@@ -58,6 +57,11 @@ async function oldDevice(count = 1) {
   for (const article of old) context.server.setArticleState(article.id, { read: true });
   context.server.advance(31 * DAY);
   await context.core.sync();
+  await context.db.run("delete from settings where key in (?, ?)", [
+    TAGS_BACKFILL_KEY,
+    TAGS_BACKFILL_PROGRESS_KEY,
+  ]);
+  await forgetCursorPositions(context.db, ["tags", "articleTags"]);
   await context.core.backfillArticleTags();
   return { ...context, feed, old, remote };
 }
@@ -266,7 +270,6 @@ describe("古い記事の記事のタグを補う", () => {
     server.setArticleTag(recent.id, gpu.id, { kind: "auto", on: true });
     // 手元にない記事（sendo の受信箱にだけある古い記事）
     server.setArticleTag(remote.id, ai.id, { kind: "auto", on: true });
-    server.tagsSupported = true;
 
     await core.sync();
     // 最初の同期の範囲の記事の分だけが、同期で届く
@@ -299,7 +302,6 @@ describe("古い記事の記事のタグを補う", () => {
     const { server, core, old } = await oldDevice();
     const ai = server.addTag("AI");
     server.setArticleTag(old[0]?.id ?? "", ai.id, { kind: "auto", on: true });
-    server.tagsSupported = true;
     let release = () => {};
     server.articleListGate = new Promise((resolve) => {
       release = resolve;
@@ -365,7 +367,6 @@ describe("古い記事の記事のタグを補う", () => {
   test("補う対象は、補う印を置いた同期を取り終えたときのタグ。あとから作ったタグは補わない", async () => {
     const { server, core, old } = await oldDevice();
     const ai = server.addTag("AI");
-    server.tagsSupported = true;
     server.articleListFailures.push("network");
     await core.sync();
     await expect(core.backfillArticleTags()).rejects.toMatchObject({ kind: "network" });
@@ -388,7 +389,6 @@ describe("古い記事の記事のタグを補う", () => {
     const gpu = server.addTag("NVIDIA");
     for (const article of old) server.setArticleTag(article.id, ai.id, { kind: "auto", on: true });
     server.setArticleTag(old[0]?.id ?? "", gpu.id, { kind: "auto", on: true });
-    server.tagsSupported = true;
     server.articleListFailures.push(null, "network");
 
     await core.sync();
@@ -415,7 +415,6 @@ describe("古い記事の記事のタグを補う", () => {
     const { server, core, db, old } = await oldDevice(101);
     const ai = server.addTag("AI");
     for (const article of old) server.setArticleTag(article.id, ai.id, { kind: "auto", on: true });
-    server.tagsSupported = true;
     server.articleListFailures.push(null, 400);
 
     await core.sync();
@@ -436,7 +435,6 @@ describe("古い記事の記事のタグを補う", () => {
     const gpu = server.addTag("NVIDIA");
     for (const article of old) server.setArticleTag(article.id, ai.id, { kind: "auto", on: true });
     server.setArticleTag(old[0]?.id ?? "", gpu.id, { kind: "auto", on: true });
-    server.tagsSupported = true;
     server.articleListFailures.push(null, 400, null, 400);
 
     await core.sync();
@@ -466,7 +464,6 @@ describe("古い記事の記事のタグを補う", () => {
     const { server, core, db, old } = await oldDevice();
     const ai = server.addTag("AI");
     server.setArticleTag(old[0]?.id ?? "", ai.id, { kind: "auto", on: true });
-    server.tagsSupported = true;
     server.articleListFailures.push(503);
     await core.sync();
     await expect(core.backfillArticleTags()).rejects.toMatchObject({ kind: "server" });
@@ -479,7 +476,6 @@ describe("古い記事の記事のタグを補う", () => {
 
   test("前から使う端末で、タグが 1 つもなければ、読まずに補い終える", async () => {
     const { server, core, db } = await oldDevice();
-    server.tagsSupported = true;
     await core.sync();
     expect(await getSetting(db, TAGS_BACKFILL_KEY)).toBe("pending");
     await core.backfillArticleTags();
@@ -491,7 +487,6 @@ describe("古い記事の記事のタグを補う", () => {
     const { server, core, db, old } = await oldDevice();
     const ai = server.addTag("AI");
     server.setArticleTag(old[0]?.id ?? "", ai.id, { kind: "auto", on: true });
-    server.tagsSupported = true;
     // 消した記録が回収されて、カーソルが使えない
     server.removeFromInbox(old[0]?.id ?? "");
     server.purgeTombstones();
@@ -506,7 +501,6 @@ describe("古い記事の記事のタグを補う", () => {
     const { server, core, db, old } = await oldDevice(101);
     const ai = server.addTag("AI");
     for (const article of old) server.setArticleTag(article.id, ai.id, { kind: "auto", on: true });
-    server.tagsSupported = true;
     server.articleListFailures.push(null, "network");
     await core.sync();
     await expect(core.backfillArticleTags()).rejects.toMatchObject({ kind: "network" });
@@ -532,7 +526,6 @@ describe("古い記事の記事のタグを補う", () => {
     const ai = server.addTag("AI");
     const gpu = server.addTag("NVIDIA");
     server.setArticleTag(old[0]?.id ?? "", gpu.id, { kind: "auto", on: true });
-    server.tagsSupported = true;
     server.articleListFailures.push("network");
     await core.sync();
     await expect(core.backfillArticleTags()).rejects.toMatchObject({ kind: "network" });
@@ -556,7 +549,6 @@ describe("古い記事の記事のタグを補う", () => {
     if (article === undefined) throw new Error("記事がない");
     const ai = server.addTag("AI");
     server.setArticleTag(article.id, ai.id, { kind: "auto", on: true });
-    server.tagsSupported = true;
     await core.sync();
 
     // 補う応答（付いている）を作ったあと、返す前に、ほかの端末で外し、同期を頼む
@@ -578,7 +570,6 @@ describe("古い記事の記事のタグを補う", () => {
     const { server, core, db, old } = await oldDevice();
     const ai = server.addTag("AI");
     server.setArticleTag(old[0]?.id ?? "", ai.id, { kind: "auto", on: true });
-    server.tagsSupported = true;
     await core.sync();
     let release = () => {};
     server.articleListGate = new Promise((resolve) => {
@@ -1669,7 +1660,6 @@ describe("タグの箱の数と、タグで絞った一覧", () => {
   async function scoped() {
     const context = await setup();
     const { server, core } = context;
-    server.workspacesSupported = true;
     const work = server.createWorkspace("Work");
     const home = server.createWorkspace("Home");
     const workFeed = server.subscribe({ url: "https://work.example/feed", workspaceId: work.id });

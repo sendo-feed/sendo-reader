@@ -409,7 +409,6 @@ test("追加の候補は URL を変えたら消し、購読したフィードを
   context,
 }) => {
   const { server } = seed();
-  server.workspacesSupported = true;
   const workspace = server.createWorkspace("default");
   server.discoverable.set("https://new.example/", [
     { url: "https://new.example/feed", title: "New feed" },

@@ -4,7 +4,7 @@ import { deleteSetting, getSetting, setSetting } from "./settings";
 
 const WORKSPACES_AVAILABLE_KEY = "sync.workspacesAvailable";
 const DEFAULT_WORKSPACE_ON_SUBSCRIBE_KEY = "sync.defaultWorkspaceOnSubscribe";
-// 空文字はデフォルトに未対応、設定なしは対応をまだ確認していない。
+// 空文字はデフォルトが分からなかった（手元の行にデフォルトの印が 1 つでない）、設定なしはまだ確かめていない。
 export const CONFIRMED_WORKSPACE_DEFAULT_KEY = "sync.confirmedWorkspaceDefault";
 
 export async function workspacesAvailable(db: Executor): Promise<boolean> {
@@ -87,23 +87,19 @@ export async function putWorkspaceDefault(db: Executor, id: string | null): Prom
   return confirmWorkspaceDefault(db, id);
 }
 
-export async function invalidateWorkspaceDefault(db: Executor): Promise<void> {
-  await putWorkspaceDefault(db, null);
-  await deleteSetting(db, CONFIRMED_WORKSPACE_DEFAULT_KEY);
-}
-
-/** サーバーの変更が別ページに分かれても、全ページを適用してから印を確定する。 */
+/**
+ * サーバーの変更が別ページに分かれても、全ページを適用してから印を確定する。bootstrap は、同期の前に
+ * GET /workspaces で読んだ sendo の今のデフォルト（読んでいなければ undefined）
+ */
 export async function finishWorkspaceDefaults(
   db: Executor,
-  available: boolean,
   bootstrap?: string | null,
 ): Promise<boolean> {
-  if (!available) return confirmWorkspaceDefault(db, null);
   const defaults = await db.all<{ id: string }>(
     "select id from workspaces where synced_is_default = 1 limit 2",
   );
   if (defaults.length === 1) return confirmWorkspaceDefault(db, defaults[0]?.id ?? null);
-  // 旧版への切り戻しから戻ると、変更番号が進まず空の差分でも印が有効になる。
+  // デフォルトの印を持つ前に手元に置いた行は、カーソルの続きでは届き直さない。読んだ今のデフォルトで補う
   if (bootstrap === null) return false;
   if (bootstrap !== undefined) return putWorkspaceDefault(db, bootstrap);
   return confirmWorkspaceDefault(db, null);
