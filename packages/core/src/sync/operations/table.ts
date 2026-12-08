@@ -41,6 +41,12 @@ import { type UnsubscribeOp, unsubscribe } from "./unsubscribe";
  * 4. 積む側（../../reader.ts の書き込みのメソッド）を足し、断られたときに知らせる表
  *    （../queue.ts の push の changed）を見直す
  *
+ * 表にない kind の行に出会うことがある。版の違うタブが混ざると（docs/decisions/local-first.md の 5）、
+ * 手元の DB は共有され、新しい版のタブが足した kind の操作を、古い版のタブが代表になって読む（kind を
+ * 足すだけではスキーマの版は上がらない）。そのときは、手元に重ね直す（applyLocally）ときは何もせず、
+ * 送る（send）ときは同期をその行で止める（ApiError ではない失敗を投げる。行も、あとの操作も残し、送る
+ * 順を入れ替えない）。新しい版に読み込み直したタブが代表になれば送られる。
+ *
  * 前の版で積んだ操作が、手元の DB に残ったまま新しい版で送られる。操作の型（JSON の形）と kind の
  * 名前は変えない。形を変えたくなったら、新しい kind を足し、古い kind は読めるまま残す
  * （recordArticleOpens のように）。前の版の行を送るテストは test/pending-op-rows.test.ts。
@@ -111,8 +117,11 @@ const OP_TABLE: OpTable = {
   setSettings,
 };
 
-/** 操作の種類の決まりを引く */
-export function specOf<O extends Operation>(op: O): OpSpec<O> {
+/**
+ * 操作の種類の決まりを引く。表にない kind（新しい版のタブが積んだもの）なら undefined
+ */
+export function specOf<O extends Operation>(op: O): OpSpec<O> | undefined {
+  if (!Object.hasOwn(OP_TABLE, op.kind)) return undefined;
   // 表の型は種類ごとに対応しているが、TypeScript は op.kind から引いた項目を O に結び付けられない
   return OP_TABLE[op.kind] as unknown as OpSpec<O>;
 }

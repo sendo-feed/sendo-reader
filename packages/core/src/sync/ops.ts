@@ -38,7 +38,7 @@ export async function getFolderIdRemaps(db: Executor): Promise<Record<string, st
 
 /** 同じものへの操作をまとめるときの鍵 */
 export function keyOf(op: Operation): string {
-  return specOf(op).key(op);
+  return knownSpecOf(op).key(op);
 }
 
 /**
@@ -47,12 +47,13 @@ export function keyOf(op: Operation): string {
  */
 export function merge(previous: Operation, next: Operation): Operation | null {
   if (previous.kind !== next.kind) return null;
-  return specOf(next).merge?.(previous as typeof next, next) ?? null;
+  return specOf(next)?.merge?.(previous as typeof next, next) ?? null;
 }
 
 /** 操作を手元の DB に当てる。同期で届いた行の上に、まだ送り終えていない操作を重ねるときにも使う */
 export async function applyLocally(tx: Executor, op: Operation, pendingId?: number): Promise<void> {
-  await specOf(op).applyLocally(tx, op, pendingId);
+  // 表にない kind（新しい版のタブが積んだもの）は、手元に重ねない（operations/table.ts）
+  await specOf(op)?.applyLocally(tx, op, pendingId);
 }
 
 /** まとめて既読の範囲を、articles の条件にする */
@@ -75,7 +76,8 @@ export async function readWorkspaceDefault(
 
 /** 操作を sendo に送る。失敗したら ApiError を投げる。signal で中断する（ログアウトなど） */
 export async function send(api: SendoApi, op: Operation, signal: AbortSignal): Promise<SendResult> {
-  return specOf(op).send(op, { api, client: api.client(signal), signal });
+  // 表にない kind は送れない。ApiError ではない失敗で、同期をこの行で止める（operations/table.ts）
+  return knownSpecOf(op).send(op, { api, client: api.client(signal), signal });
 }
 
 /**
@@ -92,7 +94,14 @@ export async function undo(
   write: (fn: (tx: Executor) => Promise<void>) => Promise<void>,
   signal: AbortSignal,
 ): Promise<void> {
-  await specOf(op).undo(op, { api, error, write, signal });
+  await knownSpecOf(op).undo(op, { api, error, write, signal });
+}
+
+/** 表にある kind の決まり。表にない kind なら、ApiError ではない失敗を投げる */
+function knownSpecOf<O extends Operation>(op: O) {
+  const spec = specOf(op);
+  if (spec === undefined) throw new Error(`この版の reader が知らない操作です: ${String(op.kind)}`);
+  return spec;
 }
 
 export async function remapFolderId(tx: Executor, from: string, to: string): Promise<void> {

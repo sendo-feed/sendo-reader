@@ -73,10 +73,24 @@ async function setupWithRows() {
     return sent.splice(0);
   }
 
+  /** 置いた行のまま同期し、送った要求を返す */
+  async function syncOnly() {
+    recording = true;
+    try {
+      await core.sync();
+    } finally {
+      recording = false;
+    }
+    return sent.splice(0);
+  }
+
   return {
     server,
     core,
+    db,
     syncRow,
+    syncOnly,
+    sent,
     folderId: folder.id,
     workspaceId: workspace.id,
     feedId: feed.id,
@@ -88,6 +102,17 @@ async function setupWithRows() {
 }
 
 type Context = Awaited<ReturnType<typeof setupWithRows>>;
+
+/** 前の版（または新しい版）のタブが積んだ行を、そのまま pending_ops に置く */
+async function insertRow(
+  context: Context,
+  row: { kind: string; key: string; payload: Record<string, unknown> },
+) {
+  await context.db.run(
+    "insert into pending_ops (kind, key, payload, created_at) values (?, ?, ?, ?)",
+    [row.kind, row.key, JSON.stringify(row.payload), context.server.now],
+  );
+}
 
 interface Case {
   kind: string;
@@ -327,5 +352,41 @@ describe("前の版で積んだ操作の行を、同期で同じ要求として�
 
   test("すべての種類を確かめている", () => {
     expect(new Set([...CASES.map(({ kind }) => kind), "setSavedPage"]).size).toBe(21);
+  });
+});
+
+/**
+ * 版の違うタブが混ざると（docs/decisions/local-first.md の 5）、新しい版のタブが積んだ、この版の表にない
+ * kind の行を読むことがある。分ける前と同じく、手元に重ね直すときは何もせず、送るときは同期をそこで止める
+ */
+describe("表にない kind の行（新しい版のタブが積んだもの）", () => {
+  const FUTURE_ROW = { kind: "futureKind", key: "x", payload: { kind: "futureKind", x: 1 } };
+
+  test("前に断られた操作を戻して重ね直すときは、その行を飛ばし、戻した操作を捨ててから止まる", async () => {
+    const context = await setupWithRows();
+    const { server, core, feedId } = context;
+    server.renameFeed(feedId, "sendo の名前");
+    await core.sync();
+    await core.renameFeed(feedId, "手元だけの名前");
+    await insertRow(context, FUTURE_ROW);
+    server.onRequest = async (path) => {
+      if (path === `PATCH /feeds/${feedId}`) server.failNext(400);
+    };
+    await expect(context.syncOnly()).rejects.toThrow();
+    // 断られた名前の変更は戻して捨て、表にない kind の行だけが残る
+    expect(await core.countPending()).toBe(1);
+    expect(await core.listFeeds()).toMatchObject([{ displayName: "sendo の名前" }]);
+  });
+
+  test("同期はその行で止まり、行も、あとに積んだ操作も残り、何も送らない", async () => {
+    const context = await setupWithRows();
+    await insertRow(context, FUTURE_ROW);
+    await context.core.setRead(context.articleId, true);
+    await expect(context.syncOnly()).rejects.toThrow();
+    expect(context.sent).toEqual([]);
+    expect(await context.core.countPending()).toBe(2);
+    expect(await context.core.getArticle(context.articleId)).toMatchObject({
+      readAt: context.server.now,
+    });
   });
 });
