@@ -70,6 +70,10 @@ jobs:
       - name: Check old sendo branches
         run: node scripts/check-old-sendo.mjs
 
+      # 応答の形を確かめる関数と ShapeError を、packages/core/src/api/shape.ts の外で定義していないか
+      - name: Check response shape checks
+        run: node scripts/check-shape.mjs
+
   static:
     name: Lint and unit tests
     needs: changes

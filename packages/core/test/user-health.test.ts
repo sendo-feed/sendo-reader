@@ -30,6 +30,27 @@ function jsonResponse(status: number, body: unknown): Response {
   });
 }
 
+describe("形の違う応答の失敗の種類と文（api/shape.ts）", () => {
+  test.each([
+    [
+      "必須の項目がない",
+      ({ health: _, ...rest }: Record<string, unknown>) => rest,
+      "sendo の利用者の健全性の指標の応答の形が違う（health）",
+    ],
+    [
+      "配列のはずが文字列",
+      (body: Record<string, unknown>) => ({ ...body, health: "none" }),
+      "sendo の利用者の健全性の指標の応答の形が違う（health）",
+    ],
+  ])("%s", async (_, change, message) => {
+    const { server, core } = await setup();
+    breakResponseBody(server, "GET /health", change);
+    const error = await core.checkUserHealth("user-1", {}).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error).toMatchObject({ kind: "server", message });
+  });
+});
+
 describe("checkUserHealth", () => {
   test("読む前に同じ人かを確かめ、指標と対象を sendo の順のまま返す（All では workspaceIds を付けない）", async () => {
     const { server, core } = await setup();

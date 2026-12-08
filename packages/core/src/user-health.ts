@@ -1,6 +1,8 @@
 import type { ActivityWorkspace } from "./activity-summary";
 import { toHealthDescription } from "./admin";
-import { ApiError, errorFromBody, type SendoApi } from "./api/client";
+import { errorFromBody, type SendoApi } from "./api/client";
+import type { components } from "./api/schema.gen";
+import { type GetBody, shapeChecks, type Unchecked, unchecked } from "./api/shape";
 
 /**
  * Dashboard の Issues のタブ（docs/decisions/dashboard-issues.md）が使う、利用者の健全性の指標の今の判定（sendo の
@@ -72,81 +74,58 @@ export async function readUserHealth(
     },
   });
   if (data === undefined) throw errorFromBody(response.status, error);
-  return toUserHealth(data);
+  return toUserHealth(unchecked(data));
 }
 
-class ShapeError extends ApiError {
-  constructor(what: string) {
-    super("server", `sendo の利用者の健全性の指標の応答の形が違う（${what}）`);
-  }
-}
+type Schemas = components["schemas"];
 
-function toUserHealth(body: unknown): UserHealth {
+const {
+  record,
+  list,
+  nullableList,
+  text,
+  nullableText,
+  nonEmptyText,
+  nullableCount,
+  nullableTime,
+} = shapeChecks((what) => `sendo の利用者の健全性の指標の応答の形が違う（${what}）`);
+
+function toUserHealth(body: Unchecked<GetBody<"/health">>): UserHealth {
   const value = record(body, "health");
   return {
     health: list(value.health, "health").map(toMetric),
-    workspaces:
-      value.workspaces === null ? null : list(value.workspaces, "workspaces").map(toWorkspace),
+    workspaces: nullableList(value.workspaces, "workspaces")?.map(toWorkspace) ?? null,
   };
 }
 
-function toMetric(item: unknown): UserHealthMetric {
+function toMetric(item: Unchecked<Schemas["UserHealthMetric"]>): UserHealthMetric {
   const value = record(item, "metric");
   return {
     metric: text(value.metric, "metric.metric"),
     state: text(value.state, "metric.state"),
-    value: value.value === null ? null : count(value.value, "metric.value"),
-    unit: value.unit === null ? null : text(value.unit, "metric.unit"),
-    judgedAt: value.judgedAt === null ? null : time(value.judgedAt, "metric.judgedAt"),
+    value: nullableCount(value.value, "metric.value"),
+    unit: nullableText(value.unit, "metric.unit"),
+    judgedAt: nullableTime(value.judgedAt, "metric.judgedAt"),
     description: toHealthDescription(value.description),
     targets: list(value.targets, "metric.targets").map(toTarget),
   };
 }
 
-function toTarget(item: unknown): UserHealthTarget {
+function toTarget(item: Unchecked<Schemas["UserHealthTarget"]>): UserHealthTarget {
   const value = record(item, "target");
   return {
     target: text(value.target, "target.target"),
     state: text(value.state, "target.state"),
-    value: value.value === null ? null : count(value.value, "target.value"),
-    unit: value.unit === null ? null : text(value.unit, "target.unit"),
+    value: nullableCount(value.value, "target.value"),
+    unit: nullableText(value.unit, "target.unit"),
     description: toHealthDescription(value.description),
   };
 }
 
-function toWorkspace(item: unknown): ActivityWorkspace {
+function toWorkspace(
+  item: Unchecked<NonNullable<Schemas["UserHealth"]["workspaces"]>[number]>,
+): ActivityWorkspace {
   const value = record(item, "workspace");
-  const id = text(value.id, "workspace.id");
-  if (id === "") throw new ShapeError("workspace.id");
+  const id = nonEmptyText(value.id, "workspace.id");
   return { id, name: text(value.name, "workspace.name") };
-}
-
-function record(value: unknown, what: string): Record<string, unknown> {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    throw new ShapeError(what);
-  }
-  return value as Record<string, unknown>;
-}
-
-function list(value: unknown, what: string): unknown[] {
-  if (!Array.isArray(value)) throw new ShapeError(what);
-  return value;
-}
-
-function text(value: unknown, what: string): string {
-  if (typeof value !== "string") throw new ShapeError(what);
-  return value;
-}
-
-function count(value: unknown, what: string): number {
-  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
-    throw new ShapeError(what);
-  }
-  return value;
-}
-
-function time(value: unknown, what: string): number {
-  const ms = typeof value === "string" ? Date.parse(value) : Number.NaN;
-  if (!Number.isFinite(ms)) throw new ShapeError(what);
-  return ms;
 }

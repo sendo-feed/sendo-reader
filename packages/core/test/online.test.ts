@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from "vitest";
-import type { ApiError } from "../src";
+import { ApiError } from "../src";
 import { breakResponseBody } from "./broken-response";
 import { setup } from "./helpers";
 
@@ -305,6 +305,30 @@ describe("購読する前のプレビュー", () => {
       .previewSubscription("https://news.example/")
       .catch((e) => e)) as ApiError;
     expect(error.kind).toBe("server");
+  });
+
+  test.each([
+    [
+      "必須の項目がない",
+      (body: Record<string, unknown>) => {
+        const { articles: _, ...page } = body.page as Record<string, unknown>;
+        return { ...body, page };
+      },
+    ],
+    [
+      "配列のはずが文字列",
+      (body: Record<string, unknown>) => ({
+        ...body,
+        page: { ...(body.page as Record<string, unknown>), articles: "none" },
+      }),
+    ],
+  ])("形の違う応答の失敗の種類と文（api/shape.ts。%s）", async (_, change) => {
+    const { server, core } = await setup();
+    server.previewable.set("https://news.example/", listPage);
+    breakResponseBody(server, "GET /feeds/preview", change);
+    const error = await core.previewSubscription("https://news.example/").catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error).toMatchObject({ kind: "server", message: "sendo のプレビューの応答の形が違う" });
   });
 
   test("応答の形が違えば、server の失敗にする", async () => {

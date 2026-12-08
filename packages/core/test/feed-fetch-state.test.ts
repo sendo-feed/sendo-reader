@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { type Database, type Feed, ReaderCore } from "../src";
+import { ApiError, type Database, type Feed, ReaderCore } from "../src";
 import { migrate, SCHEMA_VERSION } from "../src/db/schema";
 import { breakSyncRows } from "./broken-response";
 import { FakeSendo, USER } from "./fake-sendo";
@@ -132,6 +132,26 @@ describe("同期で届いた取得の状態", () => {
     breakSyncRows(server, "feeds", { [feed.id]: { status: 1 } });
     await expect(core.sync()).rejects.toMatchObject({ kind: "server" });
     expect((await feedById(core, feed.id))?.fetchState?.status).toBe("active");
+  });
+
+  test.each([
+    [
+      "必須の項目がない",
+      { status: undefined },
+      "sendo の購読の応答の形が正しくない：feeds[0].status",
+    ],
+    [
+      "object のはずが文字列",
+      { relocationCandidate: "none" },
+      "sendo の購読の応答の形が正しくない：feeds[0].relocationCandidate",
+    ],
+  ])("形の違う応答の失敗の種類と文（api/shape.ts。%s）", async (_, patch, message) => {
+    const { server, core } = await setup();
+    const feed = server.subscribe({ url: "https://a.example/feed" });
+    breakSyncRows(server, "feeds", { [feed.id]: patch });
+    const error = await core.sync().catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error).toMatchObject({ kind: "server", message });
   });
 
   test("購読したときの応答の取得の状態も入る", async () => {

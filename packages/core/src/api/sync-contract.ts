@@ -39,12 +39,27 @@ import {
 import { normalizeSavedUrl, SAVED_ID_PATTERN } from "../saved";
 import type { SyncArticle, SyncPage, SyncSetting } from "../sync/page";
 import { toSameOriginUrl } from "../url";
-import { ApiError } from "./errors";
 import { parseFeedFetchState } from "./feed-fetch-state";
 import type { components } from "./schema.gen";
+import {
+  type Fields,
+  type GetBody,
+  isNullableString,
+  shapeChecks,
+  type Unchecked,
+  unchecked,
+} from "./shape";
 
 type Schemas = components["schemas"];
 export type SyncChanges = Schemas["SyncChanges"];
+
+const { fail, record, list, text, nullableText, boolean, timeText, nullableTimeText } = shapeChecks(
+  (field) => `sendo の同期の応答の形が正しくない：${field}`,
+);
+
+function failField(field: string): never {
+  throw fail(field);
+}
 // 取得の状態（status、lastErrorCode、relocationCandidate）は、core の中の形（FeedFetchState）にして持つ
 // （api/feed-fetch-state.ts）。消した印の行は、取得の状態、自動のタグ付け、所属を使わない
 type ParsedSyncFeed = Omit<
@@ -68,7 +83,7 @@ type ParsedSyncWorkspace =
 
 /** sendo の応答を確かめて、core の中の形にする。形が違えば ApiError（server）を投げる */
 export function toSyncPage(body: unknown): SyncPage {
-  const changes = parseSyncChanges(body);
+  const changes = parseSyncChanges(unchecked(body));
   return {
     // 知らない端末の種類の項目は、使わない（置かない）
     settings: changes.settings.flatMap((setting): SyncSetting[] => {
@@ -159,7 +174,7 @@ export function toSyncPage(body: unknown): SyncPage {
  * 確かめる（画面では HTML として出さない）。時刻は読める形であることを確かめる。画像の URL
  * （thumbnailUrl、iconUrl）は、core の中の形にするときに、同じオリジンを指すものだけを残す。
  */
-function parseSyncChanges(body: unknown): Omit<
+function parseSyncChanges(body: Unchecked<SyncChanges>): Omit<
   SyncChanges,
   | "feeds"
   | "articles"
@@ -180,18 +195,20 @@ function parseSyncChanges(body: unknown): Omit<
 } {
   const root = record(body, "(root)");
   // includeWorkspaces=true には、差分の有無によらず付く（sendo の workspaces.md の 5）
-  if (root.defaultWorkspaceOnSubscribe !== true) throw invalid("defaultWorkspaceOnSubscribe");
+  if (!boolean(root.defaultWorkspaceOnSubscribe, "defaultWorkspaceOnSubscribe")) {
+    throw fail("defaultWorkspaceOnSubscribe");
+  }
   return {
-    settings: array(root.settings, "settings").map((value, i): Schemas["SyncSetting"] => {
+    settings: list(root.settings, "settings").map((value, i): Schemas["SyncSetting"] => {
       const row = record(value, `settings[${i}]`);
       const at = (field: string) => `settings[${i}].${field}`;
-      const deviceType = string(row.deviceType, at("deviceType"));
-      const name = string(row.name, at("name"));
+      const deviceType = text(row.deviceType, at("deviceType"));
+      const name = text(row.name, at("name"));
       if (boolean(row.deleted, at("deleted"))) return { deviceType, name, deleted: true };
       // 値は JSON の値なら何でもよい（JSON として届いているので、形は確かめない）
       return { deviceType, name, value: row.value, deleted: false };
     }),
-    savedPages: array(root.savedPages, "savedPages").map((value, i): Schemas["SyncSavedPage"] => {
+    savedPages: list(root.savedPages, "savedPages").map((value, i): Schemas["SyncSavedPage"] => {
       const field = `savedPages[${i}]`;
       const row = record(value, field);
       if (boolean(row.deleted, `${field}.deleted`)) {
@@ -199,100 +216,100 @@ function parseSyncChanges(body: unknown): Omit<
       }
       return { ...parseSavedPage(row, field), deleted: false };
     }),
-    workspaces: array(root.workspaces, "workspaces").map((value, i): ParsedSyncWorkspace => {
+    workspaces: list(root.workspaces, "workspaces").map((value, i): ParsedSyncWorkspace => {
       const field = `workspaces[${i}]`;
       const row = record(value, field);
-      const id = string(row.id, `${field}.id`);
+      const id = text(row.id, `${field}.id`);
       if (boolean(row.deleted, `${field}.deleted`)) return { id, deleted: true };
       return {
         id,
-        name: string(row.name, `${field}.name`),
-        createdAt: time(row.createdAt, `${field}.createdAt`),
+        name: text(row.name, `${field}.name`),
+        createdAt: timeText(row.createdAt, `${field}.createdAt`),
         isDefault: boolean(row.isDefault, `${field}.isDefault`),
         deleted: false,
       };
     }),
-    bells: array(root.bells, "bells").map((value, i): ParsedSyncBell => {
+    bells: list(root.bells, "bells").map((value, i): ParsedSyncBell => {
       const field = `bells[${i}]`;
       const row = record(value, field);
       if (boolean(row.deleted, `${field}.deleted`)) {
-        return { id: string(row.id, `${field}.id`), deleted: true };
+        return { id: text(row.id, `${field}.id`), deleted: true };
       }
       return { ...parseBell(row, field), deleted: false };
     }),
-    tags: array(root.tags, "tags").map((value, i) => {
+    tags: list(root.tags, "tags").map((value, i) => {
       const field = `tags[${i}]`;
       const row = record(value, field);
       if (boolean(row.deleted, `${field}.deleted`)) {
-        return { id: string(row.id, `${field}.id`), deleted: true as const };
+        return { id: text(row.id, `${field}.id`), deleted: true as const };
       }
       return { ...parseTag(row, field), deleted: false as const };
     }),
-    articleTags: array(root.articleTags, "articleTags").map((value, i) => {
+    articleTags: list(root.articleTags, "articleTags").map((value, i) => {
       const field = `articleTags[${i}]`;
       const row = record(value, field);
       if (boolean(row.deleted, `${field}.deleted`)) {
-        return { id: string(row.id, `${field}.id`), deleted: true as const };
+        return { id: text(row.id, `${field}.id`), deleted: true as const };
       }
       return { ...parseArticleTag(row, field), deleted: false as const };
     }),
-    cursor: string(root.cursor, "cursor"),
+    cursor: text(root.cursor, "cursor"),
     hasMore: boolean(root.hasMore, "hasMore"),
-    folders: array(root.folders, "folders").map((value, i): Schemas["SyncFolder"] => {
+    folders: list(root.folders, "folders").map((value, i): Schemas["SyncFolder"] => {
       const row = record(value, `folders[${i}]`);
       const at = (field: string) => `folders[${i}].${field}`;
       return {
-        id: string(row.id, at("id")),
-        name: string(row.name, at("name")),
-        createdAt: time(row.createdAt, at("createdAt")),
+        id: text(row.id, at("id")),
+        name: text(row.name, at("name")),
+        createdAt: timeText(row.createdAt, at("createdAt")),
         deleted: boolean(row.deleted, at("deleted")),
       };
     }),
-    feeds: array(root.feeds, "feeds").map((value, i): ParsedSyncFeed => {
+    feeds: list(root.feeds, "feeds").map((value, i): ParsedSyncFeed => {
       const row = record(value, `feeds[${i}]`);
       const at = (field: string) => `feeds[${i}].${field}`;
       const deleted = boolean(row.deleted, at("deleted"));
       return {
-        id: string(row.id, at("id")),
-        url: string(row.url, at("url")),
-        title: nullableString(row.title, at("title")),
-        displayName: nullableString(row.displayName, at("displayName")),
-        siteUrl: nullableString(row.siteUrl, at("siteUrl")),
-        folderId: nullableString(row.folderId, at("folderId")),
+        id: text(row.id, at("id")),
+        url: text(row.url, at("url")),
+        title: nullableText(row.title, at("title")),
+        displayName: nullableText(row.displayName, at("displayName")),
+        siteUrl: nullableText(row.siteUrl, at("siteUrl")),
+        folderId: nullableText(row.folderId, at("folderId")),
         ...(!deleted && {
-          workspaceId: nullableString(row.workspaceId, at("workspaceId")),
-          subscriptionId: string(row.subscriptionId, at("subscriptionId")),
+          workspaceId: nullableText(row.workspaceId, at("workspaceId")),
+          subscriptionId: text(row.subscriptionId, at("subscriptionId")),
           autoTagging: boolean(row.autoTagging, at("autoTagging")),
           fetchState: parseFeedFetchState(row, `feeds[${i}]`),
         }),
-        iconUrl: nullableString(row.iconUrl, at("iconUrl")),
-        createdAt: time(row.createdAt, at("createdAt")),
+        iconUrl: nullableText(row.iconUrl, at("iconUrl")),
+        createdAt: timeText(row.createdAt, at("createdAt")),
         deleted,
       };
     }),
-    articles: array(root.articles, "articles").map((value, i): ParsedSyncArticle => {
+    articles: list(root.articles, "articles").map((value, i): ParsedSyncArticle => {
       const row = record(value, `articles[${i}]`);
       const at = (field: string) => `articles[${i}].${field}`;
       if (boolean(row.deleted, at("deleted"))) {
-        return { id: string(row.id, at("id")), deleted: true };
+        return { id: text(row.id, at("id")), deleted: true };
       }
       return {
-        id: string(row.id, at("id")),
-        feedId: string(row.feedId, at("feedId")),
-        url: nullableString(row.url, at("url")),
-        title: nullableString(row.title, at("title")),
-        summary: nullableString(row.summary, at("summary")),
-        author: nullableString(row.author, at("author")),
-        thumbnailUrl: nullableString(row.thumbnailUrl, at("thumbnailUrl")),
+        id: text(row.id, at("id")),
+        feedId: text(row.feedId, at("feedId")),
+        url: nullableText(row.url, at("url")),
+        title: nullableText(row.title, at("title")),
+        summary: nullableText(row.summary, at("summary")),
+        author: nullableText(row.author, at("author")),
+        thumbnailUrl: nullableText(row.thumbnailUrl, at("thumbnailUrl")),
         hasContent: boolean(row.hasContent, at("hasContent")),
-        publishedAt: time(row.publishedAt, at("publishedAt")),
-        receivedAt: time(row.receivedAt, at("receivedAt")),
-        readAt: nullableTime(row.readAt, at("readAt")),
-        starredAt: nullableTime(row.starredAt, at("starredAt")),
+        publishedAt: timeText(row.publishedAt, at("publishedAt")),
+        receivedAt: timeText(row.receivedAt, at("receivedAt")),
+        readAt: nullableTimeText(row.readAt, at("readAt")),
+        starredAt: nullableTimeText(row.starredAt, at("starredAt")),
         // 項目は必ずある（訳さない記事は null）。中身は崩れていても止めない（parseTranslation）
         translation:
           row.translation === undefined
-            ? invalidField(at("translation"))
+            ? failField(at("translation"))
             : parseTranslation(row.translation),
         deleted: false,
       };
@@ -368,30 +385,26 @@ function parseTranslationFailure(value: unknown): TranslationFailure | null {
   return { kind, category, stage };
 }
 
-function isNullableString(value: unknown): value is string | null {
-  return value === null || typeof value === "string";
-}
-
 /** 保存 API の応答にも、差分同期と同じ境界の検証を使う。 */
 export function toSavedPage(body: unknown): SavedPage {
-  const page = parseSavedPage(record(body, "page"), "page");
+  const page = parseSavedPage(record(unchecked<Schemas["SavedPage"]>(body), "page"), "page");
   return { ...page, savedAt: Date.parse(page.savedAt) };
 }
 
-function parseSavedPage(row: Record<string, unknown>, field: string): Schemas["SavedPage"] {
-  const url = normalizeSavedUrl(string(row.url, `${field}.url`));
-  if (url === null) throw invalid(`${field}.url`);
+function parseSavedPage(row: Fields<Schemas["SavedPage"]>, field: string): Schemas["SavedPage"] {
+  const url = normalizeSavedUrl(text(row.url, `${field}.url`));
+  if (url === null) throw fail(`${field}.url`);
   return {
     id: savedId(row.id, `${field}.id`),
     url,
-    title: nullableString(row.title, `${field}.title`),
-    savedAt: time(row.savedAt, `${field}.savedAt`),
+    title: nullableText(row.title, `${field}.title`),
+    savedAt: timeText(row.savedAt, `${field}.savedAt`),
   };
 }
 
 /** ベルを付けた応答（POST /bells）にも、差分同期と同じ境界の検証を使う */
 export function toBell(body: unknown): Bell {
-  return toLocalBell(parseBell(record(body, "bell"), "bell"));
+  return toLocalBell(parseBell(record(unchecked<Schemas["Bell"]>(body), "bell"), "bell"));
 }
 
 /** sendo のベルを core の形にする。組を見分けるための照合用の言葉も、ここで作る */
@@ -410,35 +423,35 @@ function toLocalBell(bell: ParsedBell): Bell {
 type ParsedBell = Omit<Schemas["Bell"], "feedId" | "words"> &
   ({ feedId: string; words: null } | { feedId: string | null; words: string });
 
-function parseBell(row: Record<string, unknown>, field: string): ParsedBell {
+function parseBell(row: Fields<Schemas["Bell"]>, field: string): ParsedBell {
   const common = {
-    id: string(row.id, `${field}.id`),
-    subscriptionId: nullableString(row.subscriptionId, `${field}.subscriptionId`),
-    createdAt: time(row.createdAt, `${field}.createdAt`),
+    id: text(row.id, `${field}.id`),
+    subscriptionId: nullableText(row.subscriptionId, `${field}.subscriptionId`),
+    createdAt: timeText(row.createdAt, `${field}.createdAt`),
   };
-  const feedId = nullableString(row.feedId, `${field}.feedId`);
-  const words = nullableString(row.words, `${field}.words`);
+  const feedId = nullableText(row.feedId, `${field}.feedId`);
+  const words = nullableText(row.words, `${field}.words`);
   if (words !== null) return { ...common, feedId, words };
   if (feedId !== null) return { ...common, feedId, words };
-  throw invalid(`${field}.feedId`);
+  throw fail(`${field}.feedId`);
 }
 
-function parseTag(row: Record<string, unknown>, field: string): Tag {
+function parseTag(row: Fields<Schemas["Tag"]>, field: string): Tag {
   return {
-    id: string(row.id, `${field}.id`),
-    name: string(row.name, `${field}.name`),
-    description: string(row.description, `${field}.description`),
-    createdAt: Date.parse(time(row.createdAt, `${field}.createdAt`)),
+    id: text(row.id, `${field}.id`),
+    name: text(row.name, `${field}.name`),
+    description: text(row.description, `${field}.description`),
+    createdAt: Date.parse(timeText(row.createdAt, `${field}.createdAt`)),
   };
 }
 
-function parseArticleTag(row: Record<string, unknown>, field: string): ArticleTag {
-  const kind = row.kind;
-  if (kind !== "auto" && kind !== "manual") throw invalid(`${field}.kind`);
+function parseArticleTag(row: Fields<Schemas["ArticleTag"]>, field: string): ArticleTag {
+  const kind = text(row.kind, `${field}.kind`);
+  if (kind !== "auto" && kind !== "manual") throw fail(`${field}.kind`);
   return {
-    id: string(row.id, `${field}.id`),
-    tagId: string(row.tagId, `${field}.tagId`),
-    articleId: string(row.articleId, `${field}.articleId`),
+    id: text(row.id, `${field}.id`),
+    tagId: text(row.tagId, `${field}.tagId`),
+    articleId: text(row.articleId, `${field}.articleId`),
     kind,
     on: boolean(row.on, `${field}.on`),
   };
@@ -446,12 +459,15 @@ function parseArticleTag(row: Record<string, unknown>, field: string): ArticleTa
 
 /** タグを作った応答（POST /tags）にも、同期と同じ検証を使う */
 export function toTag(body: unknown): Tag {
-  return parseTag(record(body, "tag"), "tag");
+  return parseTag(record(unchecked<Schemas["Tag"]>(body), "tag"), "tag");
 }
 
 /** 記事のタグを付け外しした応答（PUT /articles/{id}/tags/{tagId}）にも、同期と同じ検証を使う */
 export function toArticleTag(body: unknown): ArticleTag {
-  return parseArticleTag(record(body, "articleTag"), "articleTag");
+  return parseArticleTag(
+    record(unchecked<Schemas["ArticleTag"]>(body), "articleTag"),
+    "articleTag",
+  );
 }
 
 /**
@@ -463,67 +479,24 @@ export function toTaggedArticlePage(body: unknown): {
   items: { articleId: string; tags: ArticleTag[] }[];
   nextCursor: string | null;
 } {
-  const root = record(body, "(root)");
+  const root = record(unchecked<GetBody<"/articles">>(body), "(root)");
   return {
-    items: array(root.items, "items").map((value, i) => {
+    items: list(root.items, "items").map((value, i) => {
       const field = `items[${i}]`;
       const row = record(value, field);
       return {
-        articleId: string(row.id, `${field}.id`),
-        tags: array(row.tags, `${field}.tags`).map((tag, j) =>
+        articleId: text(row.id, `${field}.id`),
+        tags: list(row.tags, `${field}.tags`).map((tag, j) =>
           parseArticleTag(record(tag, `${field}.tags[${j}]`), `${field}.tags[${j}]`),
         ),
       };
     }),
-    nextCursor: nullableString(root.nextCursor, "nextCursor"),
+    nextCursor: nullableText(root.nextCursor, "nextCursor"),
   };
 }
 
-function savedId(value: unknown, field: string): string {
-  const id = string(value, field);
-  if (!SAVED_ID_PATTERN.test(id)) throw invalid(field);
+function savedId(value: Unchecked<string>, field: string): string {
+  const id = text(value, field);
+  if (!SAVED_ID_PATTERN.test(id)) throw fail(field);
   return id;
-}
-
-function invalid(field: string): ApiError {
-  return new ApiError("server", `sendo の同期の応答の形が正しくない：${field}`);
-}
-
-function invalidField(field: string): never {
-  throw invalid(field);
-}
-
-function record(value: unknown, field: string): Record<string, unknown> {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) throw invalid(field);
-  return value as Record<string, unknown>;
-}
-
-function array(value: unknown, field: string): unknown[] {
-  if (!Array.isArray(value)) throw invalid(field);
-  return value;
-}
-
-function string(value: unknown, field: string): string {
-  if (typeof value !== "string") throw invalid(field);
-  return value;
-}
-
-function nullableString(value: unknown, field: string): string | null {
-  return value === null ? null : string(value, field);
-}
-
-function boolean(value: unknown, field: string): boolean {
-  if (typeof value !== "boolean") throw invalid(field);
-  return value;
-}
-
-/** 読める時刻の文字列なら、そのまま返す */
-function time(value: unknown, field: string): string {
-  const text = string(value, field);
-  if (Number.isNaN(Date.parse(text))) throw invalid(field);
-  return text;
-}
-
-function nullableTime(value: unknown, field: string): string | null {
-  return value === null ? null : time(value, field);
 }

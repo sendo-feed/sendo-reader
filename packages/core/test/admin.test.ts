@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import {
   type AdminJobRun,
   type AdminJobRunResult,
-  type ApiError,
+  ApiError,
   compareJobRuns,
   createAccountApi,
   createAdminApi,
@@ -52,6 +52,27 @@ describe("管理者か（GET /me の isAdmin）", () => {
     server.cookie = null;
     const error = (await account.meAdmin().catch((e: unknown) => e)) as ApiError;
     expect(error.kind).toBe("unauthorized");
+  });
+});
+
+describe("形の違う応答の失敗の種類と文（api/shape.ts）", () => {
+  test.each([
+    [
+      "必須の項目がない",
+      ({ collectedAt: _, ...rest }: Record<string, unknown>) => rest,
+      "sendo の管理者の API の応答の形が違う（collectedAt）",
+    ],
+    [
+      "配列のはずが文字列",
+      (body: Record<string, unknown>) => ({ ...body, backlogs: "none" }),
+      "sendo の管理者の API の応答の形が違う（backlogs）",
+    ],
+  ])("%s", async (_, change, message) => {
+    const { server, admin } = setup();
+    breakResponseBody(server, "GET /admin/status", change);
+    const error = await admin.status().catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error).toMatchObject({ kind: "server", message });
   });
 });
 

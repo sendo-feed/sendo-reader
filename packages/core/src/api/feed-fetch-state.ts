@@ -13,39 +13,43 @@
 
 import type { FeedFetchState, RelocationCandidate } from "../models";
 import { toSafeHttpUrl } from "../url";
-import { ApiError } from "./errors";
+import type { components } from "./schema.gen";
+import { type Fields, shapeChecks, type Unchecked } from "./shape";
 
-/** row は購読の項目。field は失敗の文に出す、その購読の場所（例：feeds[0]） */
+type Schemas = components["schemas"];
+/** 取得の状態の項目（GET /feeds・POST /feeds の購読と、差分同期の購読で同じ形） */
+type FetchStateSource = Pick<
+  Schemas["Feed"] | Schemas["SyncFeed"],
+  "status" | "lastErrorCode" | "relocationCandidate"
+>;
+
+const { record, text, nullableText } = shapeChecks(
+  (field) => `sendo の購読の応答の形が正しくない：${field}`,
+);
+
+/**
+ * row は購読の項目（形を確かめた object）。field は失敗の文に出す、その購読の場所（例：feeds[0]）
+ */
 export function parseFeedFetchState(row: Record<string, unknown>, field: string): FeedFetchState {
-  const status = text(row.status, `${field}.status`);
-  const lastErrorCode = nullableText(row.lastErrorCode, `${field}.lastErrorCode`);
+  const value = row as Fields<FetchStateSource>;
+  const status = text(value.status, `${field}.status`);
+  const lastErrorCode = nullableText(value.lastErrorCode, `${field}.lastErrorCode`);
   return {
     status,
     lastErrorCode,
-    relocationCandidate: parseCandidate(row.relocationCandidate, `${field}.relocationCandidate`),
+    relocationCandidate: parseCandidate(value.relocationCandidate, `${field}.relocationCandidate`),
   };
 }
 
-function parseCandidate(value: unknown, field: string): RelocationCandidate | null {
+function parseCandidate(
+  value: Unchecked<FetchStateSource["relocationCandidate"]>,
+  field: string,
+): RelocationCandidate | null {
   if (value === null) return null;
-  if (typeof value !== "object" || Array.isArray(value)) throw invalid(field);
-  const row = value as Record<string, unknown>;
+  const row = record(value, field);
   const url = toSafeHttpUrl(text(row.url, `${field}.url`));
   const title = nullableText(row.title, `${field}.title`);
   const siteUrl = nullableText(row.siteUrl, `${field}.siteUrl`);
   if (url === null) return null;
   return { url, title, siteUrl: toSafeHttpUrl(siteUrl) };
-}
-
-function text(value: unknown, field: string): string {
-  if (typeof value !== "string") throw invalid(field);
-  return value;
-}
-
-function nullableText(value: unknown, field: string): string | null {
-  return value === null ? null : text(value, field);
-}
-
-function invalid(field: string): ApiError {
-  return new ApiError("server", `sendo の購読の応答の形が正しくない：${field}`);
 }

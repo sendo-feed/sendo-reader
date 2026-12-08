@@ -1,4 +1,6 @@
 import { ApiError, errorFromBody, type SendoApi } from "./api/client";
+import type { components } from "./api/schema.gen";
+import { type GetBody, shapeChecks, type Unchecked, unchecked } from "./api/shape";
 import { toSafeHttpUrl } from "./url";
 
 /**
@@ -149,9 +151,9 @@ export async function readReadingSummary(
   const [article, feed, slot] = results.map(
     (result) => (result as PromiseFulfilledResult<SummaryPart>).value,
   ) as [SummaryPart, SummaryPart, SummaryPart];
-  if (article.articles === null) throw new ShapeError("articles");
-  if (feed.feeds === null) throw new ShapeError("feeds");
-  if (slot.slots === null) throw new ShapeError("slots");
+  if (article.articles === null) throw fail("articles");
+  if (feed.feeds === null) throw fail("feeds");
+  if (slot.slots === null) throw fail("slots");
   return {
     totals: article.totals,
     workspaces: article.workspaces,
@@ -191,19 +193,30 @@ async function fetchSummaryPart(
     },
   });
   if (data === undefined) throw errorFromBody(response.status, error);
-  return toSummaryPart(data);
+  return toSummaryPart(unchecked(data));
 }
 
-class ShapeError extends ApiError {
-  constructor(what: string) {
-    super("server", `sendo の読書の記録の集計の応答の形が違う（${what}）`);
-  }
-}
+type Summary = components["schemas"]["ActivitySummary"];
 
-function toSummaryPart(body: unknown): SummaryPart {
+const {
+  fail,
+  record,
+  nullableList,
+  nullishList,
+  text,
+  nullableText,
+  nonEmptyText,
+  boolean,
+  nullableBoolean,
+  count,
+  nullableCount,
+  time,
+} = shapeChecks((what) => `sendo の読書の記録の集計の応答の形が違う（${what}）`);
+
+function toSummaryPart(body: Unchecked<GetBody<"/activity/summary">>): SummaryPart {
   const value = record(body, "summary");
   const totals = record(value.totals, "totals");
-  if (typeof value.truncated !== "boolean") throw new ShapeError("truncated");
+  const truncated = boolean(value.truncated, "truncated");
   return {
     totals: {
       views: count(totals.views, "totals.views"),
@@ -211,25 +224,19 @@ function toSummaryPart(body: unknown): SummaryPart {
       articles: count(totals.articles, "totals.articles"),
       linkOpens: count(totals.linkOpens, "totals.linkOpens"),
     },
-    workspaces:
-      value.workspaces === null ? null : list(value.workspaces, "workspaces").map(toWorkspace),
-    articles:
-      value.articles == null
-        ? null
-        : unique(list(value.articles, "articles").map(toArticle), (a) => a.articleId, "articles"),
-    feeds:
-      value.feeds == null
-        ? null
-        : unique(list(value.feeds, "feeds").map(toFeed), (f) => f.feedId, "feeds"),
-    slots:
-      value.slots == null
-        ? null
-        : unique(
-            list(value.slots, "slots").map(toSlot),
-            (slot) => `${slot.weekday}:${slot.hour}`,
-            "slots",
-          ),
-    truncated: value.truncated,
+    workspaces: nullableList(value.workspaces, "workspaces")?.map(toWorkspace) ?? null,
+    articles: unique(
+      nullishList(value.articles, "articles")?.map(toArticle),
+      (a) => a.articleId,
+      "articles",
+    ),
+    feeds: unique(nullishList(value.feeds, "feeds")?.map(toFeed), (f) => f.feedId, "feeds"),
+    slots: unique(
+      nullishList(value.slots, "slots")?.map(toSlot),
+      (slot) => `${slot.weekday}:${slot.hour}`,
+      "slots",
+    ),
+    truncated,
   };
 }
 
@@ -237,35 +244,39 @@ function toSummaryPart(body: unknown): SummaryPart {
  * 同じ記事・同じフィード・同じ曜日と時の枠が 2 回あれば、形の誤りにする（sendo は切り口ごとに 1 行にまとめる。画面は ID を鍵に
  * して並べるので、重なると出せない）
  */
-function unique<T>(items: T[], key: (item: T) => string, what: string): T[] {
+function unique<T>(items: T[] | undefined, key: (item: T) => string, what: string): T[] | null {
+  if (items === undefined) return null;
   const seen = new Set<string>();
   for (const item of items) {
     const id = key(item);
-    if (seen.has(id)) throw new ShapeError(`${what} の ID が重なっている`);
+    if (seen.has(id)) throw fail(`${what} の ID が重なっている`);
     seen.add(id);
   }
   return items;
 }
 
-function toWorkspace(item: unknown): ActivityWorkspace {
+function toWorkspace(
+  item: Unchecked<NonNullable<Summary["workspaces"]>[number]>,
+): ActivityWorkspace {
   const value = record(item, "workspace");
-  return { id: id(value.id, "workspace.id"), name: text(value.name, "workspace.name") };
+  return {
+    id: nonEmptyText(value.id, "workspace.id"),
+    name: text(value.name, "workspace.name"),
+  };
 }
 
-function toArticle(item: unknown): ActivityArticle {
+function toArticle(item: Unchecked<NonNullable<Summary["articles"]>[number]>): ActivityArticle {
   const value = record(item, "article");
   const article = record(value.article, "article.article");
   const feed = value.feed === null ? null : record(value.feed, "article.feed");
-  const maxDepth = value.maxDepth === null ? null : count(value.maxDepth, "article.maxDepth");
-  if (maxDepth !== null && maxDepth > 100) throw new ShapeError("article.maxDepth");
-  if (value.starred !== null && typeof value.starred !== "boolean") {
-    throw new ShapeError("article.starred");
-  }
+  const maxDepth = nullableCount(value.maxDepth, "article.maxDepth");
+  if (maxDepth !== null && maxDepth > 100) throw fail("article.maxDepth");
+  const starred = nullableBoolean(value.starred, "article.starred");
   return {
-    articleId: id(article.id, "article.id"),
+    articleId: nonEmptyText(article.id, "article.id"),
     title: nullableText(article.title, "article.title"),
     url: toSafeHttpUrl(nullableText(article.url, "article.url")),
-    feedId: feed === null ? null : id(feed.id, "article.feed.id"),
+    feedId: feed === null ? null : nonEmptyText(feed.id, "article.feed.id"),
     feedTitle: feed === null ? null : nullableText(feed.title, "article.feed.title"),
     views: count(value.views, "article.views"),
     activeSeconds: count(value.activeSeconds, "article.activeSeconds"),
@@ -273,15 +284,15 @@ function toArticle(item: unknown): ActivityArticle {
     linkOpens: count(value.linkOpens, "article.linkOpens"),
     firstAt: time(value.firstAt, "article.firstAt"),
     lastAt: time(value.lastAt, "article.lastAt"),
-    starred: value.starred,
+    starred,
   };
 }
 
-function toFeed(item: unknown): ActivityFeed {
+function toFeed(item: Unchecked<NonNullable<Summary["feeds"]>[number]>): ActivityFeed {
   const value = record(item, "feed");
   const feed = record(value.feed, "feed.feed");
   return {
-    feedId: id(feed.id, "feed.id"),
+    feedId: nonEmptyText(feed.id, "feed.id"),
     title: nullableText(feed.title, "feed.title"),
     views: count(value.views, "feed.views"),
     articles: count(value.articles, "feed.articles"),
@@ -290,57 +301,16 @@ function toFeed(item: unknown): ActivityFeed {
   };
 }
 
-function toSlot(item: unknown): ActivitySlot {
+function toSlot(item: Unchecked<NonNullable<Summary["slots"]>[number]>): ActivitySlot {
   const value = record(item, "slot");
   const weekday = count(value.weekday, "slot.weekday");
   const hour = count(value.hour, "slot.hour");
-  if (weekday < 1 || weekday > 7) throw new ShapeError("slot.weekday");
-  if (hour > 23) throw new ShapeError("slot.hour");
+  if (weekday < 1 || weekday > 7) throw fail("slot.weekday");
+  if (hour > 23) throw fail("slot.hour");
   return {
     weekday,
     hour,
     views: count(value.views, "slot.views"),
     activeSeconds: count(value.activeSeconds, "slot.activeSeconds"),
   };
-}
-
-function record(value: unknown, what: string): Record<string, unknown> {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    throw new ShapeError(what);
-  }
-  return value as Record<string, unknown>;
-}
-
-function list(value: unknown, what: string): unknown[] {
-  if (!Array.isArray(value)) throw new ShapeError(what);
-  return value;
-}
-
-function text(value: unknown, what: string): string {
-  if (typeof value !== "string") throw new ShapeError(what);
-  return value;
-}
-
-function nullableText(value: unknown, what: string): string | null {
-  return value === null ? null : text(value, what);
-}
-
-/** 空でない ID */
-function id(value: unknown, what: string): string {
-  const result = text(value, what);
-  if (result === "") throw new ShapeError(what);
-  return result;
-}
-
-function count(value: unknown, what: string): number {
-  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
-    throw new ShapeError(what);
-  }
-  return value;
-}
-
-function time(value: unknown, what: string): number {
-  const ms = typeof value === "string" ? Date.parse(value) : Number.NaN;
-  if (!Number.isFinite(ms)) throw new ShapeError(what);
-  return ms;
 }
