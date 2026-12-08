@@ -15,13 +15,16 @@
 //   - 呼び出しは `this.#分けた先.メソッド(引数, …)`。引数は、受けた引数を、宣言と同じ順に過不足なく、そのまま渡す
 //     （残りの引数は `...名前` で渡す）。入れ物（#ctx）に任せてよいのは、変更の通知（CONTEXT_METHODS）だけ
 //   - 静的なメソッドは、`return new ReaderCore(引数, await 関数(引数.名前))` の形だけ（open が、手元の DB を読んで
-//     から作る）。関数は import した名前
+//     から作る）。関数は import した名前で、待つ呼び出しが 1 つ以上要る（open を通らずに作る口を作らせない）
 // - フィールド：初期値のない readonly の # のフィールドだけ（分けた先を持つ。コンストラクターで入れる）
 // - コンストラクター：引数のフィールド（private x など）を作らない。文は次の形だけ
-//   - `this.#フィールド = new 名前(…);` か `const 名前 = new 名前(…);`（分けた先を作る）
-//   - `this.#ctx.メソッド(…);`（開いたときに読んだ状態を入れ物に入れる。CONSTRUCTOR_CONTEXT_METHODS だけ）
-//   - new の引数の中に、関数やクラスを書かない。ただし、本体が `this.#分けた先.メソッド(引数)` だけの矢印関数は
-//     通す（入れ物に、ログインの確かめを渡す）
+//   - `this.#フィールド = new 名前(…);` か `const 名前 = new 名前(…);`（分けた先を作る。名前は import したクラス）
+//   - `this.#ctx.メソッド(引数.名前);`（開いたときに読んだ状態を、そのまま入れ物に入れる。
+//     CONSTRUCTOR_CONTEXT_METHODS だけ）
+//   - new の引数に書いてよいのは、値（引数、そのプロパティ、this の # のフィールド、リテラル、オブジェクト、
+//     スプレッド、??、条件の式）と、import した関数の呼び出し（API の窓口を作る）と、本体が
+//     `this.#分けた先.メソッド(引数)` だけの矢印関数（入れ物に、ログインの確かめを渡す）。ほかの呼び出し、関数、
+//     クラス、代入、コンマ演算子、await、要素のアクセスを書かない
 // - reader.ts の一番外に、関数、変数、クラス（ReaderCore のほか）、そのほかの文を書かない
 //
 // 型の検査器は使わないが、構文を読むのに typescript を使うので、依存を入れてから動かす（pnpm check、CI の
@@ -129,20 +132,16 @@ function isStaticConstruction(expression, parameters, imported) {
     (ts.isPropertyAccessExpression(node) &&
       ts.isIdentifier(node.name) &&
       isParameter(node.expression));
+  const awaited = (argument) =>
+    ts.isAwaitExpression(argument) &&
+    ts.isCallExpression(argument.expression) &&
+    argument.expression.typeArguments === undefined &&
+    ts.isIdentifier(argument.expression.expression) &&
+    imported.has(argument.expression.expression.text) &&
+    argument.expression.arguments.every(simple);
   const args = expression.arguments ?? [];
-  return (
-    args.length > 0 &&
-    args.every(
-      (argument) =>
-        simple(argument) ||
-        (ts.isAwaitExpression(argument) &&
-          ts.isCallExpression(argument.expression) &&
-          argument.expression.typeArguments === undefined &&
-          ts.isIdentifier(argument.expression.expression) &&
-          imported.has(argument.expression.expression.text) &&
-          argument.expression.arguments.every(simple)),
-    )
-  );
+  // 手元の DB を読むのを待たずに作る口（open を通らない）を作らせない
+  return args.some(awaited) && args.every((argument) => simple(argument) || awaited(argument));
 }
 
 /** メソッドの本体が窓口だけか。違えば、そのわけを返す */
@@ -178,8 +177,11 @@ function facadeProblem(member, imported) {
     : "this.#分けた先.メソッド(引数…) の形でない（受けた引数を、同じ順にそのまま渡す。入れ物に任せてよいのは変更の通知だけ）";
 }
 
-/** new の引数の中に、関数やクラスがあれば、そのわけを返す（窓口だけの矢印関数は通す） */
-function hiddenLogic(node) {
+/**
+ * new の引数の中に処理があれば、そのわけを返す。書いてよいのは、値（引数、そのプロパティ、this の # のフィールド、
+ * リテラル、オブジェクト、スプレッド、??、条件の式）と、import した関数の呼び出しと、本体が窓口だけの矢印関数
+ */
+function hiddenLogic(node, imported) {
   if (ts.isArrowFunction(node)) {
     const parameters = [...node.parameters];
     const plain = parameters.every(
@@ -204,18 +206,69 @@ function hiddenLogic(node) {
   ) {
     return "関数やクラスを書かない";
   }
+  if (
+    ts.isCallExpression(node) ||
+    ts.isNewExpression(node) ||
+    ts.isTaggedTemplateExpression(node)
+  ) {
+    const callee = ts.isTaggedTemplateExpression(node) ? node.tag : node.expression;
+    if (
+      ts.isTaggedTemplateExpression(node) ||
+      !ts.isIdentifier(callee) ||
+      !imported.has(callee.text) ||
+      (ts.isCallExpression(node) && node.questionDotToken !== undefined)
+    ) {
+      return "呼び出しは import した関数だけにする（DB や分けた先の処理を、作るときに走らせない）";
+    }
+  }
+  if (
+    ts.isBinaryExpression(node) &&
+    (node.operatorToken.kind === ts.SyntaxKind.CommaToken ||
+      (node.operatorToken.kind >= ts.SyntaxKind.FirstAssignment &&
+        node.operatorToken.kind <= ts.SyntaxKind.LastAssignment))
+  ) {
+    return "代入とコンマ演算子を書かない";
+  }
+  if (
+    ts.isPrefixUnaryExpression(node) &&
+    (node.operator === ts.SyntaxKind.PlusPlusToken ||
+      node.operator === ts.SyntaxKind.MinusMinusToken)
+  ) {
+    return "代入とコンマ演算子を書かない";
+  }
+  if (
+    ts.isPostfixUnaryExpression(node) ||
+    ts.isDeleteExpression(node) ||
+    ts.isAwaitExpression(node) ||
+    ts.isYieldExpression(node) ||
+    ts.isElementAccessExpression(node)
+  ) {
+    return "代入、delete、await、要素のアクセスを書かない";
+  }
   let found = null;
   ts.forEachChild(node, (child) => {
-    found ??= hiddenLogic(child);
+    found ??= hiddenLogic(child, imported);
   });
   return found;
 }
 
 /** コンストラクターの文が、入れ物と分けた先を作って入れるだけか。違えば、そのわけを返す */
-function constructorProblem(statement) {
-  const isNew = (node) => ts.isNewExpression(node) && ts.isIdentifier(node.expression);
+function constructorProblem(statement, parameters, imported) {
+  const isNew = (node) =>
+    ts.isNewExpression(node) &&
+    ts.isIdentifier(node.expression) &&
+    imported.has(node.expression.text) &&
+    node.typeArguments === undefined;
   const newProblem = (node) =>
-    (node.arguments ?? []).map(hiddenLogic).find((problem) => problem !== null) ?? null;
+    (node.arguments ?? [])
+      .map((argument) => hiddenLogic(argument, imported))
+      .find((problem) => problem !== null) ?? null;
+  /** 開いたときに読んだ状態（引数.名前）をそのまま渡すか */
+  const isStoredValue = (node) =>
+    ts.isPropertyAccessExpression(node) &&
+    ts.isIdentifier(node.name) &&
+    ts.isIdentifier(node.expression) &&
+    parameters.has(node.expression.text);
   if (ts.isExpressionStatement(statement)) {
     const expression = statement.expression;
     if (
@@ -228,11 +281,14 @@ function constructorProblem(statement) {
     }
     if (
       ts.isCallExpression(expression) &&
+      expression.questionDotToken === undefined &&
       ts.isPropertyAccessExpression(expression.expression) &&
       privateFieldOf(expression.expression.expression) === CONTEXT_FIELD &&
       CONSTRUCTOR_CONTEXT_METHODS.has(expression.expression.name.text)
     ) {
-      return expression.arguments.map(hiddenLogic).find((problem) => problem !== null) ?? null;
+      return expression.arguments.every(isStoredValue)
+        ? null
+        : "入れ物には、開いたときに読んだ状態（引数.名前）をそのまま入れる";
     }
   }
   if (
@@ -252,7 +308,7 @@ function constructorProblem(statement) {
     }
     return null;
   }
-  return "this.#フィールド = new 名前(…)、const 名前 = new 名前(…)、入れ物に状態を入れる呼び出しのほかは書かない";
+  return "this.#フィールド = new import した名前(…)、const 名前 = new import した名前(…)、入れ物に状態を入れる呼び出しのほかは書かない";
 }
 
 function main() {
@@ -307,8 +363,13 @@ function main() {
               report(parameter, "コンストラクターの引数に、フィールドやデコレーターを書かない");
             }
           }
+          const parameters = new Set(
+            member.parameters.flatMap((parameter) =>
+              ts.isIdentifier(parameter.name) ? [parameter.name.text] : [],
+            ),
+          );
           for (const statement of member.body?.statements ?? []) {
-            const problem = constructorProblem(statement);
+            const problem = constructorProblem(statement, parameters, imported);
             if (problem !== null) report(statement, `コンストラクター: ${problem}`);
           }
           continue;

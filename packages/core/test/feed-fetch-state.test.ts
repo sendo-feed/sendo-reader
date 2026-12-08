@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { ApiError, type Database, type Feed, ReaderCore } from "../src";
+import type { Executor, Row, SqlValue } from "../src/db/database";
 import { migrate, SCHEMA_VERSION } from "../src/db/schema";
 import { breakSyncRows } from "./broken-response";
 import { FakeSendo, USER } from "./fake-sendo";
@@ -365,5 +366,43 @@ describe("取得の状態の列を足す前の版で置いた購読", () => {
     );
     await core.sync();
     expect(feedListRequests(server)).toBe(2);
+  });
+
+  test("取り直す前にユーザーが替わったら、その同期では印を付けず、次のユーザーの同期で取り直す", async () => {
+    const server = new FakeSendo();
+    const db = await openMemoryDb();
+    // 同期が、取得の状態のない購読があるかを読む直前に、別のユーザーに替わったと分かる（同期の列の外の、画面の
+    // 読み込みで）。本番の操作では、この順を狙って起こせないので、DB の読み出しに割り込む
+    let interrupt: (() => Promise<void>) | null = null;
+    const watched: Database = {
+      run: (sql, params) => db.run(sql, params),
+      async all<T extends Row>(sql: string, params?: readonly SqlValue[]): Promise<T[]> {
+        if (interrupt !== null && sql.includes("where fetch_status is null limit 1")) {
+          const run = interrupt;
+          interrupt = null;
+          await run();
+        }
+        return db.all<T>(sql, params);
+      },
+      transaction: <T>(fn: (tx: Executor) => Promise<T>) => db.transaction(fn),
+    };
+    server.signInAs();
+    const core = await openCore(server, watched);
+    interrupt = async () => {
+      server.signInAs(USER_B);
+      await core.checkUserHealth(USER.id, {}).catch(() => undefined);
+    };
+    await core.sync().catch(() => undefined);
+    expect(interrupt).toBeNull();
+    expect(core.currentUser()?.id).toBe(USER_B.id);
+
+    // 新しいユーザーの購読が、まだ取得の状態を受け取らずに手元にある（本番の操作では作れないので直接入れる）
+    const before = feedListRequests(server);
+    await db.run(
+      "insert into feeds (id, url, title, created_at, auto_tagging) values (?, ?, ?, 1, 1)",
+      ["leftover-feed", "https://leftover.example/feed", "B の購読"],
+    );
+    await core.sync();
+    expect(feedListRequests(server)).toBe(before + 1);
   });
 });

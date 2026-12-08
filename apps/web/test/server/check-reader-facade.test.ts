@@ -105,14 +105,6 @@ describe("scripts/check-reader-facade.mjs", () => {
       "listSavedPages: 引数に既定値か分割代入がある",
     ],
     [
-      "await して返す",
-      IS_SIGNED_IN,
-      `  async isSignedIn(): Promise<boolean> {
-    return await this.#login.isSignedIn();
-  }`,
-      "isSignedIn: async にしない",
-    ],
-    [
       "状態を持つフィールド",
       "  readonly #ctx: CoreContext;",
       "  readonly #ctx: CoreContext;\n  #syncing: Promise<void> | null = null;",
@@ -214,7 +206,7 @@ ${IS_SIGNED_IN}`,
       "コンストラクターで、分けた先をその場の処理にすり替える",
       "    this.#queries = new LocalQueries(this.#ctx, this.#translations);",
       "    this.#queries = { listFolders: () => [] } as unknown as LocalQueries;",
-      "コンストラクター: this.#フィールド = new 名前(…)",
+      "コンストラクター: this.#フィールド = new import した名前(…)",
     ],
     [
       "コンストラクターで、関数を渡す",
@@ -226,7 +218,53 @@ ${IS_SIGNED_IN}`,
       "コンストラクターで、条件を書く",
       "    this.#ctx.setUser(stored.user);",
       "    if (stored.user !== null) this.#ctx.setUser(stored.user);",
-      "コンストラクター: this.#フィールド = new 名前(…)",
+      "コンストラクター: this.#フィールド = new import した名前(…)",
+    ],
+    [
+      "コンストラクターで、DB を呼ぶ",
+      "this.#queries = new LocalQueries(this.#ctx, this.#translations);",
+      'this.#queries = new LocalQueries(this.#ctx, options.db.run("delete from feeds") as never);',
+      "コンストラクター: 呼び出しは import した関数だけにする",
+    ],
+    [
+      "コンストラクターで、分けた先の処理を走らせる",
+      "this.#queries = new LocalQueries(this.#ctx, this.#translations);",
+      "this.#queries = new LocalQueries(this.#ctx, this.#login.signOut() as never);",
+      "コンストラクター: 呼び出しは import した関数だけにする",
+    ],
+    [
+      "コンストラクターで、import していないクラスを作る",
+      "this.#queries = new LocalQueries(this.#ctx, this.#translations);",
+      "this.#queries = new Proxy(this.#translations, {}) as never;",
+      "コンストラクター: this.#フィールド = new import した名前(…)",
+    ],
+    [
+      "コンストラクターで、入れ物に条件の式を入れる",
+      "this.#ctx.setUser(stored.user);",
+      'this.#ctx.setUser(stored.user?.id === "x" ? null : stored.user);',
+      "コンストラクター: 入れ物には、開いたときに読んだ状態（引数.名前）をそのまま入れる",
+    ],
+    [
+      "コンストラクターで、代入を書く",
+      "this.#queries = new LocalQueries(this.#ctx, this.#translations);",
+      "this.#queries = new LocalQueries(this.#ctx, (stored.user = null) as never);",
+      "コンストラクター: 代入とコンマ演算子を書かない",
+    ],
+    [
+      "コンストラクターで、コンマ演算子を書く",
+      "this.#queries = new LocalQueries(this.#ctx, this.#translations);",
+      "this.#queries = new LocalQueries(this.#ctx, (stored.lastOpId, this.#translations));",
+      "コンストラクター: 代入とコンマ演算子を書かない",
+    ],
+    [
+      "open を通らずに作る静的なメソッド",
+      "  /** DB のマイグレーションを当て",
+      `  static create(options: ReaderCoreOptions, stored: StoredState): ReaderCore {
+    return new ReaderCore(options, stored);
+  }
+
+  /** DB のマイグレーションを当て`,
+      "create: new ReaderCore(引数, await import した関数(引数.名前)) の形でない",
     ],
     [
       "コンストラクターの引数のフィールド",

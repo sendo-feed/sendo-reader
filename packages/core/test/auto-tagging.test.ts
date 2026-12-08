@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
-import { ReaderCore } from "../src";
+import { type Database, ReaderCore } from "../src";
 import { createSendoApi } from "../src/api/client";
+import type { Executor, Row, SqlValue } from "../src/db/database";
 import { pull } from "../src/sync/pull";
 import { listPending } from "../src/sync/queue";
 import { type FakeSendo, USER } from "./fake-sendo";
@@ -213,12 +214,51 @@ describe("値の列を足す前の版の reader で置いた購読（手元に�
     expect(core.currentUser()?.id).toBe(userB.id);
     // 新しいユーザーの購読が、値のないまま手元にある（本番の操作では作れないので直接入れる）
     await db.run(
-      "insert into feeds (id, url, title, created_at, auto_tagging) values (?, ?, ?, 1, null)",
+      `insert into feeds (id, url, title, created_at, auto_tagging, fetch_status)
+       values (?, ?, ?, 1, null, 'active')`,
       ["leftover-feed", "https://example.com/leftover", "B の購読"],
     );
     await core.sync();
-    // 自動のタグの値を確かめる GET /feeds（取得の状態も値がないので、そちらの取り直しも続く）
-    expect(feedListRequests(server)).toBeGreaterThan(confirmed);
+    expect(feedListRequests(server)).toBe(confirmed + 1);
+  });
+
+  test("確かめる前にユーザーが替わったら、その同期では印を付けず、次のユーザーの同期で確かめる", async () => {
+    const context = await setup();
+    const { server, db } = context;
+    // 同期が、値のない購読があるかを読む直前に、別のユーザーに替わったと分かる（同期の列の外の、画面の読み込みで）。
+    // 本番の操作では、この順を狙って起こせないので、DB の読み出しに割り込む
+    let interrupt: (() => Promise<void>) | null = null;
+    const watched: Database = {
+      run: (sql, params) => db.run(sql, params),
+      async all<T extends Row>(sql: string, params?: readonly SqlValue[]): Promise<T[]> {
+        if (interrupt !== null && sql.includes("where auto_tagging is null limit 1")) {
+          const run = interrupt;
+          interrupt = null;
+          await run();
+        }
+        return db.all<T>(sql, params);
+      },
+      transaction: <T>(fn: (tx: Executor) => Promise<T>) => db.transaction(fn),
+    };
+    const core = await reopen({ ...context, db: watched });
+    const userB = { id: "user-b", email: "b@example.com" };
+    interrupt = async () => {
+      server.signInAs(userB);
+      await core.checkUserHealth(USER.id, {}).catch(() => undefined);
+    };
+    await core.sync().catch(() => undefined);
+    expect(interrupt).toBeNull();
+    expect(core.currentUser()?.id).toBe(userB.id);
+
+    // 新しいユーザーの購読が、値のないまま手元にある（本番の操作では作れないので直接入れる）
+    const before = feedListRequests(server);
+    await db.run(
+      `insert into feeds (id, url, title, created_at, auto_tagging, fetch_status)
+       values (?, ?, ?, 1, null, 'active')`,
+      ["leftover-feed", "https://example.com/leftover", "B の購読"],
+    );
+    await core.sync();
+    expect(feedListRequests(server)).toBe(before + 1);
   });
 
   test("GET /feeds が失敗しても同期は失敗にせず、次の同期で確かめ直す", async () => {
