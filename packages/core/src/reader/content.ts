@@ -93,7 +93,10 @@ export class ArticleContents {
   readonly #prefetchContents: number;
   /** 取りにいっている本文（出どころと記事の ID ごと）。同じ本文を同時に 2 回取らない */
   readonly #contentFetches = new Map<string, Promise<StoredContent | null>>();
-  /** 取っている訳した本文（記事ごと。同じ記事を続けて頼まれても、1 回だけ取る） */
+  /**
+   * 取っている訳した本文（記事ごと。同じ記事を続けて頼まれても、1 回だけ取る）。ReaderCore から分ける前と同じく、
+   * ログインが終わっても消さない（前のログインの取得は、手元に書かずに失敗で終わる）
+   */
   readonly #translationFetches = new Map<string, Promise<StoredTranslatedContent | null>>();
   #prefetching: Promise<number> | null = null;
   /** 先読みが走っている間に、また頼まれた（終わったあとに、もう一度だけ回す） */

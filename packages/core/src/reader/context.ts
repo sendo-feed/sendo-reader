@@ -17,7 +17,8 @@
  *   データを書かないため。scripts/check-reader-state.mjs が、この入れ物の外のクラスのフィールドを確かめる
  * - sendo を待つ処理は、待つ前に ctx.session を取っておき、待ったあと手元の DB に書く前に、同じ
  *   トランザクションの中で throwIfSessionEnded で確かめる
- * - ログインごとに覚えた状態（取っている途中の Promise、先読みの状態など）は、onSessionEnd に渡した関数で消す
+ * - ログインごとに覚えた状態（取っている途中の本文、先読みの状態など）は、onSessionEnd に渡した関数で消す
+ * - ReaderCore（reader.ts）にまだ残っている処理は、分け終えるまでこの決まりの検査の外にある
  * - sendo に送る前に、セッションのユーザーを確かめる（confirmUser、confirmSameUser。ログインの処理は ReaderCore
  *   にあり、作るときに渡してもらう）
  */

@@ -10,7 +10,7 @@
 // 確かめ方：
 // - packages/core/src/reader/ の下の .ts（入れ物の context.ts と、OpenAPI から作った *.gen.ts を除く）の
 //   クラスのフィールド（#x も含む）と、コンストラクターの引数のフィールド（private x など）の型を、TypeScript の
-//   型の検査器で読む（型を書かずに初期値から決まるものも含む）
+//   型の検査器で読む（型を書かずに初期値から決まるものも含む）。ファイルの一番外の変数（let、const、var）も見る
 // - その型が、User（packages/core/src/models.ts）、AbortController、AbortSignal を含めば落とす。含むかは、
 //   ユニオン、インターセクション、型の引数（Map<string, AbortSignal> など）、名前のないオブジェクトの型
 //   （{ user: User } など）の中までたどって見る。名前のあるインターフェースやクラス（CoreContext など）の
@@ -18,7 +18,7 @@
 //
 // 型の検査器を使うので、依存（typescript）を入れてから動かす（pnpm check、CI の Lint and unit tests）。
 import { existsSync, readdirSync } from "node:fs";
-import { join, relative, resolve } from "node:path";
+import { join, relative as nativeRelative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 
@@ -32,6 +32,11 @@ const FORBIDDEN = new Map([
   ["AbortController", null],
   ["AbortSignal", null],
 ]);
+
+/** root からの相対パス（区切りは、どの OS でも /） */
+function relative(from, to) {
+  return nativeRelative(from, to).split(sep).join("/");
+}
 
 function parseArgs(argv) {
   const options = { root: fileURLToPath(new URL("../", import.meta.url)) };
@@ -131,21 +136,30 @@ function main() {
   for (const file of files) {
     const source = program.getSourceFile(file);
     if (source === undefined) continue;
+    const report = (name, kind, forbidden) => {
+      const { line } = source.getLineAndCharacterOfPosition(name.getStart(source));
+      problems.push(
+        `${relative(root, file)}:${line + 1}: ${kind} ${name.getText(source)} が ${forbidden} を覚えている`,
+      );
+    };
     const visit = (node) => {
       if (ts.isClassDeclaration(node) || ts.isClassExpression(node)) {
         for (const field of fields(node)) {
-          const type = checker.getTypeAtLocation(field.name);
-          const name = findForbidden(root, checker, type);
-          if (name === null) continue;
-          const { line } = source.getLineAndCharacterOfPosition(field.name.getStart(source));
-          problems.push(
-            `${relative(root, file)}:${line + 1}: フィールド ${field.name.getText(source)} が ${name} を覚えている`,
-          );
+          const forbidden = findForbidden(root, checker, checker.getTypeAtLocation(field.name));
+          if (forbidden !== null) report(field.name, "フィールド", forbidden);
         }
       }
       ts.forEachChild(node, visit);
     };
     visit(source);
+    // モジュールの変数（ファイルの一番外の let、const、var）も、クラスのフィールドと同じく見る
+    for (const statement of source.statements) {
+      if (!ts.isVariableStatement(statement)) continue;
+      for (const declaration of statement.declarationList.declarations) {
+        const forbidden = findForbidden(root, checker, checker.getTypeAtLocation(declaration.name));
+        if (forbidden !== null) report(declaration.name, "モジュールの変数", forbidden);
+      }
+    }
   }
   if (problems.length > 0) {
     for (const problem of problems) console.error(problem);

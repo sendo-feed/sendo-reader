@@ -16,7 +16,7 @@ import type { CoreContext } from "./context";
 
 export class TagBackfill {
   readonly #ctx: CoreContext;
-  /** 古い記事の記事のタグを補っている回 */
+  /** 古い記事の記事のタグを補っている回（docs/decisions/tags.md の 2） */
   #backfilling: Promise<void> | null = null;
 
   constructor(ctx: CoreContext) {

@@ -1856,6 +1856,7 @@ async function clearAll(tx: Executor): Promise<void> {
   ]);
 }
 
+/** 端末の種類を確かめる（画面のワーカーの外から来た値なので） */
 function requireDeviceType(value: unknown): asserts value is DeviceType {
   if (!DEVICE_TYPES.some((type) => type === value)) {
     throw new RangeError("端末の種類は mobile か desktop");
