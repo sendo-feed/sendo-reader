@@ -101,6 +101,11 @@ jobs:
       - name: Typecheck
         run: pnpm typecheck
 
+      # ReaderCore から分けた先（packages/core/src/reader/）のクラスが、ユーザーかセッションを自分のフィールドに
+      # 覚えていないか。型の検査器（typescript）を使うので、依存を入れたこのジョブで動かす
+      - name: Check reader state
+        run: node scripts/check-reader-state.mjs
+
       # OpenAPI から生成した型を手で直していないか（写した openapi.json から作り直して比べる）
       - name: Check generated API types
         run: |
