@@ -337,4 +337,33 @@ describe("取得の状態の列を足す前の版で置いた購読", () => {
       { fetch_status: null, last_error_code: null },
     ]);
   });
+
+  test("取り直しはセッションに 1 回。ユーザーが替わったら、次のユーザーの同期でまた取り直す", async () => {
+    const { server, broken } = seed();
+    const db = await previousVersionDb(server);
+    const core = await openCore(server, db);
+    await core.sync();
+    expect(feedListRequests(server)).toBe(1);
+
+    // 同じセッションでは、値のない行がまたあっても取り直さない
+    const forget = () =>
+      db.run("update feeds set fetch_status = null, last_error_code = null where id = ?", [
+        broken.id,
+      ]);
+    await forget();
+    await core.sync();
+    expect(feedListRequests(server)).toBe(1);
+
+    // 同期の列の外（画面の読み込み）で、別のユーザーに替わったと分かった（手元を消して替える）
+    server.signInAs(USER_B);
+    await core.checkUserHealth(USER.id, {}).catch(() => undefined);
+    expect(core.currentUser()?.id).toBe(USER_B.id);
+    // 新しいユーザーの購読が、まだ取得の状態を受け取らずに手元にある（本番の操作では作れないので直接入れる）
+    await db.run(
+      "insert into feeds (id, url, title, created_at, auto_tagging) values (?, ?, ?, 1, 1)",
+      ["leftover-feed", "https://leftover.example/feed", "B の購読"],
+    );
+    await core.sync();
+    expect(feedListRequests(server)).toBe(2);
+  });
 });

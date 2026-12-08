@@ -3,7 +3,7 @@ import { ReaderCore } from "../src";
 import { createSendoApi } from "../src/api/client";
 import { pull } from "../src/sync/pull";
 import { listPending } from "../src/sync/queue";
-import type { FakeSendo } from "./fake-sendo";
+import { type FakeSendo, USER } from "./fake-sendo";
 import { setup } from "./helpers";
 
 // 購読ごとの、自動のタグを付けない（sendo の docs/decisions/auto-tagging.md の 9）
@@ -192,6 +192,33 @@ describe("値の列を足す前の版の reader で置いた購読（手元に�
     expect((await core.listFeeds()).find((feed) => feed.id === skipped.id)).toMatchObject({
       autoTagging: true,
     });
+  });
+
+  test("確かめるのはセッションに 1 回。ユーザーが替わったら、次のユーザーの同期でまた確かめる", async () => {
+    const context = await syncedBefore();
+    const { server, db } = context;
+    const core = await reopen(context);
+    await core.sync();
+    const confirmed = feedListRequests(server);
+
+    // 同じセッションでは、値のない行がまたあっても確かめない
+    await db.run("update feeds set auto_tagging = null");
+    await core.sync();
+    expect(feedListRequests(server)).toBe(confirmed);
+
+    // 同期の列の外（画面の読み込み）で、別のユーザーに替わったと分かった（手元を消して替える）
+    const userB = { id: "user-b", email: "b@example.com" };
+    server.signInAs(userB);
+    await core.checkUserHealth(USER.id, {}).catch(() => undefined);
+    expect(core.currentUser()?.id).toBe(userB.id);
+    // 新しいユーザーの購読が、値のないまま手元にある（本番の操作では作れないので直接入れる）
+    await db.run(
+      "insert into feeds (id, url, title, created_at, auto_tagging) values (?, ?, ?, 1, null)",
+      ["leftover-feed", "https://example.com/leftover", "B の購読"],
+    );
+    await core.sync();
+    // 自動のタグの値を確かめる GET /feeds（取得の状態も値がないので、そちらの取り直しも続く）
+    expect(feedListRequests(server)).toBeGreaterThan(confirmed);
   });
 
   test("GET /feeds が失敗しても同期は失敗にせず、次の同期で確かめ直す", async () => {
