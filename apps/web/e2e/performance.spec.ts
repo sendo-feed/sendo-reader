@@ -143,16 +143,19 @@ test.describe("速さの予算", () => {
     const UNSAVED = '.article-view button[aria-label="Save"]';
     const UNREAD = '.article-list .item.unread[aria-current="true"]';
     const READ = '.article-list .item:not(.unread)[aria-current="true"]';
-    // 測る前の 1 回：付けて外す、未読にして既読に戻す
+    // 測る前の 1 回：付けて外す、未読にして既読に戻す。同期は最初の書き込みから少しで走るので、書く前に数える
+    let from = server.requests.length;
     await react("Save", SAVED);
     await react("Unsave", UNSAVED);
     await react("m", UNREAD);
     await react("m", READ);
-    await settled(page, server, server.requests.length);
     for (const [press, expected] of [
       ["Save", SAVED],
       ["m", UNREAD],
     ] as const) {
+      // 前の書き込み（測る前の 1 回か、前に測った操作）の同期が、測る操作と重ならない
+      await settled(page, server, from);
+      from = server.requests.length;
       const elapsed = await react(press, expected);
       console.log(`「${press}」の反応：${Math.round(elapsed)}ms`);
       expect(elapsed).toBeLessThan(100);
@@ -262,10 +265,11 @@ test.describe("速さの予算", () => {
           }),
         pressed,
       );
-    // 測る前の 1 回：付けて外す
+    // 測る前の 1 回：付けて外す（同期は最初の書き込みから少しで走るので、書く前に数える）
+    const from = server.requests.length;
     await react("true");
     await react("false");
-    await settled(page, server, server.requests.length);
+    await settled(page, server, from);
     const elapsed = await react("true");
     console.log(`ベルの反応：${Math.round(elapsed)}ms`);
     expect(elapsed).toBeLessThan(100);
@@ -295,10 +299,11 @@ test.describe("速さの予算", () => {
           }),
         pressed,
       );
-    // 測る前の 1 回：付けて外す
+    // 測る前の 1 回：付けて外す（同期は最初の書き込みから少しで走るので、書く前に数える）
+    const from = server.requests.length;
     await react("true");
     await react("false");
-    await settled(page, server, server.requests.length);
+    await settled(page, server, from);
     const elapsed = await react("true");
     console.log(`Search のベルの反応：${Math.round(elapsed)}ms`);
     expect(elapsed).toBeLessThan(100);
