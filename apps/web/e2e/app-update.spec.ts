@@ -208,58 +208,58 @@ const test = base.extend<object, { containers: undefined }>({
 });
 
 /**
- * 画面が版を確かめに行く要求（version.json）。いま出ているものと、いまの画面（最後に読み込んだ文書）が
- * 出して終えた数
+ * 画面が版を確かめに行く要求（version.json）。いま出ているものと、いまの文書が出して終えた数。
+ * 文書は、主のフレームの移動の要求で替わる（replaceState など、同じ文書の中の移動では替わらない）。
+ * 時計を差し替えるテストでは performance も偽物になるので、画面の中ではなく、ここで数える
  */
 const versionChecks = new WeakMap<Page, { pending: Set<Request>; done: number }>();
 
 function watchVersionChecks(page: Page): void {
   const checks = { pending: new Set<Request>(), done: 0 };
   versionChecks.set(page, checks);
-  // 要求を出した画面（読み込むたびに数え直す）
   let document = 0;
   const issuedBy = new WeakMap<Request, number>();
-  const isCheck = (request: Request) =>
-    request.frame() === page.mainFrame() && request.url() === `${READER}version.json`;
-  page.on("framenavigated", (frame) => {
-    if (frame !== page.mainFrame()) return;
-    document += 1;
-    checks.done = 0;
-  });
   page.on("request", (request) => {
-    if (!isCheck(request)) return;
+    if (request.isNavigationRequest() && request.frame() === page.mainFrame()) {
+      document += 1;
+      checks.done = 0;
+    }
+    if (request.url() !== `${READER}version.json`) return;
     checks.pending.add(request);
     issuedBy.set(request, document);
   });
-  const end = (request: Request) => {
+  page.on("requestfinished", (request) => {
     if (checks.pending.delete(request) && issuedBy.get(request) === document) checks.done += 1;
-  };
-  page.on("requestfinished", end);
-  page.on("requestfailed", end);
+  });
+  page.on("requestfailed", (request) => checks.pending.delete(request));
 }
 
 /**
  * 画面は、起動したときと、初めて Service Worker が受け持ったときに、サーバーの版を確かめる（app-update.ts）。
  * その確かめが終わるまで待つ。本番では、開いてから新しい版が出るまでにどちらも終わっているので、版を替える
- * 前に待つ（終わる前に替えると、開いたときに新しい版を見つけたことになる）
+ * 前に待つ（終わる前に替えると、開いたときに新しい版を見つけたことになる）。
+ *
+ * 受け持ったときに確かめるかは、受け持つのが読み込みの前か後かで変わるので、回数では待たない。いまの文書で
+ * 確かめが 1 回以上終わり、出ている要求がない状態が 500ms 続けば、終わったとする。受け持ったときの確かめは、
+ * controller が替わるのと同じ流れ（controllerchange）で出るので、Service Worker が受け持つまで待ってから
+ * 呼べば、もう出ている（要求の知らせが少し遅れて届いても、500ms の間に届く）
  */
 async function settleVersionChecks(page: Page): Promise<void> {
   const checks = versionChecks.get(page);
   if (checks === undefined) throw new Error("watchVersionChecks を開く前に呼んでいない");
-  // 読み込んだときに受け持たれておらず、いま受け持たれていれば、初めて受け持ったときにも確かめている
-  const takenOver = await page.evaluate(() => {
-    const navigation = performance.getEntriesByType("navigation")[0] as
-      | PerformanceNavigationTiming
-      | undefined;
-    return (
-      "serviceWorker" in navigator &&
-      navigator.serviceWorker.controller !== null &&
-      (navigation?.workerStart ?? 0) === 0
-    );
-  });
-  const expected = takenOver ? 2 : 1;
+  let idleSince: number | null = null;
   await expect
-    .poll(() => checks.done >= expected && checks.pending.size === 0, { timeout: 10_000 })
+    .poll(
+      () => {
+        if (checks.done === 0 || checks.pending.size > 0) {
+          idleSince = null;
+          return false;
+        }
+        idleSince ??= Date.now();
+        return Date.now() - idleSince >= 500;
+      },
+      { intervals: [100], timeout: 10_000 },
+    )
     .toBe(true);
 }
 

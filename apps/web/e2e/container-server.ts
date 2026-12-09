@@ -21,6 +21,13 @@ export const SERVER = fileURLToPath(new URL("../dist-server/server.mjs", import.
 
 export type Running = { process: ChildProcess; output: () => string };
 
+/** このワーカーで動かしているサーバー（起動の途中のものも含む） */
+const children = new Set<ChildProcess>();
+// ワーカーが終わるときに、残ったサーバーを止める（裏のポートを持ったまま残さない）
+process.once("exit", () => {
+  for (const child of children) child.kill("SIGKILL");
+});
+
 /** コンテナのサーバーを、本番と同じく環境変数で設定して動かす（受け始めるのは待たない） */
 export function spawnServer(port: number, env: Record<string, string>, server = SERVER): Running {
   const child = spawn(process.execPath, [server], {
@@ -34,6 +41,8 @@ export function spawnServer(port: number, env: Record<string, string>, server = 
     },
     stdio: ["ignore", "pipe", "pipe"],
   });
+  children.add(child);
+  child.once("exit", () => children.delete(child));
   let output = "";
   const collect = (chunk: Buffer) => {
     output += chunk.toString();
@@ -106,16 +115,31 @@ export class ServerPool {
     }
   }
 
+  /**
+   * このワーカーで動かしているサーバーをすべて止める。起動を待っているものは待たずに止め、版のファイルを
+   * 作っている途中のものは、作り終えて起こしたあとに止める（片付けのあとに、ファイルやサーバーを残さない）
+   */
   async close(): Promise<void> {
-    const all = [...this.servers.values()];
+    const starting = [...this.servers.values()];
     this.servers.clear();
-    await Promise.all(
-      all.map(async (started) => {
-        const running = await started.catch(() => null);
-        if (running !== null) await stopServer(running);
-      }),
-    );
+    await stopAll();
+    await Promise.allSettled(starting);
+    await stopAll();
   }
+}
+
+/** このワーカーで動かしているサーバーをすべて止める。止まらなければ、5 秒で SIGKILL を送る */
+async function stopAll(): Promise<void> {
+  await Promise.all(
+    [...children].map(async (child) => {
+      if (child.exitCode !== null || child.signalCode !== null) return;
+      const exited = new Promise((resolve) => child.once("exit", resolve));
+      child.kill("SIGTERM");
+      const timer = setTimeout(() => child.kill("SIGKILL"), 5_000);
+      await exited;
+      clearTimeout(timer);
+    }),
+  );
 }
 
 /**
