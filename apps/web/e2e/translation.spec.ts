@@ -1008,7 +1008,7 @@ test.describe("Retranslate (High quality)", () => {
     await expect
       .poll(() => {
         const read = server.requests.findIndex((request) => request.startsWith("PATCH /articles/"));
-        return read >= 0 && server.requests.slice(read).some((r) => r.startsWith("GET /sync"));
+        return read >= 0 && server.requests.slice(read).some((r) => r.startsWith("GET /sync?"));
       })
       .toBe(true);
     await expect(page.getByRole("button", { name: "Sync now" })).toHaveAttribute(

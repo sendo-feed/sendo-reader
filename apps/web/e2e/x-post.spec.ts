@@ -162,7 +162,7 @@ async function openArticle(
   await signIn(page);
   await page.locator(".article-list .item", { hasText: "X の投稿を引いた記事" }).click();
   await expect(page.locator(".article-view h1")).toHaveText("X の投稿を引いた記事");
-  // 位置を測るテストが多いので、中身が浮かび上がる動きが終わってから返す
+  // 位置を測るテストが多いので、広い画面で中身が浮かび上がる動きが終わってから返す
   await articleContentSettled(page);
   return { server, articleId: article.id, requested, violations };
 }
