@@ -165,13 +165,15 @@ test("チャンネルを購読・解除し、Discord の連携解除も差分同
 
   await input.fill(channelUrl);
   await subscribe.click();
-  await expect(page.getByRole("link", { name: "announcements", exact: true })).toHaveAttribute(
+  // 購読したチャンネルは、Discord の欄に出る（同期で届けば、サイドバーにも同じ名前のフィードが出る）
+  const discord = page.getByRole("region", { name: "Discord" });
+  await expect(discord.getByRole("link", { name: "announcements", exact: true })).toHaveAttribute(
     "href",
     channelUrl,
   );
   await input.fill(secondChannelUrl);
   await subscribe.click();
-  await expect(page.getByRole("link", { name: "general", exact: true })).toBeVisible();
+  await expect(discord.getByRole("link", { name: "general", exact: true })).toBeVisible();
 
   const names = integration.subscriptions.map(({ feedId }) => `reader.list:/feeds/${feedId}`);
   for (const device of ["mobile", "desktop"] as const) {

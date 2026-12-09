@@ -1002,6 +1002,19 @@ test.describe("Retranslate (High quality)", () => {
     context,
   }) => {
     const { server, article, view } = await open(page, context, sonnet(Date.now() - 60_000));
+    // 開くと既読にし、それを送ったあとにも同期する。その同期が終わってから、ほかの端末が訳し直した
+    // ことにする（終わる前に替えると、その同期で訳し直しの印が届き、押す前にこの端末も知ってしまう）
+    await expect(view.getByRole("heading", { level: 1 })).toHaveText("フィーチャートグル");
+    await expect
+      .poll(() => {
+        const read = server.requests.findIndex((request) => request.startsWith("PATCH /articles/"));
+        return read >= 0 && server.requests.slice(read).some((r) => r.startsWith("GET /sync?"));
+      })
+      .toBe(true);
+    await expect(page.getByRole("button", { name: "Sync now" })).toHaveAttribute(
+      "title",
+      /^Sync now \(r\): Synced /,
+    );
     // ほかの端末が訳し直したが、この端末はまだ同期していない
     server.setTranslation(article.id, opus(Date.now()));
     await openActions(page);

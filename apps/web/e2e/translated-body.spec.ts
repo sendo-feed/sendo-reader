@@ -184,6 +184,9 @@ test("オフラインで開いて原文に切り替え、つながってから�
   await page.locator(".article-list .item").first().click();
   const view = page.locator(".article-view");
   await expect(view.locator(".summary")).toHaveText("訳した要約。");
+  // 訳した本文を取りにいって、取れなかったと分かってから原文に切り替える（取っている間は、まだ
+  // 取れなかったと分かっていないので、つながっても取り直さない）
+  await expect(view.locator(".content-note")).toContainText("つながったら読めます");
   await page.keyboard.press("t");
   await expect(view.getByRole("heading", { level: 1 })).toHaveText("Refactoring with Codemods");
 

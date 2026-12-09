@@ -1,5 +1,6 @@
 import { type BrowserContext, expect, type Frame, type Page, test } from "@playwright/test";
 import { FakeSendo, routeFakeSendo, signIn } from "./fake-sendo";
+import { articleContentSettled } from "./motion";
 import { type RunningPreview, startPreview } from "./x-embed-preview";
 
 /**
@@ -144,6 +145,8 @@ async function openArticle(
   await signIn(page);
   await page.locator(".article-list .item", { hasText: "スライドを引いた記事" }).click();
   await expect(page.locator(".article-view h1")).toHaveText("スライドを引いた記事");
+  // 位置を測るテストが多いので、広い画面で中身が浮かび上がる動きが終わってから返す
+  await articleContentSettled(page);
   return { server, requested, violations };
 }
 
