@@ -8,6 +8,9 @@
  * - ログアウトとユーザーの切り替えでは、手元の DB と一緒に、まとめて消す
  * - 消したあとに、消す前に取りにいき始めた画像が遅れて届いても、キャッシュに入れない。
  *   そのために「世代」の印を持つ（下の IMAGE_CACHE_GENERATION）
+ * - 画像のキャッシュを開く処理（Workbox の期限切れの掃除、容量で捨てる処理）は、終わりに、キャッシュが
+ *   空なら消す（deleteImageCacheIfEmpty）。caches.open は、消したキャッシュを空のまま作り直すので、
+ *   まとめて消したあとに開くと残ってしまう
  */
 
 /** キャッシュの名前。Service Worker と、消す側とで同じものを使う */
@@ -47,6 +50,29 @@ export async function clearImageCache(): Promise<void> {
   await caches.delete(IMAGE_CACHE_NAME);
 }
 
+/** 画像のキャッシュの世代（なければ空）。読むだけで、印のキャッシュは作らない */
+export async function readImageCacheGeneration(): Promise<string> {
+  const marker = await caches.match(IMAGE_CACHE_GENERATION.url, {
+    cacheName: IMAGE_CACHE_GENERATION.cacheName,
+  });
+  return marker === undefined ? "" : await marker.text();
+}
+
+/**
+ * 画像のキャッシュが空なら消す。キャッシュを開く処理の終わりに呼ぶ。caches.open は、消したキャッシュを
+ * 空のまま作り直すので、まとめて消したあと（ログアウト、ユーザーの切り替え）に開くと、空のキャッシュが
+ * 残る（docs/decisions/images.md の 4）。消す前に始めた処理が、消したあとに開くこともある
+ * （Workbox の期限切れの掃除は、手元の IndexedDB で期限の切れた画像を探してから開く）。
+ *
+ * 空のキャッシュは、なくても同じ（次に入れるときに作る）なので、まとめて消したかどうかは見ない。空と
+ * 確かめてから消すまでの間に画像が入ると、それも消えるが、次に出すときに取り直すだけで済む
+ */
+export async function deleteImageCacheIfEmpty(): Promise<void> {
+  if (!(await caches.has(IMAGE_CACHE_NAME))) return;
+  const cache = await caches.open(IMAGE_CACHE_NAME);
+  if ((await cache.keys()).length === 0) await caches.delete(IMAGE_CACHE_NAME);
+}
+
 /**
  * 画像のキャッシュが上限を超えていたら、キャッシュに入れたのが古いものから捨てる。捨てた数を返す。
  * 容量は、応答の Content-Length（sendo が付ける）を足して数える。なければ、中身の大きさを見る。
@@ -54,6 +80,15 @@ export async function clearImageCache(): Promise<void> {
  */
 export async function trimImageCache(maxBytes: number = IMAGE_CACHE_MAX_BYTES): Promise<number> {
   if (typeof caches === "undefined" || !(await caches.has(IMAGE_CACHE_NAME))) return 0;
+  // 確かめてから開くまでにまとめて消されると、開いたときに空のまま作り直す。終わりに消す
+  try {
+    return await trimOpenedImageCache(maxBytes);
+  } finally {
+    await deleteImageCacheIfEmpty();
+  }
+}
+
+async function trimOpenedImageCache(maxBytes: number): Promise<number> {
   const cache = await caches.open(IMAGE_CACHE_NAME);
   const requests = await cache.keys();
   const sizes: number[] = [];

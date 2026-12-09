@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { clearImageCache, IMAGE_CACHE_NAME, trimImageCache } from "../../src/web/image-cache";
 
 /** 画像のキャッシュに、決まった大きさの応答を入れる（Service Worker が入れたものに見立てる） */
@@ -55,6 +55,29 @@ describe("画像のキャッシュ", () => {
 
   test("キャッシュがなければ、何もしない（キャッシュを作らない）", async () => {
     expect(await trimImageCache(0)).toBe(0);
+    expect(await caches.has(IMAGE_CACHE_NAME)).toBe(false);
+  });
+
+  test("確かめてから開くまでにまとめて消されても、空のキャッシュを作り直したまま残さない", async () => {
+    await put("a", 400);
+    // 容量を見る処理がキャッシュがあると確かめた直後に、ログアウトでまとめて消した
+    const has = caches.has.bind(caches);
+    const spy = vi.spyOn(caches, "has").mockImplementationOnce(async (name) => {
+      const found = await has(name);
+      await clearImageCache();
+      return found;
+    });
+    try {
+      expect(await trimImageCache(1000)).toBe(0);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(await caches.has(IMAGE_CACHE_NAME)).toBe(false);
+  });
+
+  test("上限が 0 なら、すべて捨てて、キャッシュも消す", async () => {
+    await put("a", 1);
+    expect(await trimImageCache(0)).toBe(1);
     expect(await caches.has(IMAGE_CACHE_NAME)).toBe(false);
   });
 

@@ -6,7 +6,8 @@
  *
  * - アプリの外枠と SQLite の wasm をキャッシュし、ネットワークがなくても起動する。precache の一覧は、injectManifest
  *   が差し込む JSON の形のまま入れる。コンテナは、その形の index.html の版の印を書き換える（embed-origin.ts）
- * - 画像のキャッシュ（docs/decisions/images.md の 3・4）と、新しい版への切り替えもここ
+ * - 画像のキャッシュ（docs/decisions/images.md の 3・4）と、新しい版への切り替えもここ。画像を日数で捨てる
+ *   プラグインは ./image-expiration.ts
  * - push を受けて通知を出す（docs/decisions/push-receive.md の 2）。通知の中身と tag の読み方は画面と分け合う
  *   （src/lib/notification.ts）。押された通知の記事を開かせる画面を選び、選べなければ新しい窓で開く処理は
  *   src/lib/notification-click.ts。出した通知の tag と時刻だけを IndexedDB に覚える（src/lib/notification-store.ts）。
@@ -14,14 +15,14 @@
  * - Service Worker の型（webworker）は画面の型（dom）と混ぜられないので、sw/tsconfig.json で別に調べる
  */
 import {
-  IMAGE_CACHE_GENERATION,
+  deleteImageCacheIfEmpty,
   IMAGE_CACHE_MAX_AGE_SECONDS,
   IMAGE_CACHE_NAME,
   IMAGE_CACHE_URL_PATTERN,
+  readImageCacheGeneration,
 } from "@sendo-reader/core/web/image-cache";
 import { CacheableResponsePlugin } from "workbox-cacheable-response";
 import { clientsClaim, type WorkboxPlugin } from "workbox-core";
-import { ExpirationPlugin } from "workbox-expiration";
 import {
   cleanupOutdatedCaches,
   createHandlerBoundToURL,
@@ -36,6 +37,7 @@ import {
   openFromNotification,
 } from "../src/lib/notification-click";
 import { forgetTag, rememberTag } from "../src/lib/notification-store";
+import { imageExpirationPlugin } from "./image-expiration";
 
 declare const self: ServiceWorkerGlobalScope;
 
@@ -58,46 +60,45 @@ registerRoute(
   }),
 );
 
-/** 画像のキャッシュの世代の印の中身（なければ空） */
-async function imageCacheGeneration(): Promise<string> {
-  const marker = await caches.match(IMAGE_CACHE_GENERATION.url, {
-    cacheName: IMAGE_CACHE_GENERATION.cacheName,
-  });
-  return marker === undefined ? "" : await marker.text();
-}
-
 /**
  * 画像のキャッシュを消したあと（ログアウト、ユーザーの切り替え）に、消す前に取りにいき始めた
  * 画像が遅れて届いても、キャッシュに入れない（docs/decisions/images.md の 4）。取りにいき始めたときの
- * 世代を覚え、入れる前と入れたあとに、世代が変わっていないかを見る。世代の印は
+ * 世代を覚え、入れる前と入れたあとに、世代が変わっていないかを見る。入れたあとに変わっていたら、
+ * 入れた画像を除き、空になったら（入れるときに、消したキャッシュを作り直していたら）キャッシュも消す。世代の印は
  * packages/core/src/web/image-cache.ts の clearImageCache が進める
  */
 const imageCacheGenerationPlugin: WorkboxPlugin = {
   requestWillFetch: async ({ request, state }) => {
-    if (state !== undefined) state.generation = await imageCacheGeneration();
+    if (state !== undefined) state.generation = await readImageCacheGeneration();
     return request;
   },
   cacheWillUpdate: async ({ response, state }) =>
-    state !== undefined && (await imageCacheGeneration()) === state.generation ? response : null,
+    state !== undefined && (await readImageCacheGeneration()) === state.generation
+      ? response
+      : null,
   cacheDidUpdate: async ({ cacheName, request, state }) => {
-    if (state !== undefined && (await imageCacheGeneration()) === state.generation) return;
+    if (state === undefined || (await readImageCacheGeneration()) === state.generation) return;
     const cache = await caches.open(cacheName);
     await cache.delete(request);
+    await deleteImageCacheIfEmpty();
   },
 };
 
 // sendo が中継した画像（サムネイル、フィードのアイコン）を、キャッシュを先に見て出す
 // （docs/decisions/images.md の 3）。オフラインでも、一度出した画像を出す。入れるのは成功（200）だけで、
 // 401 ／ 403 ／ 502 は入れない。画面のファイルとは別の名前にして、ログアウトでまとめて消せるように
-// する。容量の上限（100MB）は、画面の側で見る
+// する。日数の上限（30 日）は ./image-expiration.ts、容量の上限（100MB）は画面の側で見る。世代を見る
+// プラグインは日数のプラグインより前に置く。入れたあとの処理は前から順に待ち、前のものが投げると、あとの
+// ものは呼ばれないので、前の人の画像を除く後始末を先に済ませる（日数の掃除が、そのあとにキャッシュを
+// 作り直しても、掃除の終わりに空なら消す）
 registerRoute(
   IMAGE_CACHE_URL_PATTERN,
   new CacheFirst({
     cacheName: IMAGE_CACHE_NAME,
     plugins: [
       new CacheableResponsePlugin({ statuses: [200] }),
-      new ExpirationPlugin({ maxAgeSeconds: IMAGE_CACHE_MAX_AGE_SECONDS, purgeOnQuotaError: true }),
       imageCacheGenerationPlugin,
+      imageExpirationPlugin(IMAGE_CACHE_MAX_AGE_SECONDS),
     ],
   }),
   "GET",

@@ -1,5 +1,5 @@
-import { expect, type Page, test } from "@playwright/test";
-import { FakeSendo, routeFakeSendo, signIn } from "./fake-sendo";
+import { type BrowserContext, expect, type Page, test } from "@playwright/test";
+import { FakeSendo, routeFakeSendo, signIn, USER } from "./fake-sendo";
 
 /**
  * サムネイルとフィードのアイコン（docs/decisions/images.md）。画像は sendo が中継し、同じオリジンの
@@ -184,6 +184,136 @@ test("ログアウトすると、画像のキャッシュも消える", async ({
   await expect(page.getByRole("button", { name: "Google でログイン" })).toBeVisible();
   await expect.poll(() => cachedImages(page)).toEqual([]);
   await expect.poll(() => page.evaluate((name) => caches.has(name), IMAGE_CACHE)).toBe(false);
+});
+
+/**
+ * 画像のキャッシュの後片付け（Workbox の期限切れの掃除）を、途中で止めておく。掃除は、手元の
+ * IndexedDB（workbox-expiration）で期限の切れた画像を探してから、キャッシュを開いて消す。別のページから
+ * 同じ表に書き込みのトランザクションを開いたままにすると、掃除は探すところで待つ。返す関数で放し、
+ * 止まっていた掃除の探す段が終わるまで待つ
+ */
+async function holdImageCacheCleanup(context: BrowserContext): Promise<() => Promise<void>> {
+  const holder = await context.newPage();
+  await holder.goto("/favicon.png");
+  await holder.evaluate(
+    () =>
+      new Promise<void>((resolve, reject) => {
+        const open = indexedDB.open("workbox-expiration");
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const db = open.result;
+          // Workbox が作った表がなければ、止められない（版 1 の空の DB を作ってしまっている）
+          if (!db.objectStoreNames.contains("cache-entries")) {
+            reject(new Error("workbox-expiration の表がない"));
+            return;
+          }
+          const state = window as unknown as { release: boolean; held: Promise<void> };
+          const transaction = db.transaction("cache-entries", "readwrite");
+          state.release = false;
+          state.held = new Promise((done) => {
+            transaction.oncomplete = () => done();
+          });
+          // 放すまで、読み続けてトランザクションを開いたままにする
+          const keepOpen = () => {
+            if (!state.release)
+              transaction.objectStore("cache-entries").count().onsuccess = keepOpen;
+          };
+          keepOpen();
+          resolve();
+        };
+      }),
+  );
+  return async () => {
+    await holder.evaluate(async () => {
+      const state = window as unknown as { release: boolean; held: Promise<void> };
+      state.release = true;
+      await state.held;
+      // 待っていた掃除のトランザクションは、あとから開くものより先に終わる
+      const open = indexedDB.open("workbox-expiration");
+      const db = await new Promise<IDBDatabase>((resolve) => {
+        open.onsuccess = () => resolve(open.result);
+      });
+      const after = db.transaction("cache-entries", "readwrite");
+      after.objectStore("cache-entries").count();
+      await new Promise<void>((resolve) => {
+        after.oncomplete = () => resolve();
+      });
+      db.close();
+    });
+    await holder.close();
+  };
+}
+
+/** キャッシュにある画像を、画面から読む（Service Worker がキャッシュから返し、後片付けを始める） */
+async function readCachedImage(page: Page, url: string): Promise<void> {
+  expect(await page.evaluate((url) => fetch(url).then((response) => response.status), url)).toBe(
+    200,
+  );
+}
+
+test("画像のキャッシュの後片付けが動いている途中でログアウトしても、ログアウトのあとに画像のキャッシュが残らない", async ({
+  page,
+  context,
+}) => {
+  const { server } = seed();
+  await routeFakeSendo(context, server);
+  await page.goto("/");
+  await signIn(page);
+  await expect(page.locator(".article-list .item")).toHaveCount(3);
+  await controlledByServiceWorker(page);
+  await expect.poll(() => cachedImages(page)).toHaveLength(2);
+
+  // 後片付けを止めておいて、キャッシュから画像を出す（後片付けが動き始め、途中で止まる）
+  const release = await holdImageCacheCleanup(context);
+  await readCachedImage(page, server.imageUrl("https://blog.example/a.png"));
+
+  // 後片付けの途中で、ログアウトする。そのあとで、後片付けが続きを終える
+  await page.locator("nav.sidebar").getByRole("button", { name: "Sign out" }).click();
+  await expect(page.getByRole("button", { name: "Google でログイン" })).toBeVisible();
+  await expect.poll(() => page.evaluate((name) => caches.has(name), IMAGE_CACHE)).toBe(false);
+  await release();
+  await page.waitForTimeout(500);
+  expect(await page.evaluate((name) => caches.has(name), IMAGE_CACHE)).toBe(false);
+});
+
+test("画像のキャッシュの後片付けが動いている途中でユーザーが替わっても、前のユーザーの画像のキャッシュが残らない", async ({
+  page,
+  context,
+}) => {
+  const { server } = seed();
+  await routeFakeSendo(context, server);
+  await page.goto("/");
+  await signIn(page);
+  await expect(page.locator(".article-list .item")).toHaveCount(3);
+  await controlledByServiceWorker(page);
+  await expect.poll(() => cachedImages(page)).toHaveLength(2);
+  await expect(page.locator("nav .account .user")).toHaveText(USER.email);
+
+  const release = await holdImageCacheCleanup(context);
+  await readCachedImage(page, server.imageUrl("https://blog.example/a.png"));
+
+  // 後片付けの途中で、別のタブなどで別のアカウントでログインし直した（ブラウザのクッキーが替わった）。
+  // 替わったあとの人の画像は取れないようにして、キャッシュにあれば前の人の画像と分かるようにする
+  server.imageStatusFor.set("https://blog.example/a.png", 502);
+  server.imageStatusFor.set("https://blog.example/favicon.ico", 502);
+  const other = { id: "user-b", email: "b@example.com" };
+  await context.addCookies([
+    {
+      name: "__Host-sendo_session",
+      value: server.createSession(other),
+      url: "https://localhost/",
+      secure: true,
+      httpOnly: true,
+      sameSite: "Lax",
+    },
+  ]);
+  // 次の同期で、替わったクッキーのユーザーを確かめ（GET /me）、手元をその人に替える
+  await page.getByRole("button", { name: "Sync now" }).click();
+  await expect(page.locator("nav .account .user")).toHaveText(other.email);
+  await expect.poll(() => page.evaluate((name) => caches.has(name), IMAGE_CACHE)).toBe(false);
+  await release();
+  await page.waitForTimeout(500);
+  expect(await page.evaluate((name) => caches.has(name), IMAGE_CACHE)).toBe(false);
 });
 
 test("画像を取りにいっている間にキャッシュを消したら、遅れて届いた画像は入れない", async ({
