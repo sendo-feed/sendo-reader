@@ -75,6 +75,10 @@ jobs:
       - name: Check response shape checks
         run: node scripts/check-shape.mjs
 
+      # CI のワークフローに、ブラウザのライブラリを apt で入れる指定が戻っていないか
+      - name: Check browser deps
+        run: node scripts/check-browser-deps.mjs
+
   static:
     name: Lint and unit tests
     needs: changes
@@ -122,9 +126,15 @@ jobs:
             exit 1
           fi
 
-      # packages/core の Web のテスト（ワーカー、OPFS、タブの間のやり取り）は Chromium で動かす
+      # packages/core の Web のテスト（ワーカー、OPFS、タブの間のやり取り）は Chromium で動かす。入れ方は
+      # .github/actions/chromium/action.yml（e2e の仕事と同じ。鍵の版は、入れる側の playwright から読む）。
+      # このテストは画面の組み方を確かめないので、フォントは入れない（ミラーに行く回を増やさない）
       - name: Install Chromium for browser tests
-        run: pnpm --filter @sendo-reader/core exec playwright install --with-deps chromium
+        uses: ./.github/actions/chromium
+        with:
+          workspace: "@sendo-reader/core"
+          playwright-package: packages/core/node_modules/playwright/package.json
+          fonts: "false"
 
       - name: Test
         run: pnpm test
@@ -169,8 +179,12 @@ jobs:
       - name: Install
         run: pnpm install --frozen-lockfile
 
+      # Chromium とフォントを、apt のミラーに頼らずキャッシュから戻して入れる（.github/actions/chromium/action.yml）
       - name: Install Chromium
-        run: pnpm --filter @sendo-reader/web exec playwright install --with-deps chromium
+        uses: ./.github/actions/chromium
+        with:
+          workspace: "@sendo-reader/web"
+          playwright-package: apps/web/node_modules/@playwright/test/package.json
 
       - name: Build
         run: pnpm build

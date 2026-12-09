@@ -1,0 +1,129 @@
+# Chromium と、それが使うフォントを入れる（CI の Lint and unit tests と e2e の仕事で使う。Issue #572）。
+#
+# - ブラウザのライブラリは apt で入れない。ubuntu-latest にそろっていて、apt で入れると、Ubuntu のミラーが遅い日に
+#   13〜19 分かかって仕事が上限の時間で取り消される。イメージが替わってライブラリが足りなくなったら、ブラウザを
+#   起こせず最初のテストで落ちる。apt で入れる指定が戻っていないかは scripts/check-browser-deps.mjs が確かめる
+# - Playwright が落とすブラウザ（~/.cache/ms-playwright）は、Playwright の版と runner のイメージ（ImageOS）を鍵に
+#   キャッシュに残す。当たれば install は入っているのを確かめるだけで終わり、当たらなければ Playwright の配布元から
+#   落として、仕事の終わりに残す
+# - フォントは、Playwright がライブラリと一緒に入れていたものと同じ一覧（scripts/ci-fonts.mjs が Playwright の
+#   依存の表から取る）を入れる。ないと本文の組み方が変わり、位置のテストが落ちる。apt の .deb を、一覧とイメージを
+#   鍵にキャッシュに残し、当たった回はミラーに取りに行かずに .deb から入れる。当たらない回（一覧かイメージが
+#   変わった回）だけ apt で取る
+# - ImageOS は runner の環境変数で、式の env からは読めないので、ステップの出力にして鍵に入れる。版、イメージ、
+#   フォントの一覧のどれかを読めなければ、空の鍵で固まらないように、そこで落とす
+name: Install Chromium
+description: Chromium とフォントを、CI のキャッシュから戻して入れる
+inputs:
+  workspace:
+    description: playwright を持つワークスペース（pnpm --filter の名前）
+    required: true
+  playwright-package:
+    description: 鍵に使う版を読む、入れる側の playwright の package.json（リポジトリの根からのパス）
+    required: true
+  fonts:
+    description: フォントも入れるか（画面の組み方を確かめる e2e だけが要る）
+    required: false
+    default: "true"
+runs:
+  using: composite
+  steps:
+    - name: Playwright version and fonts
+      id: versions
+      shell: bash
+      env:
+        PLAYWRIGHT_PACKAGE: ${{ inputs.playwright-package }}
+        WITH_FONTS: ${{ inputs.fonts }}
+      run: |
+        version=$(node -p "require('./' + process.env.PLAYWRIGHT_PACKAGE).version")
+        test -n "$version"
+        test -n "$ImageOS"
+        echo "version=$version" >> "$GITHUB_OUTPUT"
+        echo "image=$ImageOS" >> "$GITHUB_OUTPUT"
+        # 入力の true ／ false は、式と bash で比べ方（大文字と小文字）が違うので、ここで 1 つに決めて出力にし、
+        # ほかのステップはこの出力で分ける
+        case "${WITH_FONTS,,}" in
+          true) with_fonts=true ;;
+          false) with_fonts=false ;;
+          *) echo "::error::fonts は true か false：$WITH_FONTS"; exit 1 ;;
+        esac
+        echo "with-fonts=$with_fonts" >> "$GITHUB_OUTPUT"
+        if [ "$with_fonts" = true ]; then
+          fonts=$(node scripts/ci-fonts.mjs)
+          test -n "$fonts"
+          echo "fonts=$fonts" >> "$GITHUB_OUTPUT"
+          echo "fonts-hash=$(printf '%s' "$fonts" | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+        fi
+
+    - name: Restore Chromium
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/ms-playwright
+        key: playwright-chromium-${{ runner.os }}-${{ steps.versions.outputs.image }}-${{ steps.versions.outputs.version }}
+
+    - name: Restore fonts
+      id: fonts-cache
+      if: steps.versions.outputs.with-fonts == 'true'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/apt-fonts
+        key: apt-fonts-${{ runner.os }}-${{ steps.versions.outputs.image }}-${{ steps.versions.outputs.fonts-hash }}
+
+    # キャッシュが当たらない回だけ、ミラーから .deb を取る（入れるのは次のステップ）。もう入っているものは取らない
+    - name: Download fonts
+      if: steps.versions.outputs.with-fonts == 'true' && steps.fonts-cache.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        FONTS: ${{ steps.versions.outputs.fonts }}
+      run: |
+        archives="$RUNNER_TEMP/apt-fonts"
+        mkdir -p "$archives/partial" ~/.cache/apt-fonts
+        sudo apt-get update
+        # shellcheck disable=SC2086 # 一覧は空白で区切った名前
+        sudo apt-get install --download-only -y --no-install-recommends \
+          -o Dir::Cache::archives="$archives" $FONTS
+        find "$archives" -maxdepth 1 -name '*.deb' -exec cp {} ~/.cache/apt-fonts/ \;
+
+    # .deb から入れる（ミラーには取りに行かない）。入れたあと、一覧のフォントがすべて入ったことを確かめる。
+    # キャッシュの .deb は、作った機械のイメージに無かったものだけなので、同じ ImageOS でもイメージの週ごとの更新で
+    # 入っているものが変わると、.deb だけでは足りないか入れられないことがある。そのときは、警告を出してこの回だけ
+    # ミラーから入れる（鍵が同じなのでキャッシュは直らない。警告が続くなら、鍵を変えて作り直す）
+    - name: Install fonts
+      if: steps.versions.outputs.with-fonts == 'true'
+      shell: bash
+      env:
+        FONTS: ${{ steps.versions.outputs.fonts }}
+      run: |
+        # 一覧のうち、入っていない名前を出す。一度も入ったことのない名前は dpkg の記録になく dpkg-query が落ちるが、
+        # それも「入っていない」と数える（名前の誤りは、ミラーから入れる apt-get が落とす）
+        missing() {
+          local names
+          # shellcheck disable=SC2086 # 一覧は空白で区切った名前
+          names=$(dpkg-query -W -f='${db:Status-Status} ${Package}\n' $FONTS 2>/dev/null |
+            awk '$1 == "installed" { print $2 }' || true)
+          for font in $FONTS; do
+            grep -qxF "$font" <<<"$names" || echo "$font"
+          done
+        }
+        shopt -s nullglob
+        debs=(~/.cache/apt-fonts/*.deb)
+        installed=true
+        if [ "${#debs[@]}" -gt 0 ] && ! sudo dpkg -i "${debs[@]}"; then installed=false; fi
+        left=$(missing)
+        if [ "$installed" != true ] || [ -n "$left" ]; then
+          echo "::warning::キャッシュの .deb だけではフォントを入れられなかったので、この回はミラーから入れる"
+          sudo apt-get update
+          # shellcheck disable=SC2086
+          sudo apt-get install -y -f --no-install-recommends $FONTS
+        fi
+        left=$(missing)
+        if [ -n "$left" ]; then
+          echo "::error::入っていないフォントがある：$left"
+          exit 1
+        fi
+
+    - name: Install Chromium
+      shell: bash
+      env:
+        WORKSPACE: ${{ inputs.workspace }}
+      run: pnpm --filter "$WORKSPACE" exec playwright install chromium
