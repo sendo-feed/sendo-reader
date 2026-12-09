@@ -26,6 +26,11 @@ async function readToEnd(page: Page) {
   // 実際の流し読みと同じく、行を見てから通過する。ページの続きも自動で読み出す
   for (let i = 0; i < 100; i++) {
     if ((await list.locator(".row.unread").count()) === 0) return;
+    console.log("[diag readToEnd]", i, await page.evaluate(() => {
+      const rows = [...document.querySelectorAll(".article-list .row")];
+      const unread = rows.filter((r) => r.classList.contains("unread")).map((r) => `${r.querySelector(".title")?.textContent}@${Math.round(r.getBoundingClientRect().top)}`);
+      return `y=${scrollY} h=${document.documentElement.scrollHeight} ih=${innerHeight} rows=${rows.length} unread=${unread.join(",")} cel=${document.querySelectorAll(".read-celebration").length}`;
+    }));
     await scroll(page, 220);
     await page.waitForTimeout(60);
   }
