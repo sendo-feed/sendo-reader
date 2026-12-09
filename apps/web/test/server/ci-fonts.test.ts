@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 // @ts-expect-error scripts/ の道具は JS で書き、型を持たない
-import { fontPackages } from "../../../../scripts/ci-fonts.mjs";
+import { fontPackages, platformOf } from "../../../../scripts/ci-fonts.mjs";
 
 // scripts/ci-fonts.mjs のテスト（Node で動く道具なので、server/ の tsconfig で調べる）
 const repository = fileURLToPath(new URL("../../../../", import.meta.url));
@@ -76,6 +76,25 @@ describe("scripts/ci-fonts.mjs", () => {
       "tools の一覧がない",
     );
     expect(() => fontPackages(TABLE, "ubuntu26.04-x64")).toThrow("フォントがない");
+  });
+
+  it("/etc/os-release から Playwright の表の鍵を作る（引用符があってもなくても）。Ubuntu でない、x64 でない、版がないなら落とす", () => {
+    const ubuntu = 'PRETTY_NAME="Ubuntu 26.04 LTS"\nNAME="Ubuntu"\nVERSION_ID="26.04"\nID=ubuntu\n';
+    expect(platformOf(ubuntu, "x64")).toBe("ubuntu26.04-x64");
+    expect(platformOf(ubuntu.replace('"26.04"', "26.04"), "x64")).toBe("ubuntu26.04-x64");
+    expect(() => platformOf(ubuntu.replace("ID=ubuntu", "ID=debian"), "x64")).toThrow(
+      "Ubuntu ではない",
+    );
+    expect(() => platformOf(ubuntu, "arm64")).toThrow("x64 ではない");
+    expect(() => platformOf(ubuntu.replace('VERSION_ID="26.04"\n', ""), "x64")).toThrow(
+      "VERSION_ID がない",
+    );
+  });
+
+  it("この機械の /etc/os-release を読む道（CI が引数なしで呼ぶ）でも、一覧を出すか、理由を出して落ちる", () => {
+    const result = run();
+    if (result.status === 0) expect(result.stdout.trim()).toMatch(/^x?fonts-/);
+    else expect(result.stderr).not.toBe("");
   });
 
   it("コマンドとして、表にない版なら理由を出して終了コード 1 で落ちる", () => {

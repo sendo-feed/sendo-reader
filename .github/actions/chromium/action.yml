@@ -21,6 +21,10 @@ inputs:
   playwright-package:
     description: 鍵に使う版を読む、入れる側の playwright の package.json（リポジトリの根からのパス）
     required: true
+  fonts:
+    description: フォントも入れるか（画面の組み方を確かめる e2e だけが要る）
+    required: false
+    default: "true"
 runs:
   using: composite
   steps:
@@ -29,16 +33,19 @@ runs:
       shell: bash
       env:
         PLAYWRIGHT_PACKAGE: ${{ inputs.playwright-package }}
+        WITH_FONTS: ${{ inputs.fonts }}
       run: |
         version=$(node -p "require('./' + process.env.PLAYWRIGHT_PACKAGE).version")
-        fonts=$(node scripts/ci-fonts.mjs)
         test -n "$version"
         test -n "$ImageOS"
-        test -n "$fonts"
         echo "version=$version" >> "$GITHUB_OUTPUT"
         echo "image=$ImageOS" >> "$GITHUB_OUTPUT"
-        echo "fonts=$fonts" >> "$GITHUB_OUTPUT"
-        echo "fonts-hash=$(printf '%s' "$fonts" | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+        if [ "$WITH_FONTS" = "true" ]; then
+          fonts=$(node scripts/ci-fonts.mjs)
+          test -n "$fonts"
+          echo "fonts=$fonts" >> "$GITHUB_OUTPUT"
+          echo "fonts-hash=$(printf '%s' "$fonts" | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+        fi
 
     - name: Restore Chromium
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -48,6 +55,7 @@ runs:
 
     - name: Restore fonts
       id: fonts-cache
+      if: inputs.fonts == 'true'
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.cache/apt-fonts
@@ -55,7 +63,7 @@ runs:
 
     # キャッシュが当たらない回だけ、ミラーから .deb を取る（入れるのは次のステップ）。もう入っているものは取らない
     - name: Download fonts
-      if: steps.fonts-cache.outputs.cache-hit != 'true'
+      if: inputs.fonts == 'true' && steps.fonts-cache.outputs.cache-hit != 'true'
       shell: bash
       env:
         FONTS: ${{ steps.versions.outputs.fonts }}
@@ -68,21 +76,39 @@ runs:
           -o Dir::Cache::archives="$archives" $FONTS
         find "$archives" -maxdepth 1 -name '*.deb' -exec cp {} ~/.cache/apt-fonts/ \;
 
-    # .deb から入れる（ミラーには取りに行かない）。入れたあと、一覧のフォントがすべて入ったことを確かめる
+    # .deb から入れる（ミラーには取りに行かない）。入れたあと、一覧のフォントがすべて入ったことを確かめる。
+    # キャッシュの .deb は、作った機械のイメージに無かったものだけなので、同じ ImageOS でもイメージの週ごとの更新で
+    # 入っているものが変わると、.deb だけでは足りないか入れられないことがある。そのときは、警告を出してこの回だけ
+    # ミラーから入れる（鍵が同じなのでキャッシュは直らない。警告が続くなら、鍵を変えて作り直す）
     - name: Install fonts
+      if: inputs.fonts == 'true'
       shell: bash
       env:
         FONTS: ${{ steps.versions.outputs.fonts }}
       run: |
+        # $(...) の中でも -e を効かせる（dpkg-query の失敗を、空の結果として見逃さない）
+        shopt -s inherit_errexit
+        missing() {
+          # dpkg が知らない名前があれば、ここで落ちる
+          local status
+          # shellcheck disable=SC2086 # 一覧は空白で区切った名前
+          status=$(dpkg-query -W -f='${db:Status-Status} ${Package}\n' $FONTS)
+          grep -v '^installed ' <<<"$status" || true
+        }
         shopt -s nullglob
         debs=(~/.cache/apt-fonts/*.deb)
-        if [ "${#debs[@]}" -gt 0 ]; then sudo dpkg -i "${debs[@]}"; fi
-        # dpkg が知らない名前があれば、ここで落ちる
-        # shellcheck disable=SC2086
-        status=$(dpkg-query -W -f='${db:Status-Status} ${Package}\n' $FONTS)
-        missing=$(grep -v '^installed ' <<<"$status" || true)
-        if [ -n "$missing" ]; then
-          echo "::error::入っていないフォントがある：$missing"
+        installed=true
+        if [ "${#debs[@]}" -gt 0 ] && ! sudo dpkg -i "${debs[@]}"; then installed=false; fi
+        left=$(missing)
+        if [ "$installed" != true ] || [ -n "$left" ]; then
+          echo "::warning::キャッシュの .deb だけではフォントを入れられなかったので、この回はミラーから入れる"
+          sudo apt-get update
+          # shellcheck disable=SC2086
+          sudo apt-get install -y -f --no-install-recommends $FONTS
+        fi
+        left=$(missing)
+        if [ -n "$left" ]; then
+          echo "::error::入っていないフォントがある：$left"
           exit 1
         fi
 

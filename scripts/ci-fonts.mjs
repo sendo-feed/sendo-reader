@@ -30,13 +30,14 @@ function defaultBundle() {
   return join(dirname(fromTest.resolve("playwright-core/package.json")), "lib/coreBundle.js");
 }
 
-/** /etc/os-release から、Playwright の表の鍵（ubuntu26.04-x64 など）を作る */
-function hostPlatform() {
-  const release = readFileSync("/etc/os-release", "utf8");
+/** /etc/os-release の中身から、Playwright の表の鍵（ubuntu26.04-x64 など）を作る */
+export function platformOf(release, arch) {
   const field = (name) => release.match(new RegExp(`^${name}="?([^"\\n]*)"?$`, "m"))?.[1];
   if (field("ID") !== "ubuntu") throw new Error(`Ubuntu ではない：${field("ID")}`);
-  if (process.arch !== "x64") throw new Error(`x64 ではない：${process.arch}`);
-  return `ubuntu${field("VERSION_ID")}-x64`;
+  if (arch !== "x64") throw new Error(`x64 ではない：${arch}`);
+  const version = field("VERSION_ID");
+  if (!version) throw new Error("/etc/os-release に VERSION_ID がない");
+  return `ubuntu${version}-x64`;
 }
 
 function parseArgs(argv) {
@@ -65,7 +66,12 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   try {
     const options = parseArgs(process.argv.slice(2));
     const source = readFileSync(options.bundle ?? defaultBundle(), "utf8");
-    console.log(fontPackages(source, options.platform ?? hostPlatform()).join(" "));
+    console.log(
+      fontPackages(
+        source,
+        options.platform ?? platformOf(readFileSync("/etc/os-release", "utf8"), process.arch),
+      ).join(" "),
+    );
   } catch (error) {
     console.error(error instanceof Error ? error.message : error);
     process.exit(1);

@@ -127,12 +127,14 @@ jobs:
           fi
 
       # packages/core の Web のテスト（ワーカー、OPFS、タブの間のやり取り）は Chromium で動かす。入れ方は
-      # .github/actions/chromium/action.yml（e2e の仕事と同じ。鍵の版は、入れる側の playwright から読む）
+      # .github/actions/chromium/action.yml（e2e の仕事と同じ。鍵の版は、入れる側の playwright から読む）。
+      # このテストは画面の組み方を確かめないので、フォントは入れない（ミラーに行く回を増やさない）
       - name: Install Chromium for browser tests
         uses: ./.github/actions/chromium
         with:
           workspace: "@sendo-reader/core"
           playwright-package: packages/core/node_modules/playwright/package.json
+          fonts: "false"
 
       - name: Test
         run: pnpm test
