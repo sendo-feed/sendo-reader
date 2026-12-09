@@ -243,7 +243,7 @@ jobs:
         run: pnpm build
 
       - name: Performance budget
-        run: pnpm e2e:performance
+        run: pnpm e2e:performance --repeat-each=3
 
       # 時間切れ（timeout-minutes）は取り消しになり failure() に当たらないので、cancelled() も見る
       - name: Upload Playwright results
