@@ -6,7 +6,6 @@
     type ArticleTagState,
     type ArticleTagView,
     createArticlePdfApi,
-    type TranslatedContent,
     toSafeHttpUrl,
   } from "@sendo-reader/core";
   import { onDestroy, tick, untrack } from "svelte";
@@ -31,6 +30,7 @@
   import { type ArticleSwipe, prefs } from "../lib/prefs.svelte";
   import { reloadGuard } from "../lib/reload-guard.svelte";
   import { handleLink, router, viewHref } from "../lib/router.svelte";
+  import { TranslatedContentLoader } from "../lib/translated-content.svelte";
   import { articleTranslationLabel, translationFailureText } from "../lib/translation";
   import { setXPostLoader, XPostLoader } from "../lib/x-post.svelte";
   import type { XPostSize } from "../lib/x-post-size";
@@ -431,9 +431,7 @@
     const retry = () => {
       if (articleId === null) return;
       // 原文を出している間も取り直す（訳文に戻したときに、取れなかったままにしない）
-      if (translatedState === "unavailable" && openedTranslation !== null) {
-        void loadTranslatedContent(articleId, openedTranslation.translatedAt);
-      }
+      translated.reconnected();
       // 届かなくて出せなかった PDF を取り直す（フィード本文か要約に落としていたら、全文から出し直す）
       if (pdfFailed === "network") {
         pdfFailed = null;
@@ -517,9 +515,7 @@
       xPosts?.reset();
       openedTranslation = null;
       translationFor = null;
-      translatedRequest += 1;
-      translatedContent = null;
-      translatedState = "none";
+      translated.clear();
       originalStarted = false;
       showOriginal = false;
       requested = null;
@@ -612,15 +608,15 @@
   $effect(() => {
     const element = contentElement;
     const pending = translatedBody
-      ? translatedState === "checking" || translatedState === "loading"
+      ? translated.state === "checking" || translated.state === "loading"
       : contentState === "checking" ||
         contentState === "loading" ||
         pageLoading ||
         (pdfShown && !pdfReady);
     // 出す本文が替わったら、かたまりを選び直す。本文を出している間は、要約（記事の行から作るので、記事を
     // 読み直すたびに替わる）に頼らない。かたまりが多い本文で、既読やスターのたびに見張り直さないため
-    const showingBody = translatedBody ? translatedContent !== null : content !== null;
-    void (showingBody ? [content, translatedContent] : [paragraphs, translatedParagraphs]);
+    const showingBody = translatedBody ? translated.content !== null : content !== null;
+    void (showingBody ? [content, translated.content] : [paragraphs, translatedParagraphs]);
     // 見張るかたまりの記事。記事を替えた直後は、前の記事の見張りが残っていても、その値を新しい記事に使わない
     const measured = articleId;
     if (element === undefined || element === null || pending || !hasArticle || measured === null)
@@ -696,6 +692,7 @@
   function openTranslation(id: string, translation: Article["translation"]) {
     if (translation == null || translation.translatedAt === null) {
       openedTranslation = null;
+      translated.clear();
       return;
     }
     openedTranslation = {
@@ -703,55 +700,15 @@
       summary: translation.summary,
       translatedAt: translation.translatedAt,
     };
-    void loadTranslatedContent(id, translation.translatedAt);
+    void translated.load(id, translation.translatedAt);
   }
 
-  /**
-   * 訳した本文（docs/decisions/translation.md の 3、8、9）。openedTranslation の訳した時刻のもの。
-   * - checking：手元を確かめている（すぐ終わる）
-   * - loading：手元になく、sendo から取っている（訳した要約を出す）
-   * - ready：訳した本文を出す
-   * - none：sendo が本文を訳さなかった（原文の本文を出す）
-   * - waiting：sendo の訳文が替わっていた（同期で新しい訳した時刻が届くまで、訳した要約を出す）
-   * - unavailable：取れなかった（オフラインなど。訳した要約を出し、つながったら取り直す）
-   */
-  let translatedContent = $state<ArticleContent | null>(null);
-  let translatedState = $state<
-    "checking" | "loading" | "ready" | "none" | "waiting" | "unavailable"
-  >("none");
-  let translatedRequest = 0;
-
-  async function loadTranslatedContent(id: string, translatedAt: number) {
-    const request = ++translatedRequest;
-    const current = () => id === articleId && request === translatedRequest;
-    translatedContent = null;
-    translatedState = "checking";
-    try {
-      // まず手元だけを読む（ネットワークを待たない）
-      const local = await reader.client.getTranslatedContent(id, translatedAt);
-      if (!current()) return;
-      if (local.status === "missing") {
-        translatedState = "loading";
-        const fetched = await reader.client.fetchTranslatedContent(id, translatedAt);
-        if (!current()) return;
-        showTranslatedContent(fetched);
-      } else {
-        showTranslatedContent(local);
-      }
-    } catch {
-      if (current()) translatedState = "unavailable";
-    }
-  }
-
-  function showTranslatedContent(result: TranslatedContent) {
-    translatedContent = result.status === "ready" ? result.content : null;
-    translatedState =
-      result.status === "ready" ? "ready" : result.status === "none" ? "none" : "waiting";
-  }
+  /** 訳した本文（openedTranslation の訳した時刻のもの。docs/decisions/translation.md の 3、8、9） */
+  const translated = new TranslatedContentLoader(reader.client);
 
   /** 訳文を出していて、訳した本文の側で本文を出す（本文を訳さなかった記事では、原文の本文を出す） */
   const translatedBody = $derived(
-    openedTranslation !== null && !showOriginal && translatedState !== "none",
+    openedTranslation !== null && !showOriginal && translated.state !== "none",
   );
 
   /** この記事で、原文の本文を取り始めた */
@@ -779,7 +736,7 @@
     const current = article;
     const opened = openedTranslation;
     if (current === null || current.id !== articleId || opened === null || !translatedBody) return;
-    if (translatedState === "ready") return;
+    if (translated.state === "ready") return;
     const translatedAt = current.translation?.translatedAt ?? null;
     if (translatedAt === null || translatedAt === opened.translatedAt) return;
     untrack(() => openTranslation(current.id, current.translation));
@@ -925,9 +882,7 @@
     actionsOpen = false;
     // 訳文に戻したとき、訳した本文が取れていなければ取り直す（オフラインのときは、つながったら
     // 取り直すので、ここでは取らない）
-    if (!showOriginal && translatedState === "unavailable" && online && articleId !== null) {
-      void loadTranslatedContent(articleId, openedTranslation.translatedAt);
-    }
+    if (!showOriginal) translated.retry();
     onviewchange();
   }
 
@@ -940,7 +895,7 @@
     // 本文を確かめている間・取っている間は、高さが決まらないので待つ（取れなかったら、要約で戻す）。
     // PDF は、ページの枠ができるまで待つ（出せなければ、落とした本文で戻す）
     const pending = translatedBody
-      ? translatedState === "checking" || translatedState === "loading"
+      ? translated.state === "checking" || translated.state === "loading"
       : contentState === "checking" ||
         contentState === "loading" ||
         pageLoading ||
@@ -1479,7 +1434,7 @@
    * 切り替えたときと、本文を訳さなかった記事）、全文が手元にあるとき（docs/decisions/translation.md
    * の 3）
    */
-  const canDownload = $derived(translatedBody ? translatedContent !== null : hasPageContent);
+  const canDownload = $derived(translatedBody ? translated.content !== null : hasPageContent);
 
   // 形式を選んでいる途中で書き出せなくなったら（頼んだ訳文が届いて、訳した本文を待っている、など）、
   // 最初の操作に戻す。書き出している最中は、押したときの本文で書き出し終えるまで待つ
@@ -1498,7 +1453,7 @@
     if (current === null || exporting !== null) return;
     // 押したときに出している方（訳文か原文）を書き出す
     const title = heading;
-    const translatedNodes = translatedBody ? (translatedContent?.nodes ?? null) : null;
+    const translatedNodes = translatedBody ? (translated.content?.nodes ?? null) : null;
     if (translatedBody && translatedNodes === null) return;
     exporting = format;
     exportError = null;
@@ -1796,13 +1751,13 @@
         </header>
         {#if translatedBody}
           <!-- 訳した本文。取っている間と手元にないときは、訳した要約を出す（決定の 3） -->
-          {#if translatedContent !== null}
-            <ArticleBody nodes={translatedContent.nodes} />
-          {:else if translatedState !== "checking"}
+          {#if translated.content !== null}
+            <ArticleBody nodes={translated.content.nodes} />
+          {:else if translated.state !== "checking"}
             {#each translatedParagraphs as text, index (index)}
               <p class="summary">{text}</p>
             {/each}
-            {#if translatedState === "unavailable"}
+            {#if translated.state === "unavailable"}
               <p class="content-note" role="status">訳した本文は、sendo につながったら読めます。</p>
             {/if}
           {/if}
