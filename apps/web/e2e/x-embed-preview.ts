@@ -55,8 +55,9 @@ export async function startPreview(
   };
   child.stdout?.on("data", collect);
   child.stderr?.on("data", collect);
-  // テストが時間切れで、afterAll を待たずにワーカーが終わっても、preview を残さない（残るとポートを
-  // 持ったままになり、やり直しや同じ組のあとのテストが起こせない）
+  // 起こしている途中で時間切れになり、afterAll の stop に渡らなかったときも、ワーカーが終わるときに
+  // preview を止める（残るとポートを持ったままになり、やり直しや同じ組のあとのテストが起こせない）。
+  // ワーカーが SIGKILL で止められたときは効かない
   const killOnExit = () => child.kill("SIGTERM");
   process.once("exit", killOnExit);
   child.once("exit", () => process.off("exit", killOnExit));
