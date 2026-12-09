@@ -1,6 +1,8 @@
 import { type BrowserContext, expect, type Frame, type Page, test } from "@playwright/test";
 import { FakeSendo, routeFakeSendo, signIn } from "./fake-sendo";
 import { type RunningPreview, startPreview } from "./x-embed-preview";
+import { mark, useDiag } from "./_diag";
+useDiag();
 
 /**
  * 記事の中の X の投稿を、隔離フレームの公式ウィジェットで出す（docs/decisions/embeds.md の 2、4）。
@@ -292,6 +294,7 @@ test("ツールバーの下に隠れている投稿は、表示範囲に入っ�
       itemBottom: item.getBoundingClientRect().bottom - top + view.scrollTop,
     };
   });
+  await mark(page, `place=${JSON.stringify(place)}`);
   // 投稿の下の端が、ツールバーの下の端より 4px 上（ツールバーに隠れている）
   await scrollTo(page, place.itemBottom - place.toolbarBottom + 4);
   await page.waitForTimeout(500);
@@ -941,8 +944,10 @@ test.describe("読書位置（覚えた高さ）", () => {
     // 読者が何もしないあいだ、見えている本文が動かない
     // （1px 未満は、ブラウザーのスクロールの補正の端数）
     const settled = await paragraphTop(page, 20);
+    await mark(page, `settled=${settled}`);
     for (let i = 0; i < 3; i++) {
       await page.waitForTimeout(1000);
+      await mark(page, `now=${await paragraphTop(page, 20)}`);
       expect(Math.abs((await paragraphTop(page, 20)) - settled)).toBeLessThan(1);
     }
   });
@@ -1434,6 +1439,7 @@ test.describe("ウィジェットの上の覆いとフォーカス", () => {
     await expectShown(page, 1);
     await expect(cover(page, 1)).toHaveCount(1);
     const frameBox = await post(page, 1).locator("iframe").boundingBox();
+    await mark(page, `frameBox=${JSON.stringify(frameBox)}`);
     expect(await cover(page, 1).boundingBox()).toEqual(frameBox);
     // ポインターを重ねても、押している間も、透明のまま（ウィジェットを塗らない）
     const transparent = "rgba(0, 0, 0, 0)";
