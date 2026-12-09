@@ -88,15 +88,17 @@ const imageCacheGenerationPlugin: WorkboxPlugin = {
 // （docs/decisions/images.md の 3）。オフラインでも、一度出した画像を出す。入れるのは成功（200）だけで、
 // 401 ／ 403 ／ 502 は入れない。画面のファイルとは別の名前にして、ログアウトでまとめて消せるように
 // する。日数の上限（30 日）は ./image-expiration.ts、容量の上限（100MB）は画面の側で見る。世代を見る
-// プラグインは最後に置く（入れたあとの後始末を、ほかのプラグインが入れたあとの処理を終えてから行う）
+// プラグインは日数のプラグインより前に置く。入れたあとの処理は前から順に待ち、前のものが投げると、あとの
+// ものは呼ばれないので、前の人の画像を除く後始末を先に済ませる（日数の掃除が、そのあとにキャッシュを
+// 作り直しても、掃除の終わりに空なら消す）
 registerRoute(
   IMAGE_CACHE_URL_PATTERN,
   new CacheFirst({
     cacheName: IMAGE_CACHE_NAME,
     plugins: [
       new CacheableResponsePlugin({ statuses: [200] }),
-      imageExpirationPlugin(IMAGE_CACHE_MAX_AGE_SECONDS),
       imageCacheGenerationPlugin,
+      imageExpirationPlugin(IMAGE_CACHE_MAX_AGE_SECONDS),
     ],
   }),
   "GET",

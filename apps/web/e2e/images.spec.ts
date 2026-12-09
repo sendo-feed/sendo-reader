@@ -202,6 +202,11 @@ async function holdImageCacheCleanup(context: BrowserContext): Promise<() => Pro
         open.onerror = () => reject(open.error);
         open.onsuccess = () => {
           const db = open.result;
+          // Workbox が作った表がなければ、止められない（版 1 の空の DB を作ってしまっている）
+          if (!db.objectStoreNames.contains("cache-entries")) {
+            reject(new Error("workbox-expiration の表がない"));
+            return;
+          }
           const state = window as unknown as { release: boolean; held: Promise<void> };
           const transaction = db.transaction("cache-entries", "readwrite");
           state.release = false;
