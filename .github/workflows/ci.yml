@@ -199,7 +199,7 @@ jobs:
           PLAYWRIGHT_JSON_OUTPUT_FILE="$list" pnpm e2e --list --reporter=json > /dev/null
           node scripts/e2e-test-list.mjs "$list" "$SHARD/$SHARD_TOTAL" > "$RUNNER_TEMP/e2e-shard.txt"
           # DIAG(#578): 原因が分かったら外す
-          pnpm e2e --repeat-each=20 --retries=0 e2e/scroll-completion.spec.ts -g "スマホの All を押し直すと"
+          pnpm e2e --repeat-each=10 --retries=0 e2e/scroll-completion.spec.ts
 
       # 時間切れ（timeout-minutes）は取り消しになり failure() に当たらないので、cancelled() も見る
       - name: Upload Playwright results
