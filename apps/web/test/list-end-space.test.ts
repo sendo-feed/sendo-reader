@@ -9,7 +9,8 @@ function setup(max: number[]) {
   let top = 0;
   let valid = true;
   const calls: number[] = [];
-  const pending = new PendingRestore(() => top);
+  const events = new EventTarget();
+  const pending = new PendingRestore(() => top, events);
   // 一覧の端（余白が付くたびに伸びる）で止まる。届いたら true
   const retry = () => {
     const limit = max.shift() ?? Number.POSITIVE_INFINITY;
@@ -21,8 +22,10 @@ function setup(max: number[]) {
     pending,
     calls,
     hold: () => pending.hold(retry, () => valid),
+    /** 利用者が動かした（スクロールの知らせが来る） */
     move: (to: number) => {
       top = to;
+      events.dispatchEvent(new Event("scroll"));
     },
     invalidate: () => {
       valid = false;
@@ -60,10 +63,27 @@ describe("PendingRestore", () => {
     hold();
     move(600);
     pending.settle();
-    // 動かした先から、また端と同じ位置に戻ってきても、もう戻さない
+    expect(calls).toEqual([]);
+  });
+
+  test("余白が付く前に、利用者が離れてから端へ戻ってきていても、戻さない", () => {
+    // 離れている間は、余白を測り直さない（settle が呼ばれない）
+    const { pending, calls, hold, move, stop } = setup([1000]);
+    stop(800);
+    hold();
+    move(600);
     move(800);
     pending.settle();
     expect(calls).toEqual([]);
+  });
+
+  test("端で止まった位置のままのスクロールの知らせ（戻したときのもの）では、捨てない", () => {
+    const { pending, calls, hold, move, stop } = setup([1000]);
+    stop(800);
+    hold();
+    move(800);
+    pending.settle();
+    expect(calls).toEqual([1000]);
   });
 
   test("1px に満たない位置の違いは、動かしたとみなさない", () => {

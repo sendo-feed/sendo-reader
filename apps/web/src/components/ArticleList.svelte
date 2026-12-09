@@ -617,6 +617,7 @@
    * まだ付いていなくて届かなかったら、付いてから戻し直す（PendingRestore）
    */
   export async function restore(anchor: ListAnchor): Promise<void> {
+    pendingRestore.clear();
     const generation = list.generation;
     const url = router.url;
     const target = await list.seek(anchor);
@@ -634,7 +635,6 @@
       const current = rowOf(target.id);
       return current === null || scrollRowTo(current, offset);
     };
-    pendingRestore.clear();
     if (!again())
       pendingRestore.hold(again, () => list.generation === generation && router.url === at);
   }

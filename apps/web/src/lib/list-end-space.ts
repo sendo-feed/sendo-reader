@@ -56,35 +56,48 @@ export function endSpace(node: HTMLElement, options: EndSpaceOptions) {
 
 /**
  * restore で戻した位置が、一覧の端で止まって届かなかった（余白がまだ付いていない）ときの、戻し直す
- * 処理。余白を測り直したら（settle）、そのときまで利用者が動かしておらず（端で止まった位置のまま）、
- * 戻したときの一覧と画面のままなら（valid）、もう一度戻す。まだ届かなければ、次の測り直しを待つ
+ * 処理。余白を測り直したら（settle）、戻したときの一覧と画面のままなら（valid）、もう一度戻す。
+ * まだ届かなければ、次の測り直しを待つ。
+ * 待つ間に、端で止まった位置から 1px 以上動いたら（利用者が動かした）、離れたあとに端へ戻ってきても
+ * 戻し直さない。動かした間に通り過ぎた行は、ふつうに既読にするため。動いたかは、スクロールの知らせの
+ * たびに見る（余白を測り直すまで待つと、離れて戻ってきたのに気づかない）
  */
 export class PendingRestore {
   readonly #position: () => number;
+  readonly #events: EventTarget;
   #retry: (() => boolean) | null = null;
   #valid: () => boolean = () => false;
   #top = 0;
+  readonly #onScroll = () => {
+    if (Math.abs(this.#position() - this.#top) >= 1) this.clear();
+  };
 
-  /** position：いまの一覧の位置（px） */
-  constructor(position: () => number) {
+  /** position：いまの一覧の位置（px）。events：スクロールの知らせが来るところ（狭い画面も広い画面も） */
+  constructor(position: () => number, events: EventTarget = document) {
     this.#position = position;
+    this.#events = events;
   }
 
   /** retry：もう一度戻し、届いたら（戻せる行がなくなったときも）true */
   hold(retry: () => boolean, valid: () => boolean): void {
+    if (this.#retry === null) {
+      this.#events.addEventListener("scroll", this.#onScroll, { capture: true, passive: true });
+    }
     this.#retry = retry;
     this.#valid = valid;
     this.#top = this.#position();
   }
 
   clear(): void {
+    if (this.#retry === null) return;
     this.#retry = null;
+    this.#events.removeEventListener("scroll", this.#onScroll, { capture: true });
   }
 
   settle(): void {
     const retry = this.#retry;
     if (retry === null) return;
-    this.#retry = null;
+    this.clear();
     if (!this.#valid() || Math.abs(this.#position() - this.#top) >= 1) return;
     if (!retry()) this.hold(retry, this.#valid);
   }
