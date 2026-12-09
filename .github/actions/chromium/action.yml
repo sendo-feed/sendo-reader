@@ -40,7 +40,15 @@ runs:
         test -n "$ImageOS"
         echo "version=$version" >> "$GITHUB_OUTPUT"
         echo "image=$ImageOS" >> "$GITHUB_OUTPUT"
-        if [ "$WITH_FONTS" = "true" ]; then
+        # 入力の true ／ false は、式と bash で比べ方（大文字と小文字）が違うので、ここで 1 つに決めて出力にし、
+        # ほかのステップはこの出力で分ける
+        case "${WITH_FONTS,,}" in
+          true) with_fonts=true ;;
+          false) with_fonts=false ;;
+          *) echo "::error::fonts は true か false：$WITH_FONTS"; exit 1 ;;
+        esac
+        echo "with-fonts=$with_fonts" >> "$GITHUB_OUTPUT"
+        if [ "$with_fonts" = true ]; then
           fonts=$(node scripts/ci-fonts.mjs)
           test -n "$fonts"
           echo "fonts=$fonts" >> "$GITHUB_OUTPUT"
@@ -55,7 +63,7 @@ runs:
 
     - name: Restore fonts
       id: fonts-cache
-      if: inputs.fonts == 'true'
+      if: steps.versions.outputs.with-fonts == 'true'
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.cache/apt-fonts
@@ -63,7 +71,7 @@ runs:
 
     # キャッシュが当たらない回だけ、ミラーから .deb を取る（入れるのは次のステップ）。もう入っているものは取らない
     - name: Download fonts
-      if: inputs.fonts == 'true' && steps.fonts-cache.outputs.cache-hit != 'true'
+      if: steps.versions.outputs.with-fonts == 'true' && steps.fonts-cache.outputs.cache-hit != 'true'
       shell: bash
       env:
         FONTS: ${{ steps.versions.outputs.fonts }}
@@ -81,19 +89,21 @@ runs:
     # 入っているものが変わると、.deb だけでは足りないか入れられないことがある。そのときは、警告を出してこの回だけ
     # ミラーから入れる（鍵が同じなのでキャッシュは直らない。警告が続くなら、鍵を変えて作り直す）
     - name: Install fonts
-      if: inputs.fonts == 'true'
+      if: steps.versions.outputs.with-fonts == 'true'
       shell: bash
       env:
         FONTS: ${{ steps.versions.outputs.fonts }}
       run: |
-        # $(...) の中でも -e を効かせる（dpkg-query の失敗を、空の結果として見逃さない）
-        shopt -s inherit_errexit
+        # 一覧のうち、入っていない名前を出す。一度も入ったことのない名前は dpkg の記録になく dpkg-query が落ちるが、
+        # それも「入っていない」と数える（名前の誤りは、ミラーから入れる apt-get が落とす）
         missing() {
-          # dpkg が知らない名前があれば、ここで落ちる
-          local status
+          local names
           # shellcheck disable=SC2086 # 一覧は空白で区切った名前
-          status=$(dpkg-query -W -f='${db:Status-Status} ${Package}\n' $FONTS)
-          grep -v '^installed ' <<<"$status" || true
+          names=$(dpkg-query -W -f='${db:Status-Status} ${Package}\n' $FONTS 2>/dev/null |
+            awk '$1 == "installed" { print $2 }' || true)
+          for font in $FONTS; do
+            grep -qxF "$font" <<<"$names" || echo "$font"
+          done
         }
         shopt -s nullglob
         debs=(~/.cache/apt-fonts/*.deb)
