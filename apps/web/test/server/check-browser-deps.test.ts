@@ -9,7 +9,9 @@ import { afterEach, describe, expect, it } from "vitest";
 const repository = fileURLToPath(new URL("../../../../", import.meta.url));
 const script = join(repository, "scripts/check-browser-deps.mjs");
 const WORKFLOWS = ".github/workflows";
+const ACTIONS = ".github/actions";
 const CI = `${WORKFLOWS}/ci.yml`;
+const CHROMIUM = `${ACTIONS}/chromium/action.yml`;
 
 const directories: string[] = [];
 afterEach(() => {
@@ -17,11 +19,13 @@ afterEach(() => {
     rmSync(directory, { recursive: true, force: true });
 });
 
-/** 今の .github/workflows を写したディレクトリ */
+/** 今の .github/workflows と .github/actions を写したディレクトリ */
 function copied(): string {
   const root = mkdtempSync(join(tmpdir(), "check-browser-deps-"));
   directories.push(root);
-  cpSync(join(repository, WORKFLOWS), join(root, WORKFLOWS), { recursive: true });
+  for (const directory of [WORKFLOWS, ACTIONS]) {
+    cpSync(join(repository, directory), join(root, directory), { recursive: true });
+  }
   return root;
 }
 
@@ -43,8 +47,9 @@ function replace(root: string, file: string, from: string, to: string): number {
   return text.slice(0, index).split("\n").length;
 }
 
-const E2E_INSTALL = "pnpm --filter @sendo-reader/web exec playwright install chromium";
-const STATIC_INSTALL = "pnpm --filter @sendo-reader/core exec playwright install chromium";
+// 2 つの仕事（Lint and unit tests と e2e）は、どちらもこのアクションで Chromium を入れる
+const INSTALL = 'run: pnpm --filter "$WORKSPACE" exec playwright install chromium';
+const STATIC_STEP = "      - name: Install Chromium for browser tests\n";
 
 describe("scripts/check-browser-deps.mjs", () => {
   it("今のリポジトリは通る", () => {
@@ -53,27 +58,42 @@ describe("scripts/check-browser-deps.mjs", () => {
 
   it.each([
     [
-      "e2e の仕事の install に --with-deps を戻す",
-      E2E_INSTALL,
-      "pnpm --filter @sendo-reader/web exec playwright install --with-deps chromium",
+      "アクションの install に --with-deps を戻す",
+      CHROMIUM,
+      INSTALL,
+      'run: pnpm --filter "$WORKSPACE" exec playwright install --with-deps chromium',
     ],
     [
-      "Lint and unit tests の仕事の install に --with-deps を戻す",
-      STATIC_INSTALL,
-      "pnpm --filter @sendo-reader/core exec playwright install --with-deps chromium",
+      "アクションで install-deps を別に入れる",
+      CHROMIUM,
+      INSTALL,
+      `run: pnpm --filter "$WORKSPACE" exec playwright install-deps chromium && ${INSTALL.slice(5)}`,
     ],
     [
-      "install-deps で別に入れる",
-      E2E_INSTALL,
-      `pnpm --filter @sendo-reader/web exec playwright install-deps chromium && ${E2E_INSTALL}`,
+      "Lint and unit tests の仕事に、--with-deps の install を足す",
+      CI,
+      STATIC_STEP,
+      `      - run: pnpm --filter @sendo-reader/core exec playwright install --with-deps chromium\n${STATIC_STEP}`,
     ],
-  ])("%s と、ファイルと行を挙げて落ちる", (_, from, to) => {
+  ])("%s と、ファイルと行を挙げて落ちる", (_, file, from, to) => {
     const root = copied();
     expect(check(root).status).toBe(0);
-    const line = replace(root, CI, from, to);
+    const line = replace(root, file, from, to);
     const result = check(root);
     expect(result.status).toBe(1);
-    expect(result.stderr).toContain(`${CI}:${line}: ブラウザのライブラリを apt で入れる指定`);
+    expect(result.stderr).toContain(`${file}:${line}: ブラウザのライブラリを apt で入れる指定`);
+  });
+
+  it("入れ子のアクションの定義（.yaml）に書いても落ちる", () => {
+    const root = copied();
+    mkdirSync(join(root, ACTIONS, "a", "b"), { recursive: true });
+    writeFileSync(
+      join(root, ACTIONS, "a", "b", "action.yaml"),
+      "runs:\n  using: composite\n  steps:\n    - run: npx playwright install-deps\n",
+    );
+    const result = check(root);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(`${ACTIONS}/a/b/action.yaml:4:`);
   });
 
   it("ほかのワークフロー（.yaml）やコメントの行に書いても落ちる", () => {
@@ -93,6 +113,12 @@ describe("scripts/check-browser-deps.mjs", () => {
       join(root, WORKFLOWS, "other.yml"),
       "jobs:\n  a:\n    steps:\n      - run: echo --with-depsx install-depsx\n",
     );
+    expect(check(root)).toEqual({ status: 0, stderr: "" });
+  });
+
+  it(".github/actions がなくても、ワークフローだけで確かめる", () => {
+    const root = copied();
+    rmSync(join(root, ACTIONS), { recursive: true });
     expect(check(root)).toEqual({ status: 0, stderr: "" });
   });
 
