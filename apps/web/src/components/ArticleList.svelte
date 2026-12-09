@@ -1113,7 +1113,7 @@
           pageScroll: layout.pageScroll,
           extra: endScrollSpace,
           scroller: () => scroller,
-          onmeasure: () => pendingRestore.settle(),
+          pending: pendingRestore,
         }}
       >
         <div class="end-content" use:pullPastEnd={list.opened}>

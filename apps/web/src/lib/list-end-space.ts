@@ -2,9 +2,9 @@
  * 一覧の終わりの余白（ArticleList.svelte の `use:endSpace`）。最後の行も見出しを通過できるだけの
  * 余白を付ける。表示しただけでは既読にせず、いつもと同じ判定を使う。
  *
- * 余白は、設定やワークスペースのデータがそろってから付く（enabled が後から true になる）。余白が
- * 変わるたびに onmeasure を呼ぶので、一覧はそこで、余白がないために届かなかった位置に戻し直す
- * （ArticleList.svelte の restore）。
+ * 余白は、設定やワークスペースのデータがそろってから付く（enabled が後から true になる）。余白を
+ * 測り直すたびに、余白がないために届かなかった位置に戻し直す（pending。ArticleList.svelte の restore）。
+ * 余白が消えたら（一覧の画面を離れた、続きがある一覧になった）、戻し直すのをやめる。
  */
 export interface EndSpaceOptions {
   enabled: boolean;
@@ -14,8 +14,8 @@ export interface EndSpaceOptions {
   extra: number;
   /** 一覧の欄（見出しと、広い画面で動かす相手） */
   scroller: () => HTMLElement | undefined;
-  /** 余白を測り直したあと */
-  onmeasure: () => void;
+  /** restore で届かなかった位置 */
+  pending: PendingRestore;
 }
 
 export function endSpace(node: HTMLElement, options: EndSpaceOptions) {
@@ -28,7 +28,7 @@ export function endSpace(node: HTMLElement, options: EndSpaceOptions) {
     node.style.minHeight = options.enabled
       ? `calc(${Math.max(0, viewport - header + 2 + options.extra)}px - ${options.pageScroll ? "var(--tabs-height, 0px)" : "0px"})`
       : "";
-    options.onmeasure();
+    options.pending.settle();
   }
   const resize = new ResizeObserver(measure);
   const scroller = options.scroller();
@@ -50,6 +50,7 @@ export function endSpace(node: HTMLElement, options: EndSpaceOptions) {
     destroy() {
       resize.disconnect();
       window.removeEventListener("resize", measure);
+      options.pending.clear();
     },
   };
 }

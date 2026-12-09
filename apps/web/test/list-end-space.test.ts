@@ -9,7 +9,18 @@ function setup(max: number[]) {
   let top = 0;
   let valid = true;
   const calls: number[] = [];
-  const events = new EventTarget();
+  // 付いているスクロールのリスナーの数も数える（待ち終えたら外れているか）
+  const events = new (class extends EventTarget {
+    listeners = 0;
+    override addEventListener(...args: Parameters<EventTarget["addEventListener"]>) {
+      this.listeners += 1;
+      super.addEventListener(...args);
+    }
+    override removeEventListener(...args: Parameters<EventTarget["removeEventListener"]>) {
+      this.listeners -= 1;
+      super.removeEventListener(...args);
+    }
+  })();
   const pending = new PendingRestore(() => top, events);
   // 一覧の端（余白が付くたびに伸びる）で止まる。届いたら true
   const retry = () => {
@@ -21,6 +32,7 @@ function setup(max: number[]) {
   return {
     pending,
     calls,
+    events,
     hold: () => pending.hold(retry, () => valid),
     /** 利用者が動かした（スクロールの知らせが来る） */
     move: (to: number) => {
@@ -111,5 +123,43 @@ describe("PendingRestore", () => {
     pending.clear();
     pending.settle();
     expect(calls).toEqual([]);
+  });
+
+  test("ちょうど 1px 動いたら、動かしたとみなして戻さない", () => {
+    const { pending, calls, hold, move, stop } = setup([1000]);
+    stop(800);
+    hold();
+    move(801);
+    pending.settle();
+    expect(calls).toEqual([]);
+  });
+
+  test("戻し直して届いたら、スクロールのリスナーを外す。clear のあとも外れている", () => {
+    const first = setup([1000]);
+    first.stop(800);
+    first.hold();
+    expect(first.events.listeners).toBe(1);
+    first.pending.settle();
+    expect(first.events.listeners).toBe(0);
+
+    const second = setup([1000]);
+    second.stop(800);
+    second.hold();
+    second.pending.clear();
+    second.pending.clear();
+    expect(second.events.listeners).toBe(0);
+  });
+
+  test("戻し直してまだ届かないとき、戻し直したスクロールの知らせがあとから届いても、捨てない", () => {
+    const { pending, calls, events, hold, stop } = setup([900, 1000]);
+    stop(800);
+    hold();
+    pending.settle();
+    expect(events.listeners).toBe(1);
+    // 戻し直した位置（900）のままの知らせ
+    events.dispatchEvent(new Event("scroll"));
+    pending.settle();
+    expect(calls).toEqual([900, 1000]);
+    expect(events.listeners).toBe(0);
   });
 });
