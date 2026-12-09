@@ -131,13 +131,18 @@ jobs:
       # キャッシュから戻す。理由は e2e の仕事の Install Chromium のコメント）。鍵の版は、入れる側の playwright から読む
       - name: Playwright version
         id: playwright
-        run: echo "version=$(node -p "require('./packages/core/node_modules/playwright/package.json').version")" >> "$GITHUB_OUTPUT"
+        run: |
+          version=$(node -p "require('./packages/core/node_modules/playwright/package.json').version")
+          test -n "$version"
+          test -n "$ImageOS"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "image=$ImageOS" >> "$GITHUB_OUTPUT"
 
       - name: Restore Chromium
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-chromium-${{ runner.os }}-${{ env.ImageOS }}-${{ steps.playwright.outputs.version }}
+          key: playwright-chromium-${{ runner.os }}-${{ steps.playwright.outputs.image }}-${{ steps.playwright.outputs.version }}
 
       - name: Install Chromium for browser tests
         run: pnpm --filter @sendo-reader/core exec playwright install chromium
@@ -187,16 +192,23 @@ jobs:
 
       # Playwright が落とすブラウザ（~/.cache/ms-playwright）を、Playwright の版と runner のイメージ（ImageOS）を
       # 鍵にしてキャッシュに残し、次からはキャッシュから戻す。当たれば、下の install は入っているのを確かめるだけで
-      # 終わる。当たらなければ（版を上げた、イメージが替わった）、Playwright の配布元から落として、仕事の終わりに残す
+      # 終わる。当たらなければ（版を上げた、イメージが替わった）、Playwright の配布元から落として、仕事の終わりに残す。
+      # ImageOS は runner の環境変数で、式の env からは読めないので、ステップの出力にして鍵に入れる。版かイメージを
+      # 読めなければ、空の鍵で固まらないように、ここで落とす
       - name: Playwright version
         id: playwright
-        run: echo "version=$(node -p "require('./apps/web/node_modules/@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+        run: |
+          version=$(node -p "require('./apps/web/node_modules/@playwright/test/package.json').version")
+          test -n "$version"
+          test -n "$ImageOS"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "image=$ImageOS" >> "$GITHUB_OUTPUT"
 
       - name: Restore Chromium
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-chromium-${{ runner.os }}-${{ env.ImageOS }}-${{ steps.playwright.outputs.version }}
+          key: playwright-chromium-${{ runner.os }}-${{ steps.playwright.outputs.image }}-${{ steps.playwright.outputs.version }}
 
       # Chromium だけを入れ、Chromium が使う OS のライブラリは apt で入れない。ubuntu-latest にはそろっていて、
       # apt で入れると、Ubuntu のミラーが遅い日に 13〜19 分かかって仕事が上限の時間で取り消される。イメージが替わって
