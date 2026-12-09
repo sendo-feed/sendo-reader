@@ -1,5 +1,6 @@
 import { type BrowserContext, expect, type Frame, type Page, test } from "@playwright/test";
 import { FakeSendo, routeFakeSendo, signIn } from "./fake-sendo";
+import { articleContentSettled } from "./motion";
 import { type RunningPreview, startPreview } from "./x-embed-preview";
 
 /**
@@ -161,6 +162,8 @@ async function openArticle(
   await signIn(page);
   await page.locator(".article-list .item", { hasText: "X の投稿を引いた記事" }).click();
   await expect(page.locator(".article-view h1")).toHaveText("X の投稿を引いた記事");
+  // 位置を測るテストが多いので、中身が浮かび上がる動きが終わってから返す
+  await articleContentSettled(page);
   return { server, articleId: article.id, requested, violations };
 }
 
@@ -924,6 +927,8 @@ test.describe("読書位置（覚えた高さ）", () => {
     const before = await readPastThreePosts(page);
     await page.reload();
     await expect(page.locator(".article-view h1")).toHaveText("X の投稿を引いた記事");
+    // 読み込み直しても中身が浮かび上がるので、動きが終わってから位置を測る
+    await articleContentSettled(page);
     // 3 つとも、元の引用の代わりに、覚えた高さの枠を取る
     for (const { n, height } of [
       { n: 1, height: 240 },

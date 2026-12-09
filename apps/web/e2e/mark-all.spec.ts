@@ -87,6 +87,11 @@ test("スマートフォンで記事を読んでいる間に取り消しても�
   await expect(page.locator(".article-view").getByRole("heading", { level: 1 })).toHaveText(
     "長い記事",
   );
+  // 開くと自動で全文を取りにいき、取れなければ本文の上の知らせが 2 行に替わる。替わってから
+  // スクロールする（あとで替わると、ブラウザーが見ている本文の位置を保って、スクロール位置をずらす）
+  await expect(page.locator(".article-view .content-note")).toHaveText(
+    "全文を取得できませんでした。元の記事で続きを読めます。",
+  );
   await page.evaluate(() => window.scrollTo({ top: 900 }));
   const top = await page.evaluate(() => window.scrollY);
   expect(top).toBeGreaterThan(500);

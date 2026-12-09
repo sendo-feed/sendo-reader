@@ -18,7 +18,11 @@ export default defineConfig({
   fullyParallel: true,
   // 時間を測るテストがあるので、1 つずつ動かす
   workers: 1,
+  // CI では 1 回だけやり直す。やり直すのは、落ちた原因を見るトレースを録るため（下の trace）で、
+  // やり直しで通ったテスト（flaky）があれば、仕事を落とす（failOnFlakyTests）。不安定なテストを
+  // やり直しで隠さない。手元はやり直さない
   retries: process.env.CI ? 1 : 0,
+  failOnFlakyTests: !!process.env.CI,
   reporter: process.env.CI ? [["list"], ["github"]] : "list",
   use: {
     baseURL: "http://localhost:4173",
