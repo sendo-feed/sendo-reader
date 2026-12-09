@@ -4,7 +4,7 @@ import { FakeSendo, routeFakeSendo, signIn } from "./fake-sendo";
 /**
  * 速さの予算（docs/decisions/performance.md）。CI の機械は手元のスマホより速いので、CPU を 4 倍
  * 遅くして測る。操作の反応は、測る前に、測るのと同じ操作を 1 回、測らずに流す（起こしたばかりの機械では、
- * 1 回目の操作だけがアプリと関係なく遅くなる）。切り替える操作は、もう一度押して測る前の状態に戻す
+ * 1 回目の操作だけがアプリと関係なく遅くなる）。切り替える操作は、もう一度押して測る前の状態に戻すか、同じ状態の別の記事で流す
  */
 const CPU_SLOWDOWN = 4;
 const ARTICLES = 1000;
@@ -109,17 +109,11 @@ test.describe("速さの予算", () => {
   });
 
   test("操作への反応は 100ms 以内（スターと既読）", async ({ page, context }) => {
-    await page.locator(".article-list .item").first().click();
     const view = page.locator(".article-view");
-    await expect(view.getByRole("button", { name: "Save" })).toBeVisible();
-    await expect(page.locator('.article-list .item[aria-current="true"]')).not.toHaveClass(
-      /\bunread\b/,
-    );
     const cdp = await context.newCDPSession(page);
-    await cdp.send("Emulation.setCPUThrottlingRate", { rate: CPU_SLOWDOWN });
 
     // スターは記事のバーのボタンで、既読はキーボード（m）で切り替え、開いている記事の行に出るまで
-    const react = (press: "Save" | "Unsave" | "m", expected: string) =>
+    const react = (press: "Save" | "m", expected: string) =>
       page.evaluate(
         ({ press, expected }) =>
           new Promise<number>((resolve) => {
@@ -140,25 +134,34 @@ test.describe("速さの予算", () => {
         { press, expected },
       );
     const SAVED = '.article-view button[aria-label="Unsave"]';
-    const UNSAVED = '.article-view button[aria-label="Save"]';
     const UNREAD = '.article-list .item.unread[aria-current="true"]';
-    const READ = '.article-list .item:not(.unread)[aria-current="true"]';
-    // 測る前の 1 回：付けて外す、未読にして既読に戻す。同期は最初の書き込みから少しで走るので、書く前に数える
-    let from = server.requests.length;
-    await react("Save", SAVED);
-    await react("Unsave", UNSAVED);
-    await react("m", UNREAD);
-    await react("m", READ);
-    for (const [press, expected] of [
-      ["Save", SAVED],
-      ["m", UNREAD],
+    // 測る前の 1 回は、同じ状態（スターなし、開いて既読）の 4 番目の記事で流す。測る記事で付けて外すと、
+    // 外した操作が消えて付いたままに戻ることがある（#583）ので、測る記事では戻す操作をしない
+    for (const [index, measure] of [
+      [3, false],
+      [0, true],
     ] as const) {
-      // 前の書き込み（測る前の 1 回か、前に測った操作）の同期が、測る操作と重ならない
-      await settled(page, server, from);
-      from = server.requests.length;
-      const elapsed = await react(press, expected);
-      console.log(`「${press}」の反応：${Math.round(elapsed)}ms`);
-      expect(elapsed).toBeLessThan(100);
+      await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
+      let from = server.requests.length;
+      await page.locator(".article-list .item").nth(index).click();
+      await expect(view.getByRole("button", { name: "Save" })).toBeVisible();
+      await expect(page.locator('.article-list .item[aria-current="true"]')).not.toHaveClass(
+        /\bunread\b/,
+      );
+      await cdp.send("Emulation.setCPUThrottlingRate", { rate: CPU_SLOWDOWN });
+      for (const [press, expected] of [
+        ["Save", SAVED],
+        ["m", UNREAD],
+      ] as const) {
+        // 前の書き込み（開いた既読、測る前の 1 回、前に測った操作）の同期が、測る操作と重ならない。
+        // 同期は最初の書き込みから少しで走るので、書く前に数えておく
+        await settled(page, server, from);
+        from = server.requests.length;
+        const elapsed = await react(press, expected);
+        if (!measure) continue;
+        console.log(`「${press}」の反応：${Math.round(elapsed)}ms`);
+        expect(elapsed).toBeLessThan(100);
+      }
     }
   });
 
