@@ -14,6 +14,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "e2e": "playwright test",
+    "e2e:performance": "playwright test --config=playwright.performance.config.ts",
     "lighthouse": "lhci autorun"
   },
   "dependencies": {

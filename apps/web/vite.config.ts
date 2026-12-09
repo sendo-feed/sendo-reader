@@ -153,16 +153,16 @@ function securityHeadersPlugin(): Plugin[] {
 }
 
 /**
- * 手元で動かす sendo（sendo の pnpm dev）。e2e は、偽の通知のサーバーに向ける（SENDO_DEV_URL。
- * playwright.config.ts）
+ * 手元で動かす sendo（sendo の pnpm dev）。e2e は、だれも待ち受けないポートか、偽の通知のサーバーに向ける
+ * （SENDO_DEV_URL。playwright.config.ts、e2e/fake-updates.ts）
  */
 const SENDO_DEV_URL = process.env.SENDO_DEV_URL || "http://localhost:8787";
 
 /**
- * e2e では、偽の通知のサーバーを、通知のテスト（e2e/sync-updates.spec.ts、e2e/system-updates.spec.ts）の
- * 間だけ立てる。ほかのテストの間は、ワーカー（と System の画面）がつなぎにいくたびに中継の先に断られ
- * （ECONNREFUSED）、そのたびに Vite が
- * エラーとスタックを出して、e2e のログが読めなくなる。e2e（playwright.config.ts が
+ * e2e では、偽の通知のサーバーを、通知のテスト（e2e/sync-updates.spec.ts、e2e/system-updates.spec.ts）が
+ * 自分の preview の先にだけ、テストの間だけ立てる。ほかのときは、ワーカー（と System の画面）がつなぎに
+ * いくたびに中継の先に断られ（ECONNREFUSED）、そのたびに Vite が
+ * エラーとスタックを出して、e2e のログが読めなくなる。e2e（playwright.config.ts と通知のテストが
  * E2E_QUIET_UPDATES_REFUSED を付ける）のときだけ、その断りのログを出さない。どちらも届かなければ
  * 間隔を延ばしてやり直すので、テストの結果には関わらない。ほかのエラーは、そのまま出す
  */

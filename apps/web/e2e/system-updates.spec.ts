@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { breakResponseBody, FakeSendo, routeFakeSendo, signIn, USER } from "./fake-sendo";
 import { type FakeUpdates, startFakeUpdates, type UpdatesConnection } from "./fake-updates";
+import { type RunningPreview, startPreview } from "./x-embed-preview";
 
 /**
  * System の画面は、見えている間だけ sendo の今の状態の通知（WebSocket の /api/v1/admin/status/updates）に
@@ -8,9 +9,27 @@ import { type FakeUpdates, startFakeUpdates, type UpdatesConnection } from "./fa
  * 本番のビルドと本番の CSP のまま、ページから vite preview の中継を通って、偽の通知のサーバーにつなぐ
  */
 
+// 通知のサーバーは、このファイルの preview の中継の先にだけ立てる（fake-updates.ts）。ポートは決まった番号
+// なので、このファイルのテストは 1 本ずつ流す（playwright.config.ts）
+const PORT = 4192;
+const UPDATES_PORT = 8792;
+const READER = `http://localhost:${PORT}`;
+test.use({ baseURL: READER });
+
+let preview: RunningPreview | null = null;
+test.beforeAll(async () => {
+  preview = await startPreview(PORT, {
+    SENDO_DEV_URL: `http://127.0.0.1:${UPDATES_PORT}`,
+    E2E_QUIET_UPDATES_REFUSED: "1",
+  });
+});
+test.afterAll(async () => {
+  await preview?.stop();
+});
+
 let updates: FakeUpdates;
 test.beforeEach(async () => {
-  updates = await startFakeUpdates();
+  updates = await startFakeUpdates(UPDATES_PORT);
 });
 test.afterEach(async () => {
   await updates.stop();
@@ -50,7 +69,7 @@ test("開くとつなぎ、つながったときと知らせを受けたとき�
   await expect.poll(() => statusConnections().length).toBe(1);
   const [ws] = statusConnections();
   if (ws === undefined) throw new Error("今の状態の通知につながなかった");
-  expect(ws.request.headers.origin).toBe("http://localhost:4173");
+  expect(ws.request.headers.origin).toBe(READER);
   expect(ws.request.headers.cookie).toContain("sendo_session=");
 
   // 開いたとき（1 回）と、つながったとき（1 回）

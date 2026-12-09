@@ -6,9 +6,14 @@ import type { Duplex } from "node:stream";
  * 偽の sendo の通知（WebSocket の /api/v1/sync/updates と、管理者の今の状態の通知
  * /api/v1/admin/status/updates）。画面のワーカー（同期の通知）と System の画面（今の状態の通知）は、
  * vite preview の中継（SENDO_DEV_URL）を通って、ここにつなぐ。どちらの接続かは request.url で見分ける。
- * HTTP の /api は、これまでどおり Playwright が偽の sendo に答えさせる（fake-sendo.ts）
+ * HTTP の /api は、これまでどおり Playwright が偽の sendo に答えさせる（fake-sendo.ts）。
+ *
+ * 通知を確かめるテストは、自分の preview（x-embed-preview.ts の startPreview）の中継の先をここに向ける。
+ * ほかのテストと共有する preview（playwright.config.ts の webServer）の中継の先は、だれも待ち受けない
+ * NO_UPDATES_PORT にする。共有の preview の先にこのサーバーを立てると、並んで動くほかのテストのページも
+ * つないできて、接続の数や順を確かめられなくなるため
  */
-export const FAKE_UPDATES_PORT = 8798;
+export const NO_UPDATES_PORT = 8798;
 
 export type UpdatesConnection = {
   request: IncomingMessage;
@@ -32,7 +37,8 @@ function frame(opcode: number, payload: Buffer): Buffer {
   return Buffer.concat([Buffer.from([0x80 | opcode, payload.length]), payload]);
 }
 
-export async function startFakeUpdates(): Promise<FakeUpdates> {
+/** port で待ち受ける。テストのファイルごとに、ほかと重ならない番号を使う */
+export async function startFakeUpdates(port: number): Promise<FakeUpdates> {
   const connections: UpdatesConnection[] = [];
   const sockets = new Set<Duplex>();
   const server = createServer((_request, response) => {
@@ -76,7 +82,7 @@ export async function startFakeUpdates(): Promise<FakeUpdates> {
   });
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
-    server.listen(FAKE_UPDATES_PORT, "127.0.0.1", resolve);
+    server.listen(port, "127.0.0.1", resolve);
   });
   return {
     connections,

@@ -585,6 +585,7 @@ test.describe("push を受けたとき", () => {
     await routeFakeSendo(context, server);
     await page.goto("/");
     await signIn(page);
+    await expect(page.getByRole("button", { name: "Sign out", exact: true })).toBeVisible();
     await deliverPush(context, page, { notification: { title: 1, tag: "bell:b:a" } });
     await expect
       .poll(() => shownNotifications(page))
@@ -785,6 +786,7 @@ test.describe("通知を押したとき", () => {
     await routeFakeSendo(context, server);
     await page.goto("/settings");
     await signIn(page);
+    await expect(page.getByRole("button", { name: "Sign out", exact: true })).toBeVisible();
     await deliverPush(context, page, bellPush(article.id, "Publickey", "Azure"));
     await expect.poll(async () => (await shownNotifications(page)).length).toBe(1);
     const openedWindows = await recordOpenWindow(context);
@@ -802,6 +804,7 @@ test.describe("通知を押したとき", () => {
     await routeFakeSendo(context, server);
     await page.goto("/");
     await signIn(page);
+    await expect(page.getByRole("button", { name: "Sign out", exact: true })).toBeVisible();
     await deliverPush(context, page, bellPush("article-1", "Publickey", "Azure"));
     await deliverPush(context, page, bellPush("article-2", "Publickey", "Rust"));
     await expect.poll(async () => (await rememberedTags(page)).length).toBe(2);
@@ -1504,6 +1507,7 @@ test.describe("管理者への知らせを押したとき（docs/decisions/push-
     await routeFakeSendo(context, server);
     await page.goto("/settings");
     await signIn(page);
+    await expect(page.getByRole("button", { name: "Sign out", exact: true })).toBeVisible();
     await deliverPush(context, page, healthPush("e1", "危険"));
     await expect.poll(async () => (await shownNotifications(page)).length).toBe(1);
     const openedWindows = await recordOpenWindow(context);

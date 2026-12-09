@@ -180,6 +180,9 @@ test("チャンネルを購読・解除し、Discord の連携解除も差分同
     for (const name of names) server.putSetting(device, name, { unreadOnly: false });
   }
 
+  // 2 つめのチャンネルとスター付きの投稿が同期で届いてから Saved を開く。届く前に開くと、あとから
+  // 届いた投稿は一覧に入らず「1 new」になる（開いている一覧の作り）
+  await expect(page.locator("nav.sidebar").getByRole("link", { name: "general" })).toBeVisible();
   const saved = page.getByRole("link", { name: "Saved", exact: true });
   await saved.click();
   await expect(page.getByText("Discord: announcements", { exact: true })).toBeVisible();

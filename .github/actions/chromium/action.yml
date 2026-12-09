@@ -1,4 +1,4 @@
-# Chromium と、それが使うフォントを入れる（CI の Lint and unit tests と e2e の仕事で使う。Issue #572）。
+# Chromium と、それが使うフォントを入れる（CI の Lint and unit tests、e2e、Performance budget の仕事で使う。Issue #572）。
 #
 # - ブラウザのライブラリは apt で入れない。ubuntu-latest にそろっていて、apt で入れると、Ubuntu のミラーが遅い日に
 #   13〜19 分かかって仕事が上限の時間で取り消される。イメージが替わってライブラリが足りなくなったら、ブラウザを
