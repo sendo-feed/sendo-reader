@@ -9,15 +9,30 @@ import { FakeSendo, routeFakeSendo, signIn } from "./fake-sendo";
 const CPU_SLOWDOWN = 4;
 const ARTICLES = 1000;
 
-const syncCount = (server: FakeSendo) =>
-  server.requests.filter((path) => path.startsWith("GET /sync")).length;
-
 /**
- * 測る前の 1 回で手元に書いた変更は、少しまとめてから sendo に送り、続けて同期する。それが測る操作と重ならない
- * ように、測る前の 1 回のあとに、同期が 1 回走って終わるまで待つ（syncs は、測る前の 1 回より前の同期の回数）
+ * 手元に書いた変更（記事を開いた既読、スター、ベル、翻訳を頼んだこと）は、sendo に送ってから同期する。その
+ * 同期と測る操作が重ならないように、測る前に、裏の同期が終わるまで待つ。
+ * 1. 書いたあと（server.requests が from 件のとき）に始まった同期（GET /sync）。それより前に書いた変更を送る
+ * 2. 偽の sendo への要求が 1 秒ふえなくなる（同期のあとの先読みなども終わる）
+ * 3. 同期中の表示（サイドバーのある画面だけに出る）が消える
  */
-async function settled(page: Page, server: FakeSendo, syncs: number): Promise<void> {
-  await expect.poll(() => syncCount(server), { timeout: 15_000 }).toBeGreaterThan(syncs);
+async function settled(page: Page, server: FakeSendo, from: number): Promise<void> {
+  await expect
+    .poll(() => server.requests.slice(from).some((path) => path.startsWith("GET /sync")), {
+      timeout: 15_000,
+    })
+    .toBe(true);
+  let last = -1;
+  await expect
+    .poll(
+      () => {
+        const quiet = server.requests.length === last;
+        last = server.requests.length;
+        return quiet;
+      },
+      { intervals: [1_000], timeout: 15_000 },
+    )
+    .toBe(true);
   await expect(page.getByText("Syncing…")).toHaveCount(0, { timeout: 15_000 });
 }
 
@@ -129,12 +144,11 @@ test.describe("速さの予算", () => {
     const UNREAD = '.article-list .item.unread[aria-current="true"]';
     const READ = '.article-list .item:not(.unread)[aria-current="true"]';
     // 測る前の 1 回：付けて外す、未読にして既読に戻す
-    const syncs = syncCount(server);
     await react("Save", SAVED);
     await react("Unsave", UNSAVED);
     await react("m", UNREAD);
     await react("m", READ);
-    await settled(page, server, syncs);
+    await settled(page, server, server.requests.length);
     for (const [press, expected] of [
       ["Save", SAVED],
       ["m", UNREAD],
@@ -146,10 +160,13 @@ test.describe("速さの予算", () => {
   });
 
   test("訳文と原文の切り替え（t）は 100ms 以内", async ({ page, context }) => {
+    const opened = server.requests.length;
     await page.locator(".article-list .item").first().click();
     const heading = page.locator(".article-view").getByRole("heading", { level: 1 });
     await expect(heading).toHaveText("訳した記事 0");
     await expect(page.locator(".article-view .body")).toHaveText("訳した本文");
+    // 開いた既読の同期が、測る操作と重ならない
+    await settled(page, server, opened);
     const cdp = await context.newCDPSession(page);
     await cdp.send("Emulation.setCPUThrottlingRate", { rate: CPU_SLOWDOWN });
 
@@ -205,11 +222,14 @@ test.describe("速さの予算", () => {
       [1, true],
     ] as const) {
       await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
+      const opened = server.requests.length;
       await page.locator(".article-list .item").nth(index).click();
       await expect(page.locator(".article-view").getByRole("heading", { level: 1 })).toHaveText(
         `記事 ${index}`,
       );
       await expect(button).toBeEnabled();
+      // 開いた既読と、測る前の 1 回で頼んだ翻訳の同期が、測る操作と重ならない
+      await settled(page, server, opened);
       await cdp.send("Emulation.setCPUThrottlingRate", { rate: CPU_SLOWDOWN });
       const elapsed = await react();
       if (!measure) continue;
@@ -243,10 +263,9 @@ test.describe("速さの予算", () => {
         pressed,
       );
     // 測る前の 1 回：付けて外す
-    const syncs = syncCount(server);
     await react("true");
     await react("false");
-    await settled(page, server, syncs);
+    await settled(page, server, server.requests.length);
     const elapsed = await react("true");
     console.log(`ベルの反応：${Math.round(elapsed)}ms`);
     expect(elapsed).toBeLessThan(100);
@@ -277,10 +296,9 @@ test.describe("速さの予算", () => {
         pressed,
       );
     // 測る前の 1 回：付けて外す
-    const syncs = syncCount(server);
     await react("true");
     await react("false");
-    await settled(page, server, syncs);
+    await settled(page, server, server.requests.length);
     const elapsed = await react("true");
     console.log(`Search のベルの反応：${Math.round(elapsed)}ms`);
     expect(elapsed).toBeLessThan(100);

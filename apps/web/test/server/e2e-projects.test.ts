@@ -70,7 +70,12 @@ function fixedPorts(source: string): number[] {
 }
 
 /** 共有の preview（playwright.config.ts の webServer）の番号 */
-const SHARED_PREVIEW_PORT = 4173;
+const SHARED_PREVIEW_PORT = (() => {
+  const server = config.webServer;
+  if (server === undefined || Array.isArray(server) || server.port === undefined)
+    throw new Error("playwright.config.ts の webServer に port がない");
+  return server.port;
+})();
 
 function usesFixedPort(source: string): boolean {
   return FIXED_PORT_PATTERNS.some((pattern) => pattern.test(source));
