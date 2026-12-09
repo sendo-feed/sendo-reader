@@ -29,6 +29,36 @@ async function readToEnd(page: Page) {
     await scroll(page, 220);
     await page.waitForTimeout(60);
   }
+  // DIAG(#578): 使い切ったときの状態を書き出す（原因が分かったら外す）
+  console.log(
+    "DIAG readToEnd exhausted",
+    await page.evaluate(() => {
+      const list = document.querySelector(".article-list");
+      const header = list?.querySelector("header")?.getBoundingClientRect();
+      const end = list?.querySelector(".end") as HTMLElement | null;
+      return JSON.stringify({
+        scrollY: window.scrollY,
+        innerHeight: window.innerHeight,
+        scrollHeight: document.scrollingElement?.scrollHeight,
+        headerBottom: header?.bottom,
+        end: end
+          ? {
+              minHeight: end.style.minHeight,
+              rect: end.getBoundingClientRect().toJSON(),
+              cls: end.className,
+            }
+          : null,
+        more: list?.querySelector(".more")?.textContent ?? null,
+        scopeChecking: list?.classList.contains("scope-checking"),
+        rows: [...(list?.querySelectorAll(".row") ?? [])].map((r) => ({
+          unread: r.classList.contains("unread"),
+          top: Math.round(r.getBoundingClientRect().top),
+          bottom: Math.round(r.getBoundingClientRect().bottom),
+        })),
+        online: navigator.onLine,
+      });
+    }),
+  );
 }
 
 for (const width of [390, 1200]) {
