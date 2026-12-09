@@ -1,7 +1,7 @@
 {
   "limit": 800,
   "files": {
-    "apps/web/src/components/ArticleList.svelte": 1639,
+    "apps/web/src/components/ArticleList.svelte": 1636,
     "apps/web/src/components/ArticleView.svelte": 2468,
     "apps/web/src/components/Sidebar.svelte": 919,
     "apps/web/src/components/dashboard/IssuesContent.svelte": 819,

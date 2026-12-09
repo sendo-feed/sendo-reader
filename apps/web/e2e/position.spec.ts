@@ -327,6 +327,49 @@ test("続きのページの記事にも戻る。戻すときに飛び越えた�
   await expect(page).toHaveTitle(`(${80 - read}) All - Sendo`);
 });
 
+test("末尾の余白が付く前に戻しても、末尾の近くの位置に戻る", async ({ page, context }) => {
+  // ワークスペースを選んでいると、一覧の終わりの余白は、ワークスペースのデータを読み終えてから付く。
+  // 読み込み直すと、一覧は先に出て位置に戻すので、余白のない一覧の端で止まる。余白が付いてから戻し直す
+  const server = new FakeSendo();
+  server.putSetting("desktop", "reader.unreadOnly", false);
+  const shown = server.createWorkspace("Public");
+  const other = server.createWorkspace("Personal");
+  const feed = server.subscribe({ url: "https://blog.example/feed.xml", workspaceId: shown.id });
+  server.subscribe({ url: "https://other.example/feed.xml", workspaceId: other.id });
+  for (let i = 0; i < 80; i++) {
+    server.deliver(feed.id, {
+      title: `記事 ${i}`,
+      summary: "本文。".repeat(200),
+      publishedAt: Date.now() - (i + 1) * 60_000,
+    });
+  }
+  await routeFakeSendo(context, server);
+  await page.goto("/");
+  await signIn(page);
+  const nav = page.getByRole("navigation", { name: "Feeds", exact: true });
+  const dialog = page.getByRole("dialog", { name: "Workspaces", exact: true });
+  await nav.getByRole("button", { name: /^Workspaces:/ }).click();
+  await dialog.getByRole("button", { name: "Only Public", exact: true }).click();
+  await dialog.getByRole("button", { name: "Close", exact: true }).click();
+  const list = page.locator(".article-list");
+  await expect(list.locator(".item")).toHaveCount(50);
+  await list.evaluate((el) => el.scrollTo({ top: el.scrollHeight }));
+  await expect(list.locator(".item")).toHaveCount(80);
+  await list.evaluate((el) => el.scrollTo({ top: el.scrollHeight - el.clientHeight - 400 }));
+  await settle(page);
+  const title = await topTitle(page);
+  expect(Number(title?.replace("記事 ", ""))).toBeGreaterThanOrEqual(50);
+  const top = await list.evaluate((el) => el.scrollTop);
+  await expect.poll(() => list.locator(".row:not(.unread)").count()).toBeGreaterThan(0);
+  const read = await list.locator(".row:not(.unread)").count();
+
+  await page.reload();
+  await expect.poll(() => topTitle(page)).toBe(title);
+  await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBe(top);
+  await page.waitForTimeout(800);
+  await expect(list.locator(".row:not(.unread)")).toHaveCount(read);
+});
+
 test("未読だけの一覧で、見ていた記事まで読んで消えていたら、先頭の未読から出す", async ({
   page,
   context,
