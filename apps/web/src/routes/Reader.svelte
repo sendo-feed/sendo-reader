@@ -19,6 +19,7 @@
   import { ArticleListState, type ListProgress } from "../lib/list.svelte";
   import { leaveNotificationOpen, takeNotificationOpen } from "../lib/notification-open";
   import { openListScope } from "../lib/open-list";
+  import { createPositionWriter } from "../lib/position-writer";
   import { prefs } from "../lib/prefs.svelte";
   import {
     handleLink,
@@ -469,7 +470,8 @@
   /**
    * 見ている位置を、いまの履歴の項目に書いておく（docs/decisions/ui.md の 1）。動かし終えたときと、
    * 別の項目に移る直前と、画面が裏に回ったとき（そのまま閉じられたり、新しい版に替えるために
-   * 読み込み直したりする）に書く。狭い画面で記事を開いている間は、一覧の位置は書かない
+   * 読み込み直したりする）に書く。狭い画面で記事を開いている間は、一覧の位置は書かない。
+   * 動かし終えるのを待っている間に読み込み直されたら、そのときに書く（position-writer.ts）
    */
   function rememberPosition() {
     const position = currentPosition();
@@ -478,7 +480,7 @@
 
   /** いま見ている位置（書くものがなければ null） */
   function currentPosition(): Position | null {
-    clearTimeout(rememberTimer);
+    writer.cancel();
     const articleId = router.articleId;
     const position: Position = {};
     if (
@@ -505,12 +507,8 @@
     return Object.keys(position).length > 0 ? position : null;
   }
 
-  let rememberTimer: ReturnType<typeof setTimeout> | undefined;
-
-  function onScroll() {
-    clearTimeout(rememberTimer);
-    rememberTimer = setTimeout(rememberPosition, 250);
-  }
+  const writer = createPositionWriter(rememberPosition);
+  const onScroll = () => writer.moved();
 
   $effect(() => {
     router.beforeLeave = currentPosition;
@@ -523,7 +521,7 @@
     window.addEventListener("pagehide", rememberPosition);
     return () => {
       router.beforeLeave = null;
-      clearTimeout(rememberTimer);
+      writer.cancel();
       document.removeEventListener("scroll", onScroll, { capture: true });
       document.removeEventListener("visibilitychange", onHidden);
       window.removeEventListener("pagehide", rememberPosition);
