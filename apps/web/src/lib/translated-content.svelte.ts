@@ -20,7 +20,8 @@ export interface TranslatedContentSource {
 /**
  * 記事の画面（ArticleView.svelte）の、訳した本文の読み込み。手元を先に読み、なければ sendo から取る。
  *
- * - 読み直す（load）・外す（clear）と、前の読み込みの答えは使わない
+ * - 読み直す（load）・外す（clear）と、前の読み込みの答えは使わない。答えがどの記事のものかは見ないので、
+ *   記事を替えたら、呼ぶ側が必ず clear か load を呼ぶ
  * - 取れなかったら unavailable にし、つながったら（reconnected）取り直す。取り直すのは、つながった知らせ
  *   1 回につき 1 回だけで、時間をおいて繰り返さない
  * - 取っている間（checking・loading）につながったら、その読み込みが取れなかったときに、まだつながって

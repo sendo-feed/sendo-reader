@@ -204,7 +204,11 @@ test("オフラインで開いて原文に切り替え、つながってから�
  * 訳した本文を取っている途中の記事を開く。最初に取りにいった 1 回は、fail を呼ぶまで答えず、呼んだら
  * 届かなかったことにする（取っている間につながり直し、そのあとで取れなかった場面を作る）
  */
-async function openWhileFetching(page: Page, context: BrowserContext) {
+async function openWhileFetching(
+  page: Page,
+  context: BrowserContext,
+  options: { failRetry?: boolean } = {},
+) {
   const server = new FakeSendo();
   const feed = server.subscribe({ url: "https://blog.example/feed.xml", title: "Blog" });
   const article = server.deliver(feed.id, {
@@ -226,8 +230,13 @@ async function openWhileFetching(page: Page, context: BrowserContext) {
     fail = resolve;
   });
   let started = false;
+  let attempts = 0;
   server.onRequest = async (path) => {
-    if (!path.endsWith(`/articles/${article.id}/translation`) || started) return;
+    if (!path.endsWith(`/articles/${article.id}/translation`)) return;
+    attempts += 1;
+    // options.failRetry なら、取り直した 1 回も届かない
+    if (attempts === 2 && options.failRetry === true) throw new TypeError("failed");
+    if (started) return;
     started = true;
     await failed;
     throw new TypeError("failed");
@@ -237,7 +246,7 @@ async function openWhileFetching(page: Page, context: BrowserContext) {
   // 取っている間は、訳した要約を出す
   await expect(view.locator(".summary")).toHaveText("訳した要約。");
   await expect.poll(() => started).toBe(true);
-  return { server, article, view, fail };
+  return { server, article, view, fail, attempts: () => attempts };
 }
 
 /** ブラウザのつながりだけを切る・戻す（偽の sendo の答え方は替えない）。画面が知らせを受けるまで待つ */
@@ -258,6 +267,28 @@ test("訳した本文を取っている間につながり直し、取れなか�
   fail();
   await expect(view.locator(".body")).toHaveText("訳した本文");
   await expect(view.locator(".summary")).toHaveCount(0);
+  expect(server.translationContentRequests).toEqual([article.id]);
+});
+
+test("取っている間につながり直して取り直した 1 回も取れなかったら、次につながるまで取りに行かない", async ({
+  page,
+  context,
+}) => {
+  const { server, article, view, fail, attempts } = await openWhileFetching(page, context, {
+    failRetry: true,
+  });
+  await setBrowserOnline(page, context, false);
+  await setBrowserOnline(page, context, true);
+
+  fail();
+  await expect(view.locator(".content-note")).toContainText("つながったら読めます");
+  // 取り直したのは 1 回だけ（続けて取り直さない）
+  expect(attempts()).toBe(2);
+
+  await setBrowserOnline(page, context, false);
+  await setBrowserOnline(page, context, true);
+  await expect(view.locator(".body")).toHaveText("訳した本文");
+  expect(attempts()).toBe(3);
   expect(server.translationContentRequests).toEqual([article.id]);
 });
 
