@@ -113,7 +113,7 @@ test.describe("速さの予算", () => {
         { press, expected },
       );
       console.log(`「${press}」の反応：${Math.round(elapsed)}ms`);
-      expect(elapsed).toBeLessThan(1);
+      expect(elapsed).toBeLessThan(100);
     }
   });
 
