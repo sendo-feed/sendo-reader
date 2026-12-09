@@ -427,3 +427,62 @@ test("記事を動かしてすぐ戻っても、進むで開き直すと、そ�
   await expect(heading).toHaveText(opened);
   await expect.poll(async () => Math.abs((await scrollY()) - second)).toBeLessThan(16);
 });
+
+/**
+ * 時計を止めてからページを動かし、動いたことを画面が受けるまで待つ（動かし終えて 250ms たってから書く
+ * タイマーは、時計を止めている間は動かない）
+ */
+async function scrollWithClockPaused(page: Page, top: number): Promise<void> {
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
+  await page.evaluate(
+    (top) =>
+      new Promise<void>((resolve) => {
+        // 画面のリスナー（先に付いている）のあとに呼ばれる
+        document.addEventListener("scroll", () => resolve(), { capture: true, once: true });
+        window.scrollTo({ top });
+      }),
+    top,
+  );
+}
+
+test("動かして 250ms たつ前に読み込み直しても、一覧と記事の動かした位置に戻る", async ({
+  page,
+  context,
+}) => {
+  const { server } = seed({ "reader.markReadOnScroll": false });
+  await routeFakeSendo(context, server);
+  await page.setViewportSize({ width: 390, height: 780 });
+  await page.clock.install();
+  await page.goto("/");
+  await signIn(page);
+  const list = page.locator(".article-list");
+  await expect(list.locator(".item")).toHaveCount(40);
+  const scrollY = () => page.evaluate(() => window.scrollY);
+  const written = () => page.evaluate(() => JSON.stringify(history.state));
+
+  // 一覧
+  const before = await written();
+  await scrollWithClockPaused(page, 1500);
+  const title = await topTitle(page);
+  expect(title).toMatch(/^記事 \d+$/);
+  expect(title).not.toBe("記事 0");
+  // タイマーはまだ書いていない
+  expect(await written()).toBe(before);
+  await page.reload();
+  await page.clock.resume();
+  await expect(list.locator(".item")).toHaveCount(40);
+  await expect.poll(() => topTitle(page)).toBe(title);
+
+  // 記事
+  const opened = await openBelow(page);
+  await settle(page);
+  const opening = await written();
+  await scrollWithClockPaused(page, 600);
+  const articleTop = await scrollY();
+  expect(articleTop).toBeGreaterThan(300);
+  expect(await written()).toBe(opening);
+  await page.reload();
+  await page.clock.resume();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(opened);
+  await expect.poll(async () => Math.abs((await scrollY()) - articleTop)).toBeLessThan(16);
+});
