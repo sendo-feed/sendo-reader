@@ -1,24 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { FakeSendo, routeFakeSendo, signIn } from "./fake-sendo";
 
-test.beforeEach(async ({ page }) => {
-  await page.addInitScript(() => {
-    const t0 = performance.now();
-    addEventListener("scroll", () => {
-      const list = document.querySelector(".article-list");
-      const bottom = list?.querySelector("header")?.getBoundingClientRect().bottom ?? 0;
-      const x = (list?.getBoundingClientRect().left ?? 0) + 100;
-      const top = document.elementFromPoint(x, bottom + 4)?.closest(".item")?.querySelector(".title")?.textContent;
-      console.log(`[diag ${Math.round(performance.now() - t0)}] scroll ${scrollY} top=${top} items=${document.querySelectorAll(".article-list .item").length} h=${document.documentElement.scrollHeight} ${new Error().stack?.split("\n").slice(2, 4).join(" ")}`);
-    }, true);
-    new PerformanceObserver((l) => {
-      for (const e of l.getEntries() as any[]) for (const s of e.sources ?? []) console.log(`[diag ${Math.round(performance.now() - t0)}] shift ${s.node?.nodeName}.${s.node?.className} ${s.previousRect.y}->${s.currentRect.y} h ${s.previousRect.height}->${s.currentRect.height}`);
-    }).observe({ type: "layout-shift", buffered: true });
-  });
-  page.on("console", (m) => { if (m.text().startsWith("[diag")) console.log(m.text()); });
-});
-
-
 /**
  * 読み込み直しても、戻る・進むでも、同じ画面の同じ位置に戻る（docs/decisions/ui.md の 1）。
  * どの画面かは URL に、どこを見ていたかは履歴の項目に持つ
@@ -271,9 +253,7 @@ test("狭い画面：読み込み直しても、別の画面から戻っても�
 
   // 記事を読み進めてから読み込み直すと、記事の同じ位置に戻る（戻したあとに上の部分の高さが
   // 変わっても、ブラウザーが見た目の位置を保つので、少しずれる）
-  console.log("[diag] before openBelow", await page.evaluate(() => scrollY));
   const opened = await openBelow(page);
-  console.log("[diag] opened", opened);
   await page.evaluate(() => window.scrollTo({ top: 600 }));
   await settle(page);
   const articleTop = await scrollY();

@@ -198,8 +198,7 @@ jobs:
           list="$RUNNER_TEMP/e2e-list.json"
           PLAYWRIGHT_JSON_OUTPUT_FILE="$list" pnpm e2e --list --reporter=json > /dev/null
           node scripts/e2e-test-list.mjs "$list" "$SHARD/$SHARD_TOTAL" > "$RUNNER_TEMP/e2e-shard.txt"
-          # 一時的な診断（あとで戻す）
-          pnpm e2e --repeat-each=5 --retries=0 --reporter=list e2e/speakerdeck.spec.ts:200 e2e/x-post.spec.ts:277 e2e/x-post.spec.ts:922 e2e/x-post.spec.ts:1430 e2e/mark-all.spec.ts:66 e2e/position.spec.ts:239 e2e/position.spec.ts:291 e2e/position.spec.ts:322 e2e/position.spec.ts:375 e2e/discord.spec.ts:152 e2e/images.spec.ts:174 e2e/scroll-completion.spec.ts:40 e2e/scroll-completion.spec.ts:256 e2e/translated-body.spec.ts:163 e2e/translation.spec.ts:1000 e2e/sync-updates.spec.ts:80 || true
+          pnpm e2e --test-list="$RUNNER_TEMP/e2e-shard.txt"
 
       # 時間切れ（timeout-minutes）は取り消しになり failure() に当たらないので、cancelled() も見る
       - name: Upload Playwright results
