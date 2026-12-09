@@ -49,15 +49,28 @@ function projectsByFile(configFile?: string): Map<string, Set<string>> {
 }
 
 /**
- * 決まった番号のポートを使う書き方。ポートの番号を定数に置く、preview か偽の通知のサーバーを起こす、
- * 0 でない番号で待ち受ける
+ * 決まった番号のポートを使う書き方。ポートの番号を定数か設定の表（port: 4201）に置く、preview か偽の
+ * 通知のサーバーかコンテナのサーバー（container-server.ts）を起こす、0 でない番号で待ち受ける
  */
 const FIXED_PORT_PATTERNS = [
   /\bconst\s+\w*PORT\s*=\s*\d+/,
+  /\bport:\s*[1-9]\d*/,
   /\bstartPreview\(/,
   /\bstartFakeUpdates\(/,
+  /\b(?:startServer|spawnServer)\(/,
+  /\bnew\s+(?:FrontDoor|ServerPool)\b/,
   /\.listen\(\s*[1-9]/,
 ];
+
+/** 定数か設定の表に書いた、決まった番号のポート */
+function fixedPorts(source: string): number[] {
+  return [...source.matchAll(/\b(?:const\s+\w*PORT\s*=|port:)\s*(\d{2,5})\b/g)].map((match) =>
+    Number(match[1]),
+  );
+}
+
+/** 共有の preview（playwright.config.ts の webServer）の番号 */
+const SHARED_PREVIEW_PORT = 4173;
 
 function usesFixedPort(source: string): boolean {
   return FIXED_PORT_PATTERNS.some((pattern) => pattern.test(source));
@@ -74,6 +87,23 @@ describe("1 本ずつ流すファイル", () => {
     expect(fixed.filter((file) => !SERIAL_FILES.includes(file))).toEqual([]);
   });
 
+  it("決まった番号のポートは、ファイルの間で重ならず、共有の preview とも重ならない", () => {
+    // 1 本ずつ流すのはファイルの中だけで、ほかのファイルとは並ぶ（serial の project の中でも、組が違えば
+    // 別の機械）。同じ機械で並ぶ chromium のテストが使う共有の preview とも重ねない
+    const owner = new Map<number, string>();
+    const clashes: string[] = [];
+    for (const file of readdirSync(e2e).filter((name) => name.endsWith(".ts"))) {
+      for (const port of new Set(fixedPorts(readFileSync(join(e2e, file), "utf8")))) {
+        const other = owner.get(port);
+        if (port === SHARED_PREVIEW_PORT) clashes.push(`${file}: ${port}（共有の preview）`);
+        else if (other !== undefined) clashes.push(`${file}: ${port}（${other} と同じ）`);
+        else owner.set(port, file);
+      }
+    }
+    expect(owner.size).toBeGreaterThan(0);
+    expect(clashes).toEqual([]);
+  });
+
   it("SERIAL_FILES のファイルは、どれもある", () => {
     expect(SERIAL_FILES.filter((file) => !specFiles().includes(file))).toEqual([]);
   });
@@ -84,13 +114,23 @@ describe("1 本ずつ流すファイル", () => {
     ["preview を起こす", "preview = await startPreview(PORT, {});"],
     ["偽の通知のサーバーを起こす", "updates = await startFakeUpdates(UPDATES_PORT);"],
     ["決まった番号で待ち受ける", 'server.listen(4199, "127.0.0.1");'],
+    ["設定の表に置いた裏のポート", "a: { port: 4201, make },"],
+    ["コンテナのサーバーを起こす", "running = await startServer(port, {});"],
+    ["表のポートの中継を置く", "const front = new FrontDoor(PORT);"],
   ])("%s書き方を見つける", (_, source) => {
     expect(usesFixedPort(source)).toBe(true);
+  });
+
+  it("定数と設定の表から、番号を読む", () => {
+    expect(
+      fixedPorts("const PORT = 4183;\nconst X = { a: { port: 4201 }, b: { port: 4202 } };"),
+    ).toEqual([4183, 4201, 4202]);
   });
 
   it.each([
     ["空いているポートで待ち受ける", 'sendo.listen(0, "127.0.0.1", resolve);'],
     ["共有の preview を開く", 'await page.goto("http://localhost:4173/");'],
+    ["画面の大きさを読む", "const viewport = page.viewportSize();"],
   ])("%sのは、1 本ずつ流さなくてよい", (_, source) => {
     expect(usesFixedPort(source)).toBe(false);
   });

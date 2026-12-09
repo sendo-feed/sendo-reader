@@ -16,13 +16,16 @@ import { NO_UPDATES_PORT } from "./e2e/fake-updates";
  * ほかのテストは、2 本ずつ並べて流す（workers: 2）。ただし、次のファイル（SERIAL_FILES）は同時に動くと
  * 壊れるので、別の project（serial、workers: 1）にして 1 本ずつ流す。serial のテストは、chromium の
  * テストとは並んで動く（serial どうしだけが重ならない。並べ方は projects のコメント）
- * - 決まった番号のポートで、コンテナのサーバーか preview を起こす（app-update 4183、embed-origin 4181、
- *   embed-origin-preview 4186、x-embed-page 4187、x-post 4188、youtube 4189、speakerdeck 4190）。
- *   同じファイルのテストが 2 本同時に動くと、2 本めがポートを取れない
+ * - 決まった番号のポートで、コンテナのサーバーか preview を起こす（app-update 4183 と裏の 4201〜4205、
+ *   embed-origin 4181 と裏の 4211〜4213、embed-origin-preview 4186、x-embed-page 4187、x-post 4188、
+ *   youtube 4189、speakerdeck 4190）。同じファイルのテストが 2 本同時に動くと、2 本めがポートを取れない。
+ *   app-update と embed-origin は、裏のポートのサーバーをワーカーの中で使い回す（e2e/container-server.ts）
+ *   ので、2 つのワーカーで動くと、裏のポートも取り合う
  * - 偽の通知のサーバーを、決まった番号のポートに立てる（sync-updates 4191 と 8791、system-updates 4192 と
  *   8792）。理由は上と同じ
  * 決まった番号のポートを使うファイルを足したら、SERIAL_FILES に足す（足し忘れると
- * test/server/e2e-projects.test.ts が落ちる）。番号は、ほかのファイルと重ならないものにする
+ * test/server/e2e-projects.test.ts が落ちる）。番号は、ほかのファイルとも共有の preview（4173）とも
+ * 重ならないものにし、定数（const PORT = …）か設定の表（port: …）に書く（重なると同じ検査が落ちる）
  */
 
 /** 1 本ずつ流すファイル（理由は先頭のコメント） */
