@@ -4,8 +4,11 @@ import { fileURLToPath } from "node:url";
 import { expect } from "@playwright/test";
 
 /**
- * 手元の Vite の preview を、記事の中の埋め込みの隔離フレームのオリジン（EMBED_ORIGIN）付きで動かす
- * （docs/decisions/embeds.md の 3。開発用の http://127.0.0.1 を、reader の localhost と違うホスト名として使う）
+ * 手元の Vite の preview を、テストが渡した環境変数で、決まった番号のポートに動かす。記事の中の埋め込みの
+ * テストは、隔離フレームのオリジン（EMBED_ORIGIN）を渡す（docs/decisions/embeds.md の 3。開発用の
+ * http://127.0.0.1 を、reader の localhost と違うホスト名として使う）。通知のテストは、中継の先
+ * （SENDO_DEV_URL）を自分の偽の通知のサーバーに向ける（fake-updates.ts）。
+ * ポートが決まった番号なので、これを使うファイルは 1 本ずつ流す（playwright.config.ts の SERIAL_FILES）
  */
 
 const APP = fileURLToPath(new URL("..", import.meta.url));

@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { FakeSendo, routeFakeSendo, signIn } from "./fake-sendo";
 import { type FakeUpdates, startFakeUpdates } from "./fake-updates";
+import { type RunningPreview, startPreview } from "./x-embed-preview";
 
 /**
  * sendo の通知（WebSocket の /api/v1/sync/updates）を受けたら、すぐ同期する
@@ -8,9 +9,27 @@ import { type FakeUpdates, startFakeUpdates } from "./fake-updates";
  * vite preview の中継を通って、偽の通知のサーバーにつなぐ。
  */
 
+// 通知のサーバーは、このファイルの preview の中継の先にだけ立てる（fake-updates.ts）。ポートは決まった番号
+// なので、このファイルのテストは 1 本ずつ流す（playwright.config.ts）
+const PORT = 4191;
+const UPDATES_PORT = 8791;
+const READER = `http://localhost:${PORT}`;
+test.use({ baseURL: READER });
+
+let preview: RunningPreview | null = null;
+test.beforeAll(async () => {
+  preview = await startPreview(PORT, {
+    SENDO_DEV_URL: `http://127.0.0.1:${UPDATES_PORT}`,
+    E2E_QUIET_UPDATES_REFUSED: "1",
+  });
+});
+test.afterAll(async () => {
+  await preview?.stop();
+});
+
 let updates: FakeUpdates;
 test.beforeEach(async () => {
-  updates = await startFakeUpdates();
+  updates = await startFakeUpdates(UPDATES_PORT);
 });
 test.afterEach(async () => {
   await updates.stop();
@@ -41,7 +60,7 @@ test("知らせを受けたら、定期同期を待たずに新着を出す。�
   const [ws] = updates.connections;
   if (ws === undefined) throw new Error("通知につながなかった");
   // 同じオリジンから、ブラウザのセッションのクッキーを付けてつなぐ
-  expect(ws.request.headers.origin).toBe("http://localhost:4173");
+  expect(ws.request.headers.origin).toBe(READER);
   expect(ws.request.headers.cookie).toContain("sendo_session=");
 
   // 自分の変更の知らせなど、差分が空でも困らない
@@ -86,6 +105,10 @@ test("sendo が 1001 で閉じたら、少し待ってつなぎ直し、つな�
   await page.goto("/");
   await signIn(page);
   await expect.poll(() => updates.connections.length).toBe(1);
+  // ログインしたときの同期と、つないだときの同期（2 回）が sendo に届いてから切る。つないだときの同期が
+  // 届く前に下で記事を配ると、その同期が先に記事を取り、つなぎ直したときの同期を確かめられない
+  const syncs = () => server.requests.filter((path) => path.startsWith("GET /sync")).length;
+  await expect.poll(syncs).toBeGreaterThanOrEqual(2);
   updates.connections[0]?.close(1001);
   // 切れている間に届いた新着も、つなぎ直したときの同期で出る
   server.deliver(feed.id, { title: "切れている間の記事" });

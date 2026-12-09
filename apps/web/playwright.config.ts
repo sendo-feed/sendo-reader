@@ -1,23 +1,56 @@
 import { defineConfig, devices } from "@playwright/test";
-import { FAKE_UPDATES_PORT } from "./e2e/fake-updates";
+import { NO_UPDATES_PORT } from "./e2e/fake-updates";
 
 /**
- * 画面を通したテスト（docs/decisions/performance.md の関所を含む）。本番のビルド（pnpm build）を
- * vite preview（本番と同じヘッダー）で開く。sendo の API（/api）は、テストの中で偽の sendo
- * （e2e/fake-sendo.ts。packages/core のテストと同じ packages/core/test/fake-sendo.ts）が答える。
- * 通知（WebSocket）は、ワーカーから開くので Playwright では横取りできない。vite preview の中継の先を
- * 偽の通知のサーバー（e2e/fake-updates.ts。ポート 8798）に向ける。
- * 速さの予算（キャッシュ済みの起動から記事まで 1 秒、操作の反応 100ms）も、CPU を 4 倍遅くして確かめる
- * （e2e/performance.spec.ts）
+ * 画面を通したテスト。本番のビルド（pnpm build）を vite preview（本番と同じヘッダー）で開く。sendo の
+ * API（/api）は、テストの中で偽の sendo（e2e/fake-sendo.ts。packages/core のテストと同じ
+ * packages/core/test/fake-sendo.ts）が答える。
+ * 通知（WebSocket）は、ワーカーから開くので Playwright では横取りできない。通知を確かめるテストは、自分の
+ * preview の中継の先を偽の通知のサーバー（e2e/fake-updates.ts）に向ける。共有の preview（webServer）の
+ * 中継の先には、だれも待ち受けない。
+ *
+ * 速さの予算（docs/decisions/performance.md の関所。e2e/performance.spec.ts）は、実の時間を測るので、
+ * ほかのテストと並べない。この設定からは外し、別の設定（playwright.performance.config.ts）で 1 本ずつ流す
+ * （CI では別の仕事）。
+ *
+ * ほかのテストは、2 本ずつ並べて流す（workers: 2）。ただし、次のファイル（SERIAL_FILES）は同時に動くと
+ * 壊れるので、別の project（serial、workers: 1）にして 1 本ずつ流す。serial のテストは、chromium の
+ * テストとは並んで動く（serial どうしだけが重ならない）
+ * - 決まった番号のポートで、コンテナのサーバーか preview を起こす（app-update 4183、embed-origin 4181、
+ *   embed-origin-preview 4186、x-embed-page 4187、x-post 4188、youtube 4189、speakerdeck 4190）。
+ *   同じファイルのテストが 2 本同時に動くと、2 本めがポートを取れない
+ * - 偽の通知のサーバーを、決まった番号のポートに立てる（sync-updates 4191 と 8791、system-updates 4192 と
+ *   8792）。理由は上と同じ
+ * 決まった番号のポートを使うファイルを足したら、SERIAL_FILES に足す（足し忘れると
+ * test/server/e2e-projects.test.ts が落ちる）。番号は、ほかのファイルと重ならないものにする
  */
+
+/** 1 本ずつ流すファイル（理由は先頭のコメント） */
+export const SERIAL_FILES = [
+  "app-update.spec.ts",
+  "embed-origin.spec.ts",
+  "embed-origin-preview.spec.ts",
+  "speakerdeck.spec.ts",
+  "sync-updates.spec.ts",
+  "system-updates.spec.ts",
+  "x-embed-page.spec.ts",
+  "x-post.spec.ts",
+  "youtube.spec.ts",
+];
+
+/** 速さの予算のテスト。この設定では流さない（playwright.performance.config.ts） */
+export const PERFORMANCE_FILE = "performance.spec.ts";
+
+/** testDir の直下のファイルの名前に当たる glob */
+const inTestDir = (file: string) => `**/e2e/${file}`;
+
 export default defineConfig({
   testDir: "e2e",
   // CI は、テストを 1 本ずつ順に組へ配って流す（scripts/e2e-test-list.mjs）。1 つのファイルの
   // テストが組に散るので、テストは同じファイルのほかのテストに頼らず、どの組・どの順で流れても通るように
   // する（beforeAll で起こすものは、組ごと・ワーカーごとに起こし直される）
   fullyParallel: true,
-  // 時間を測るテストがあるので、1 つずつ動かす
-  workers: 1,
+  workers: 2,
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? [["list"], ["github"]] : "list",
   use: {
@@ -26,12 +59,24 @@ export default defineConfig({
     // 遅くなる。手元はやり直さないので、失敗したテストのトレースを残す
     trace: process.env.CI ? "on-first-retry" : "retain-on-failure",
   },
-  projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
+  projects: [
+    {
+      name: "chromium",
+      use: { ...devices["Desktop Chrome"] },
+      testIgnore: [...SERIAL_FILES, PERFORMANCE_FILE].map(inTestDir),
+    },
+    {
+      name: "serial",
+      use: { ...devices["Desktop Chrome"] },
+      testMatch: SERIAL_FILES.map(inTestDir),
+      workers: 1,
+    },
+  ],
   webServer: {
     command: "pnpm exec vite preview --port 4173 --strictPort",
     port: 4173,
     reuseExistingServer: !process.env.CI,
-    // E2E_QUIET_UPDATES_REFUSED：偽の通知のサーバーがないときの、中継の断りのログを出さない（vite.config.ts）
-    env: { SENDO_DEV_URL: `http://127.0.0.1:${FAKE_UPDATES_PORT}`, E2E_QUIET_UPDATES_REFUSED: "1" },
+    // E2E_QUIET_UPDATES_REFUSED：中継の先に断られたときのログを出さない（vite.config.ts）
+    env: { SENDO_DEV_URL: `http://127.0.0.1:${NO_UPDATES_PORT}`, E2E_QUIET_UPDATES_REFUSED: "1" },
   },
 });

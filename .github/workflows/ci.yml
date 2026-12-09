@@ -16,10 +16,11 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-# 静的な検査とテスト、画面を通したテスト（組に分ける。組の数は e2e の matrix で決める）、Lighthouse を、
-# 別々の機械で並べて動かす。
-# 画面を通したテストは 1 つずつ動かす（時間を測るテストがあるため。playwright.config.ts）ので、
-# 1 台で全部を流すと 30 分ほどかかる。機械を分ければ、時間を測るテストもほかのテストと重ならない。
+# 静的な検査とテスト、画面を通したテスト（組に分ける。組の数は e2e の matrix で決める）、速さの予算の
+# テスト、Lighthouse を、別々の機械で並べて動かす。
+# 速さの予算のテストは実の時間を測るので、ほかのテストと並べずに、別の仕事で 1 本ずつ流す
+# （playwright.performance.config.ts）。ほかの画面を通したテストは、組の中で 2 本ずつ並べる
+# （playwright.config.ts）。
 # 最後の Check がすべての結果をまとめるので、このワークフローでマージに必須の検査は Check の 1 つでよい。
 # ファイルの行数の検査は、別のワークフロー（size-budget.yml の Size budget）で動かし、これも必須にする
 jobs:
@@ -147,8 +148,7 @@ jobs:
       - name: Size budget
         run: pnpm size
 
-  # 画面を通したテストと、起動から記事が出るまでの時間・操作の反応の関所
-  # （docs/decisions/performance.md）。テストを 1 本ずつ順に、組（matrix.shard）の数の機械へ配って動かす
+  # 画面を通したテスト（速さの予算のテストを除く）。テストを 1 本ずつ順に、組（matrix.shard）の数の機械へ配って動かす
   # （scripts/e2e-test-list.mjs）。1 つのファイルのテストが組に散るので、重いファイル（版の切り替えの
   # テストなど）が 1 つに偏らず、長さがそろう。--shard はファイル名の順のまま数で区切り、重いファイルが
   # 1 つにまとまるので使わない。一覧は仕事ごとに作るので、テストを足しても手で直さない
@@ -209,6 +209,51 @@ jobs:
           path: apps/web/test-results/
           retention-days: 14
 
+  # 起動から記事が出るまでの時間・操作の反応の関所（docs/decisions/performance.md）。実の時間を測るので、
+  # ほかのテストと別の機械で、1 本ずつ流す（playwright.performance.config.ts）
+  e2e-performance:
+    name: Performance budget
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      # ほかの e2e の仕事と同じ入れ方（.github/actions/chromium/action.yml）
+      - name: Install Chromium
+        uses: ./.github/actions/chromium
+        with:
+          workspace: "@sendo-reader/web"
+          playwright-package: apps/web/node_modules/@playwright/test/package.json
+
+      - name: Build
+        run: pnpm build
+
+      - name: Performance budget
+        run: pnpm e2e:performance
+
+      # 時間切れ（timeout-minutes）は取り消しになり failure() に当たらないので、cancelled() も見る
+      - name: Upload Playwright results
+        if: failure() || cancelled()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-results-performance
+          path: apps/web/test-results/
+          retention-days: 14
+
   # 初回の読み込み（キャッシュなし）を Lighthouse で測って残す。上限は試作してから決める
   lighthouse:
     name: Lighthouse
@@ -253,7 +298,7 @@ jobs:
   # ジョブ（skipped）は、成功として扱う
   check:
     name: Check
-    needs: [changes, static, e2e, lighthouse]
+    needs: [changes, static, e2e, e2e-performance, lighthouse]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5

@@ -128,7 +128,10 @@ describe("本物の e2e の一覧", () => {
   });
 
   it("CI の組の数に配ると、合わせて全部のテストで、どのテストもちょうど 1 つの組で動き、組の数はそろう", () => {
-    const { shards } = splitWithPlaywright(ciShards().length);
+    const { all, shards } = splitWithPlaywright(ciShards().length);
+    // 1 本ずつ流す project（playwright.config.ts の serial）のテストも、組に配る
+    expect(all.some((id) => id.startsWith("serial "))).toBe(true);
+    expect(all.some((id) => id.startsWith("chromium "))).toBe(true);
     const sizes = shards.map((tests) => tests.length);
     expect(Math.max(...sizes) - Math.min(...sizes)).toBeLessThanOrEqual(1);
   }, 120_000);
@@ -150,13 +153,13 @@ test.describe("外", () => { test.describe("中", () => { test("D", () => {}); }
 `,
   };
 
-  function project(): string {
+  function project(config = 'module.exports = { testDir: "." };\n'): string {
     const directory = temporary();
     for (const [file, source] of Object.entries(SPECS))
       writeFileSync(join(directory, file), source);
-    const config = join(directory, "playwright.config.js");
-    writeFileSync(config, 'module.exports = { testDir: "." };\n');
-    return config;
+    const path = join(directory, "playwright.config.js");
+    writeFileSync(path, config);
+    return path;
   }
 
   // 1 組、ふだんの 4 組、テストの数（6 本）より多い組
@@ -168,6 +171,26 @@ test.describe("外", () => { test.describe("中", () => { test("D", () => {}); }
       // テストより多い組は、空の組ができる
       if (total > all.length)
         expect(shards.filter((tests) => tests.length === 0).length).toBeGreaterThan(0);
+    },
+    120_000,
+  );
+
+  // playwright.config.ts と同じく、ファイルで project を分ける（1 本ずつ流す project の行は [serial] で書く）
+  it.each([1, 4])(
+    "ファイルで project を分けても、%i 組に配ってどのテストもちょうど 1 つの組で動く",
+    (total) => {
+      const config = `module.exports = {
+  testDir: ".",
+  projects: [
+    { name: "chromium", testIgnore: "**/b.spec.js" },
+    { name: "serial", testMatch: "**/b.spec.js", workers: 1 },
+  ],
+};
+`;
+      const { all, shards } = splitWithPlaywright(total, project(config));
+      expect(all).toHaveLength(6);
+      expect(all.filter((id) => id.startsWith("serial "))).toHaveLength(2);
+      if (total === 4) expect(shards.every((tests) => tests.length > 0)).toBe(true);
     },
     120_000,
   );
