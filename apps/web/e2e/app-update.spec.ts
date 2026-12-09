@@ -1,9 +1,9 @@
-import { type ChildProcess, spawn } from "node:child_process";
 import { cp, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { expect, type Page, test } from "@playwright/test";
+import { test as base, expect, type Page, type Request } from "@playwright/test";
+import { FrontDoor, ServerPool, startServer } from "./container-server";
 import { FakeSendo, routeFakeSendo, signIn } from "./fake-sendo";
 
 /**
@@ -11,66 +11,20 @@ import { FakeSendo, routeFakeSendo, signIn } from "./fake-sendo";
  * （dist-server/server.mjs。pnpm build で作る）で確かめる。画面のファイルを替えてサーバーを起動し直すと、
  * 開いている画面の Service Worker も新しい版に替わり、前に出たときに読み込み直す。前に出ている間は、
  * 新しい版に替わったことを知らせる
+ *
+ * サーバーの起動には数秒かかるので、版ごとのサーバーを裏のポートで起こしてワーカーの中で使い回し、表の
+ * ポート（画面が開く PORT）のつなぎ先を替えることで、サーバーを新しい版で起動し直したことにする
+ * （e2e/container-server.ts）。版のファイルも、ワーカーの中で版ごとに 1 回だけ作る。どのテストも、使う版の
+ * サーバーがなければ自分で起こすので、1 本だけでも、どの順でも流せる
  */
 
 const PORT = 4183;
 const READER = `http://localhost:${PORT}/`;
-const SERVER = fileURLToPath(new URL("../dist-server/server.mjs", import.meta.url));
 const DIST = fileURLToPath(new URL("../dist", import.meta.url));
 
-type Running = { process: ChildProcess; output: () => string };
-
-async function startServer(distDir: string): Promise<Running> {
-  const child = spawn(process.execPath, [SERVER], {
-    env: {
-      PATH: process.env.PATH ?? "",
-      PORT: String(PORT),
-      HOST: "127.0.0.1",
-      DIST_DIR: distDir,
-      // sendo の API は、テストの中の偽の sendo が答える（中継の先には届かない）
-      SENDO_URL: "http://127.0.0.1:9",
-    },
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-  let output = "";
-  const collect = (chunk: Buffer) => {
-    output += chunk.toString();
-  };
-  child.stdout?.on("data", collect);
-  child.stderr?.on("data", collect);
-  try {
-    await expect
-      .poll(
-        () => {
-          // 起動に失敗したら（ポートが埋まっている、など）、待たずに落とす
-          if (child.exitCode !== null) throw new Error(`server exited:\n${output}`);
-          return output;
-        },
-        { timeout: 20_000 },
-      )
-      .toContain("sendo-reader is listening");
-  } catch (error) {
-    child.kill("SIGKILL");
-    throw error;
-  }
-  return { process: child, output: () => output };
-}
-
-async function stopServer(running: Running): Promise<void> {
-  if (running.process.exitCode !== null || running.process.signalCode !== null) return;
-  const exited = new Promise((resolve) => running.process.once("exit", resolve));
-  running.process.kill("SIGTERM");
-  await exited;
-}
-
 /** 画面と Service Worker の両方が見分けられる版を、ビルドし直さずに作る */
-async function copyDist(
-  directory: string,
-  version: string,
-  brokenPrecache = false,
-): Promise<string> {
-  const target = path.join(directory, version);
-  // 同じ版をもう一度配るときも、ビルドからやり直す（前に名前を替えたファイルを残さない）
+async function copyDist(target: string, version: string, brokenPrecache = false): Promise<void> {
+  // 作り直すときも、ビルドからやり直す（前に名前を替えたファイルを残さない）
   await rm(target, { recursive: true, force: true });
   await cp(DIST, target, { recursive: true });
   const index = path.join(target, "index.html");
@@ -158,7 +112,6 @@ async function copyDist(
       .replace(entry, asset)
       .replace("</head>", `<meta name="e2e-version" content="${version}"></head>`),
   );
-  return target;
 }
 
 function version(page: Page): Promise<string | null> {
@@ -188,10 +141,126 @@ function updateNotice(page: Page) {
   return page.getByRole("status").filter({ hasText: "新しい版があります" });
 }
 
-async function serveVersion(version: string, brokenPrecache = false): Promise<void> {
-  const dist = await copyDist(directory, version, brokenPrecache);
-  if (running) await stopServer(running);
-  running = await startServer(dist);
+/** 配る版。それぞれ、裏のポートのサーバーで配る */
+const VERSIONS = {
+  a: { port: 4201, make: (target: string) => copyDist(target, "a") },
+  b: { port: 4202, make: (target: string) => copyDist(target, "b") },
+  c: { port: 4203, make: (target: string) => copyDist(target, "c") },
+  // 版 b と同じ版で、precache の取り込みに失敗するもの
+  "b-broken": { port: 4204, make: (target: string) => copyDist(target, "b", true) },
+  // 版 a から、版の要求（version.json）に答えるファイルを除いたもの
+  "a-without-version": {
+    port: 4205,
+    make: async (target: string) => {
+      await copyDist(target, "a");
+      await rm(path.join(target, "version.json"));
+    },
+  },
+} satisfies Record<string, { port: number; make: (target: string) => Promise<void> }>;
+
+type Version = keyof typeof VERSIONS;
+
+const front = new FrontDoor(PORT);
+const servers = new ServerPool();
+/** 版のファイルを作る場所（ワーカーごと） */
+let workDirectory: Promise<string> | null = null;
+
+/** 版のサーバーの裏のポート。まだ起こしていなければ、版のファイルを作って起こす */
+function ready(version: Version): Promise<number> {
+  const { port, make } = VERSIONS[version];
+  return servers.ready(version, port, async () => {
+    workDirectory ??= mkdtemp(path.join(tmpdir(), "sendo-reader-app-update-"));
+    const target = path.join(await workDirectory, version);
+    await make(target);
+    return startServer(port, { DIST_DIR: target });
+  });
+}
+
+/** テストで使う版のサーバーを、並べて起こしておく */
+async function prepare(...versions: Version[]): Promise<void> {
+  await Promise.all(versions.map(ready));
+}
+
+/** サーバーを、その版で起動し直したことにする */
+async function serveVersion(version: Version): Promise<void> {
+  await front.serve(await ready(version));
+}
+
+/** サーバーを止めたことにする（表のポートで受けない） */
+function stopServing(): Promise<void> {
+  return front.stop();
+}
+
+const test = base.extend<object, { containers: undefined }>({
+  // 版のサーバーとファイルは、ワーカーの終わりに片付ける
+  containers: [
+    // biome-ignore lint/correctness/noEmptyPattern: Playwright の fixture は、引数を分割代入で受ける
+    async ({}, use) => {
+      await use(undefined);
+      await front.stop();
+      await servers.close();
+      if (workDirectory !== null) {
+        await rm(await workDirectory, { recursive: true, force: true });
+      }
+    },
+    { scope: "worker", auto: true },
+  ],
+});
+
+/**
+ * 画面が版を確かめに行く要求（version.json）。いま出ているものと、いまの画面（最後に読み込んだ文書）が
+ * 出して終えた数
+ */
+const versionChecks = new WeakMap<Page, { pending: Set<Request>; done: number }>();
+
+function watchVersionChecks(page: Page): void {
+  const checks = { pending: new Set<Request>(), done: 0 };
+  versionChecks.set(page, checks);
+  // 要求を出した画面（読み込むたびに数え直す）
+  let document = 0;
+  const issuedBy = new WeakMap<Request, number>();
+  const isCheck = (request: Request) =>
+    request.frame() === page.mainFrame() && request.url() === `${READER}version.json`;
+  page.on("framenavigated", (frame) => {
+    if (frame !== page.mainFrame()) return;
+    document += 1;
+    checks.done = 0;
+  });
+  page.on("request", (request) => {
+    if (!isCheck(request)) return;
+    checks.pending.add(request);
+    issuedBy.set(request, document);
+  });
+  const end = (request: Request) => {
+    if (checks.pending.delete(request) && issuedBy.get(request) === document) checks.done += 1;
+  };
+  page.on("requestfinished", end);
+  page.on("requestfailed", end);
+}
+
+/**
+ * 画面は、起動したときと、初めて Service Worker が受け持ったときに、サーバーの版を確かめる（app-update.ts）。
+ * その確かめが終わるまで待つ。本番では、開いてから新しい版が出るまでにどちらも終わっているので、版を替える
+ * 前に待つ（終わる前に替えると、開いたときに新しい版を見つけたことになる）
+ */
+async function settleVersionChecks(page: Page): Promise<void> {
+  const checks = versionChecks.get(page);
+  if (checks === undefined) throw new Error("watchVersionChecks を開く前に呼んでいない");
+  // 読み込んだときに受け持たれておらず、いま受け持たれていれば、初めて受け持ったときにも確かめている
+  const takenOver = await page.evaluate(() => {
+    const navigation = performance.getEntriesByType("navigation")[0] as
+      | PerformanceNavigationTiming
+      | undefined;
+    return (
+      "serviceWorker" in navigator &&
+      navigator.serviceWorker.controller !== null &&
+      (navigation?.workerStart ?? 0) === 0
+    );
+  });
+  const expected = takenOver ? 2 : 1;
+  await expect
+    .poll(() => checks.done >= expected && checks.pending.size === 0, { timeout: 10_000 })
+    .toBe(true);
 }
 
 /** 版 a の画面を開き、使えるなら Service Worker が受け持つまで待つ */
@@ -201,11 +270,13 @@ async function openVersionA(
   signedIn = false,
   serviceWorker = true,
 ): Promise<() => number> {
+  await prepare("a", "b");
   await serveVersion("a");
   let loads = 0;
   page.on("load", () => {
     loads += 1;
   });
+  watchVersionChecks(page);
   await page.goto(url);
   if (signedIn) {
     await signIn(page);
@@ -218,6 +289,7 @@ async function openVersionA(
       .poll(() => page.evaluate(() => navigator.serviceWorker.controller !== null))
       .toBe(true);
   }
+  await settleVersionChecks(page);
   return () => loads;
 }
 
@@ -243,18 +315,12 @@ async function switchToVersionB(page: Page): Promise<void> {
     .toBe(true);
 }
 
-let directory = "";
-let running: Running | null = null;
-
 test.beforeEach(async ({ context }) => {
-  directory = await mkdtemp(path.join(tmpdir(), "sendo-reader-app-update-"));
   await routeFakeSendo(context, new FakeSendo());
 });
 
 test.afterEach(async () => {
-  if (running) await stopServer(running);
-  running = null;
-  await rm(directory, { recursive: true, force: true });
+  await stopServing();
 });
 
 test("開いている画面も、新しい版の Service Worker に替わり、前に出たときに読み込み直す", async ({
@@ -288,8 +354,7 @@ test("開いている画面も、新しい版の Service Worker に替わり、�
   await expect(updateNotice(page)).toHaveCount(0);
 
   // サーバーを止めても、Service Worker が新しい版を返す
-  if (running) await stopServer(running);
-  running = null;
+  await stopServing();
   await page.reload();
   expect(await version(page)).toBe("b");
 });
@@ -549,6 +614,8 @@ test.describe("狭い画面", () => {
     await signIn(page);
     const tabs = page.getByRole("navigation", { name: "Main" });
     await expect(tabs).toBeVisible();
+    // ログインで読み込み直した画面も、起動したときに版を確かめる
+    await settleVersionChecks(page);
     const before = loads();
     await switchToVersionB(page);
     await expect(updateNotice(page)).toBeVisible();
@@ -611,6 +678,7 @@ test.describe("Service Worker を使わない画面", () => {
   });
 
   test("閉じたあとにさらに新版が出たら知らせ直す", async ({ page }) => {
+    await prepare("a", "b", "c");
     const loads = await openVersionA(page, READER, false, false);
     await detectVersionB(page);
     await updateNotice(page).getByRole("button", { name: "Dismiss" }).click();
@@ -650,9 +718,7 @@ test.describe("Service Worker を使わない画面", () => {
       const errors: Error[] = [];
       page.on("pageerror", (error) => errors.push(error));
       if (status === 200) {
-        const a = await copyDist(directory, "a");
-        await rm(path.join(a, "version.json"));
-        running = await startServer(a);
+        await serveVersion("a-without-version");
       } else {
         await page.route("**/version.json", (route) => route.fulfill({ status }));
         await serveVersion("a");
@@ -671,8 +737,9 @@ test.describe("Service Worker を使わない画面", () => {
 test("precache の取り込みに失敗した版では Reload を出さず、同じ版なら Dismiss 後も出し直さない", async ({
   page,
 }) => {
+  await prepare("a", "b", "b-broken");
   const loads = await openVersionA(page);
-  await serveVersion("b", true);
+  await serveVersion("b-broken");
   await bringToFront(page);
   const notice = updateNotice(page);
   await expect(notice).toContainText("新しい版がありますが、切り替えられませんでした。");
