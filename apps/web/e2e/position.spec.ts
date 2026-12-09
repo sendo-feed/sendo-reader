@@ -1,7 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
 import { FakeSendo, routeFakeSendo, signIn } from "./fake-sendo";
-import { mark, useDiag } from "./_diag";
-useDiag();
 
 /**
  * 読み込み直しても、戻る・進むでも、同じ画面の同じ位置に戻る（docs/decisions/ui.md の 1）。
@@ -259,7 +257,6 @@ test("狭い画面：読み込み直しても、別の画面から戻っても�
   await page.evaluate(() => window.scrollTo({ top: 600 }));
   await settle(page);
   const articleTop = await scrollY();
-  await mark(page, `articleTop=${articleTop} docH=${await page.evaluate(() => document.documentElement.scrollHeight)}`);
   expect(articleTop).toBeGreaterThan(300);
   await page.reload();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(opened);

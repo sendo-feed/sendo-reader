@@ -1,7 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
 import { FakeSendo, routeFakeSendo, signIn } from "./fake-sendo";
-import { mark, useDiag } from "./_diag";
-useDiag();
 
 function seed() {
   const server = new FakeSendo();
@@ -91,7 +89,6 @@ test("スマートフォンで記事を読んでいる間に取り消しても�
   );
   await page.evaluate(() => window.scrollTo({ top: 900 }));
   const top = await page.evaluate(() => window.scrollY);
-  await mark(page, `top=${top}`);
   expect(top).toBeGreaterThan(500);
   await page.getByRole("status").getByRole("button", { name: "Undo" }).click();
   await expect(

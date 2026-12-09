@@ -1,8 +1,6 @@
 import { type BrowserContext, expect, type Frame, type Page, test } from "@playwright/test";
 import { FakeSendo, routeFakeSendo, signIn } from "./fake-sendo";
 import { type RunningPreview, startPreview } from "./x-embed-preview";
-import { mark, useDiag } from "./_diag";
-useDiag();
 
 /**
  * 記事の中の Speaker Deck のスライドを、押してから隔離フレームで出す（docs/decisions/embeds.md の 13〜17）。
@@ -234,9 +232,7 @@ for (const [label, width, height] of [
     expect(requested.embed).toEqual([]);
     await expect(item.locator("iframe")).toHaveCount(0);
 
-    await mark(page, `before.y=${before.y} h=${before.height}`);
     const gap = (await topOf(page, "後の段落")) - before.y;
-    await mark(page, `gap=${gap}`);
     await openButton(page, 1).click();
     const iframe = item.locator("iframe");
     await expect(iframe).toHaveAttribute("src", `${EMBED}/speakerdeck#id=${ID_1}`);
@@ -256,8 +252,6 @@ for (const [label, width, height] of [
     // 押す前と同じ大きさで、その下の本文は動かない。押す前の形は消える
     const after = await iframe.boundingBox();
     if (after === null) throw new Error("iframe がない");
-    await mark(page, `after.y=${after.y} h=${after.height}`);
-    await mark(page, `para=${await topOf(page, "後の段落")}`);
     expect(Math.abs(after.width - before.width)).toBeLessThanOrEqual(1);
     expect(Math.abs(after.height - before.height)).toBeLessThanOrEqual(1);
     expect(Math.abs((await topOf(page, "後の段落")) - after.y - gap)).toBeLessThanOrEqual(1);
