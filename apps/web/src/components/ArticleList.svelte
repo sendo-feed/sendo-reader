@@ -17,6 +17,7 @@
     scrollTopOf,
   } from "../lib/layout.svelte";
   import type { ArticleListState, ListProgress } from "../lib/list.svelte";
+  import { endSpace, PendingRestore } from "../lib/list-end-space";
   import { notificationSuggestion } from "../lib/notification-suggestion.svelte";
   import { prefs, type ViewOptions } from "../lib/prefs.svelte";
   import { handleLink, isPlainClick, type ListAnchor, router } from "../lib/router.svelte";
@@ -204,42 +205,6 @@
     )
       completed = true;
   });
-
-  /** 最後の行も見出しを通過できるだけの余白。表示しただけでは既読にせず、いつもと同じ判定を使う */
-  function endSpace(
-    node: HTMLElement,
-    options: { enabled: boolean; pageScroll: boolean; extra: number },
-  ) {
-    function measure() {
-      const viewport = options.pageScroll ? window.innerHeight : (scroller?.clientHeight ?? 0);
-      const header = scroller?.querySelector("header")?.offsetHeight ?? 0;
-      // 狭い画面ではページ末尾に下のバーの余白もある。その分を引き、完了表示が見出しの裏へ
-      // 行きすぎないようにする（安全領域は --tabs-height に含まれる）
-      node.style.minHeight = options.enabled
-        ? `calc(${Math.max(0, viewport - header + 2 + options.extra)}px - ${options.pageScroll ? "var(--tabs-height, 0px)" : "0px"})`
-        : "";
-    }
-    const resize = new ResizeObserver(measure);
-    const header = scroller?.querySelector("header");
-    if (header !== null && header !== undefined) resize.observe(header);
-    if (!options.pageScroll && scroller !== undefined) resize.observe(scroller);
-    window.addEventListener("resize", measure);
-    measure();
-    return {
-      update(value: typeof options) {
-        options = value;
-        if (scroller !== undefined) {
-          resize.unobserve(scroller);
-          if (!options.pageScroll) resize.observe(scroller);
-        }
-        measure();
-      },
-      destroy() {
-        resize.disconnect();
-        window.removeEventListener("resize", measure);
-      },
-    };
-  }
 
   function onPass(entries: IntersectionObserverEntry[]) {
     if (list.loading) return;
@@ -632,10 +597,24 @@
     return { id: article.id, publishedAt: article.publishedAt, readAt: article.readAt, offset };
   }
 
+  /** 行を、見出しの下の offset の位置まで動かす。届いたら（一覧の端で止まらなかったら）true */
+  function scrollRowTo(row: HTMLElement, offset: number): boolean {
+    const wanted = scrollTopOf(scroller) + row.getBoundingClientRect().top - visibleTop() - offset;
+    scrollPage(scroller, wanted);
+    // 戻すときに飛び越えた行は、通り過ぎたのではないので、既読にしない
+    passed.clear();
+    rewatch(true);
+    return scrollTopOf(scroller) >= wanted - 1;
+  }
+
+  /** restore で、一覧の終わりの余白がまだなくて届かなかった位置（余白が付いたら戻し直す） */
+  const pendingRestore = new PendingRestore(() => scrollTopOf(scroller));
+
   /**
    * anchor で覚えた位置に戻す。その記事が一覧から消えていたら（未読だけの一覧で既読にした）、
    * 並び順で次の記事を、見出しのすぐ下に出す。戻す前に動かし始めていたら、何もしない。
-   * 戻すときに飛び越えた行は、通り過ぎたのではないので、既読にしない
+   * 戻すときに飛び越えた行は、通り過ぎたのではないので、既読にしない。一覧の終わりの余白が
+   * まだ付いていなくて届かなかったら、付いてから戻し直す（PendingRestore）
    */
   export async function restore(anchor: ListAnchor): Promise<void> {
     const generation = list.generation;
@@ -650,10 +629,14 @@
     const row = rowOf(target.id);
     if (row === null || scrollTopOf(scroller) > 0) return;
     const offset = target.id === anchor.id ? anchor.offset : 0;
-    const delta = row.getBoundingClientRect().top - visibleTop() - offset;
-    scrollPage(scroller, scrollTopOf(scroller) + delta);
-    passed.clear();
-    rewatch(true);
+    const at = router.url;
+    const again = () => {
+      const current = rowOf(target.id);
+      return current === null || scrollRowTo(current, offset);
+    };
+    pendingRestore.clear();
+    if (!again())
+      pendingRestore.hold(again, () => list.generation === generation && router.url === at);
   }
 
   export async function reload() {
@@ -1129,6 +1112,8 @@
             kind !== "recentlyRead",
           pageScroll: layout.pageScroll,
           extra: endScrollSpace,
+          scroller: () => scroller,
+          onmeasure: () => pendingRestore.settle(),
         }}
       >
         <div class="end-content" use:pullPastEnd={list.opened}>
@@ -1388,19 +1373,31 @@
     padding: 0;
   }
 
-  /* 画面の外の行は、描くのを後回しにする（長い一覧でも、動かしたときに重くしない） */
+  /*
+   * 画面の外の行は、描くのを後回しにする（長い一覧でも、動かしたときに重くしない）。まだ描いていない行の
+   * 仮の高さは、描いた行の高さ（行の 6.5rem と下の線の 1px。日付の見出しがあれば、その高さも）と同じにする。
+   * 違うと、どの行を描いたかで一覧の高さが変わり、読み込み直して位置に戻したときに、1px に満たない端数が
+   * 前と変わって、見出しのすぐ下の行がずれることがある（docs/decisions/ui.md の 1）
+   */
   li {
     content-visibility: auto;
-    contain-intrinsic-size: auto 6.5rem;
+    contain-intrinsic-size: auto calc(6.5rem + 1px);
   }
 
+  li:has(> h3) {
+    contain-intrinsic-size: auto calc(6.5rem + 1px + 2.0625rem);
+  }
+
+  /* 高さは、上と下の余白と、行の高さ（0.75rem × 1.25）で 2.0625rem。変えたら、上の li の仮の高さも直す */
   h3 {
     margin: 0;
     padding: 0.875rem 1rem 0.25rem;
     color: var(--faint);
     font-size: 0.75rem;
     font-weight: 600;
+    line-height: 1.25;
     letter-spacing: 0.04em;
+    white-space: nowrap;
   }
 
   .row {
