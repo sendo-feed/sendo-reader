@@ -75,6 +75,10 @@ jobs:
       - name: Check response shape checks
         run: node scripts/check-shape.mjs
 
+      # CI のワークフローに、ブラウザのライブラリを apt で入れる指定が戻っていないか
+      - name: Check browser deps
+        run: node scripts/check-browser-deps.mjs
+
   static:
     name: Lint and unit tests
     needs: changes
@@ -122,9 +126,21 @@ jobs:
             exit 1
           fi
 
-      # packages/core の Web のテスト（ワーカー、OPFS、タブの間のやり取り）は Chromium で動かす
+      # packages/core の Web のテスト（ワーカー、OPFS、タブの間のやり取り）は Chromium で動かす。
+      # 入れ方は e2e の仕事と同じ（Chromium だけを落とし、OS のライブラリは apt で入れない。落としたブラウザは
+      # キャッシュから戻す。理由は e2e の仕事の Install Chromium のコメント）。鍵の版は、入れる側の playwright から読む
+      - name: Playwright version
+        id: playwright
+        run: echo "version=$(node -p "require('./packages/core/node_modules/playwright/package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - name: Restore Chromium
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-chromium-${{ runner.os }}-${{ env.ImageOS }}-${{ steps.playwright.outputs.version }}
+
       - name: Install Chromium for browser tests
-        run: pnpm --filter @sendo-reader/core exec playwright install --with-deps chromium
+        run: pnpm --filter @sendo-reader/core exec playwright install chromium
 
       - name: Test
         run: pnpm test
@@ -169,8 +185,25 @@ jobs:
       - name: Install
         run: pnpm install --frozen-lockfile
 
+      # Playwright が落とすブラウザ（~/.cache/ms-playwright）を、Playwright の版と runner のイメージ（ImageOS）を
+      # 鍵にしてキャッシュに残し、次からはキャッシュから戻す。当たれば、下の install は入っているのを確かめるだけで
+      # 終わる。当たらなければ（版を上げた、イメージが替わった）、Playwright の配布元から落として、仕事の終わりに残す
+      - name: Playwright version
+        id: playwright
+        run: echo "version=$(node -p "require('./apps/web/node_modules/@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - name: Restore Chromium
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-chromium-${{ runner.os }}-${{ env.ImageOS }}-${{ steps.playwright.outputs.version }}
+
+      # Chromium だけを入れ、Chromium が使う OS のライブラリは apt で入れない。ubuntu-latest にはそろっていて、
+      # apt で入れると、Ubuntu のミラーが遅い日に 13〜19 分かかって仕事が上限の時間で取り消される。イメージが替わって
+      # ライブラリが足りなくなったら、ブラウザを起こせず最初のテストで落ちる。apt で入れる指定が戻っていないかは
+      # scripts/check-browser-deps.mjs が確かめる
       - name: Install Chromium
-        run: pnpm --filter @sendo-reader/web exec playwright install --with-deps chromium
+        run: pnpm --filter @sendo-reader/web exec playwright install chromium
 
       - name: Build
         run: pnpm build
