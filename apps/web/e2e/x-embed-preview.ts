@@ -55,6 +55,11 @@ export async function startPreview(
   };
   child.stdout?.on("data", collect);
   child.stderr?.on("data", collect);
+  // テストが時間切れで、afterAll を待たずにワーカーが終わっても、preview を残さない（残るとポートを
+  // 持ったままになり、やり直しや同じ組のあとのテストが起こせない）
+  const killOnExit = () => child.kill("SIGTERM");
+  process.once("exit", killOnExit);
+  child.once("exit", () => process.off("exit", killOnExit));
   const stop = async () => {
     if (child.exitCode !== null || child.signalCode !== null) return;
     const exited = new Promise((resolve) => child.once("exit", resolve));
