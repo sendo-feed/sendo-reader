@@ -101,8 +101,8 @@ describe("project", () => {
     expect(config.workers).toBe(2);
     expect(config.fullyParallel).toBe(true);
     expect(config.projects?.map((project) => [project.name, project.workers])).toEqual([
-      ["chromium", undefined],
       ["serial", 1],
+      ["chromium", undefined],
     ]);
   });
 

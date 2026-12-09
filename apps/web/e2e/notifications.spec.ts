@@ -802,6 +802,7 @@ test.describe("通知を押したとき", () => {
     await routeFakeSendo(context, server);
     await page.goto("/");
     await signIn(page);
+    await expect(page.getByRole("button", { name: "Sign out", exact: true })).toBeVisible();
     await deliverPush(context, page, bellPush("article-1", "Publickey", "Azure"));
     await deliverPush(context, page, bellPush("article-2", "Publickey", "Rust"));
     await expect.poll(async () => (await rememberedTags(page)).length).toBe(2);

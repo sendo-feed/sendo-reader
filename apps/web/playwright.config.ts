@@ -15,7 +15,7 @@ import { NO_UPDATES_PORT } from "./e2e/fake-updates";
  *
  * ほかのテストは、2 本ずつ並べて流す（workers: 2）。ただし、次のファイル（SERIAL_FILES）は同時に動くと
  * 壊れるので、別の project（serial、workers: 1）にして 1 本ずつ流す。serial のテストは、chromium の
- * テストとは並んで動く（serial どうしだけが重ならない）
+ * テストとは並んで動く（serial どうしだけが重ならない。並べ方は projects のコメント）
  * - 決まった番号のポートで、コンテナのサーバーか preview を起こす（app-update 4183、embed-origin 4181、
  *   embed-origin-preview 4186、x-embed-page 4187、x-post 4188、youtube 4189、speakerdeck 4190）。
  *   同じファイルのテストが 2 本同時に動くと、2 本めがポートを取れない
@@ -59,17 +59,19 @@ export default defineConfig({
     // 遅くなる。手元はやり直さないので、失敗したテストのトレースを残す
     trace: process.env.CI ? "on-first-retry" : "retain-on-failure",
   },
+  // serial を先に置く。Playwright は project の並びの順にテストを配るので、後ろに置くと、chromium の
+  // テストが終わったあとに serial のテストだけが 1 本ずつ残り、組の後半で 1 本しか動かない
   projects: [
-    {
-      name: "chromium",
-      use: { ...devices["Desktop Chrome"] },
-      testIgnore: [...SERIAL_FILES, PERFORMANCE_FILE].map(inTestDir),
-    },
     {
       name: "serial",
       use: { ...devices["Desktop Chrome"] },
       testMatch: SERIAL_FILES.map(inTestDir),
       workers: 1,
+    },
+    {
+      name: "chromium",
+      use: { ...devices["Desktop Chrome"] },
+      testIgnore: [...SERIAL_FILES, PERFORMANCE_FILE].map(inTestDir),
     },
   ],
   webServer: {
