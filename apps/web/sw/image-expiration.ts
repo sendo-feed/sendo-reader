@@ -11,13 +11,22 @@
  * ExpirationPlugin は、掃除の部品を差し替えられないので、公開の部品（CacheExpiration、
  * registerQuotaErrorCallback）で組み直す。
  *
+ * 使った時刻の記録（IndexedDB）も、まとめて消したあとに残さない。画像をキャッシュから出してから、または
+ * 入れてから時刻を書くまでの間に、まとめて消す処理（キャッシュを消してから記録を消す）が終わると、書いた
+ * 記録だけが前の人の中継の URL と一緒に残る。時刻を書いたあとに、画像がキャッシュになければ記録を消す
+ * （packages/core/src/web/image-cache.ts の imageCacheTimestampWritten）。
+ *
  * ExpirationPlugin と同じに、
  * - キャッシュから出すときに、使った時刻を書き、掃除を始める（待たない）。応答の Date が日数より古ければ、
  *   出さずに取り直させる
  * - キャッシュに入れたら、使った時刻を書き、掃除をする
  * - 端末の容量が足りなくなったら、キャッシュと時刻の記録をまとめて捨てる
  */
-import { deleteImageCacheIfEmpty, IMAGE_CACHE_NAME } from "@sendo-reader/core/web/image-cache";
+import {
+  deleteImageCacheIfEmpty,
+  IMAGE_CACHE_NAME,
+  imageCacheTimestampWritten,
+} from "@sendo-reader/core/web/image-cache";
 import { registerQuotaErrorCallback, type WorkboxPlugin } from "workbox-core";
 import { CacheExpiration } from "workbox-expiration";
 
@@ -47,11 +56,16 @@ export function imageExpirationPlugin(maxAgeSeconds: number): WorkboxPlugin {
     await caches.delete(IMAGE_CACHE_NAME);
     await expiration.delete();
   });
+  /** 使った時刻を書く。書くまでの間にまとめて消されていたら、書いた記録を消す */
+  const touch = async (url: string): Promise<void> => {
+    await expiration.updateTimestamp(url);
+    await imageCacheTimestampWritten(url);
+  };
   return {
     cachedResponseWillBeUsed: async ({ event, request, cachedResponse }) => {
       if (cachedResponse === undefined || cachedResponse === null) return null;
       void expiration.expireEntries().catch(() => {});
-      const timestamped = expiration.updateTimestamp(request.url);
+      const timestamped = touch(request.url);
       try {
         event?.waitUntil(timestamped);
       } catch {
@@ -60,7 +74,7 @@ export function imageExpirationPlugin(maxAgeSeconds: number): WorkboxPlugin {
       return isFresh(cachedResponse, maxAgeSeconds) ? cachedResponse : null;
     },
     cacheDidUpdate: async ({ request }) => {
-      await expiration.updateTimestamp(request.url);
+      await touch(request.url);
       await expiration.expireEntries();
     },
   };
