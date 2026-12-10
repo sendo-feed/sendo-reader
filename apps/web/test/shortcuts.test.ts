@@ -1,0 +1,344 @@
+// 部品のソースを文字のまま読む（?raw）の型は vite が持つ
+/// <reference types="vite/client" />
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import helpSource from "../src/components/ShortcutHelp.svelte?raw";
+import {
+  CHORD_TIMEOUT_MS,
+  SHORTCUTS,
+  type ShortcutActions,
+  type ShortcutId,
+  type ShortcutKeyEvent,
+  ShortcutKeys,
+  type ShortcutPlace,
+  shortcutHelp,
+  usableIn,
+} from "../src/lib/shortcuts";
+import readerSource from "../src/routes/Reader.svelte?raw";
+
+/**
+ * キーボードの操作の表（lib/shortcuts.ts）。Reader.svelte の onKeydown と同じく、ShortcutKeys.handle に
+ * キーの知らせを順に渡して、呼ばれた操作を見る
+ */
+
+const LIST: ShortcutPlace = { list: true, dashboardArticle: false };
+const DASHBOARD_ARTICLE: ShortcutPlace = { list: false, dashboardArticle: true };
+/** 一覧も Dashboard の記事もない画面（Dashboard、Settings など） */
+const OTHER: ShortcutPlace = { list: false, dashboardArticle: false };
+
+/** 画面の要素の代わり（テストは Node で動き、HTMLElement がない） */
+class FakeElement {
+  constructor(
+    readonly tagName: string,
+    readonly isContentEditable = false,
+  ) {}
+}
+
+interface FakeKey extends ShortcutKeyEvent {
+  prevented: boolean;
+}
+
+function keydown(key: string, init: Partial<ShortcutKeyEvent> = {}): FakeKey {
+  const event: FakeKey = {
+    key,
+    target: null,
+    defaultPrevented: false,
+    isComposing: false,
+    ctrlKey: false,
+    metaKey: false,
+    altKey: false,
+    prevented: false,
+    preventDefault() {
+      event.prevented = true;
+    },
+    ...init,
+  };
+  return event;
+}
+
+/** 呼ばれた操作を順に記録する操作の一覧 */
+function recorder(): { actions: ShortcutActions; calls: ShortcutId[] } {
+  const calls: ShortcutId[] = [];
+  const actions = Object.fromEntries(
+    Object.keys(SHORTCUTS).map((id) => [id, () => void calls.push(id as ShortcutId)]),
+  ) as unknown as ShortcutActions;
+  return { actions, calls };
+}
+
+let dialogOpen = false;
+let keys: ShortcutKeys;
+let actions: ShortcutActions;
+let calls: ShortcutId[];
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.stubGlobal("HTMLElement", FakeElement);
+  dialogOpen = false;
+  keys = new ShortcutKeys(() => dialogOpen);
+  ({ actions, calls } = recorder());
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+/** キーを順に押し、最後のキーで呼ばれた操作（なければ null）と、既定の動きを止めたか */
+function press(place: ShortcutPlace, ...sequence: (string | FakeKey)[]) {
+  let last: FakeKey | undefined;
+  for (const item of sequence) {
+    calls.length = 0;
+    last = typeof item === "string" ? keydown(item) : item;
+    keys.handle(last, place, actions);
+  }
+  return { called: calls[0] ?? null, prevented: last?.prevented ?? false };
+}
+
+describe("表の引き方", () => {
+  // 表にする前の onKeydown の割り当てと同じか
+  const SINGLE: [string, ShortcutId][] = [
+    ["j", "openNext"],
+    ["k", "openPrevious"],
+    ["n", "selectNext"],
+    ["p", "selectPrevious"],
+    ["o", "openSelected"],
+    ["Enter", "openSelected"],
+    ["Escape", "close"],
+    ["m", "toggleRead"],
+    ["s", "toggleSaved"],
+    ["v", "openOriginal"],
+    ["t", "toggleTranslation"],
+    ["A", "markAllRead"],
+    ["J", "nextUnreadFeed"],
+    ["K", "previousUnreadFeed"],
+    ["/", "search"],
+    ["r", "syncNow"],
+    ["?", "showShortcuts"],
+  ];
+  const ANYWHERE = new Set<ShortcutId>(["close", "search", "syncNow", "showShortcuts"]);
+  const ARTICLE = new Set<ShortcutId>([
+    "toggleRead",
+    "toggleSaved",
+    "openOriginal",
+    "toggleTranslation",
+  ]);
+
+  test.each(SINGLE)("一覧のある画面で %s は %s", (key, id) => {
+    expect(press(LIST, key)).toEqual({ called: id, prevented: true });
+  });
+
+  test.each(SINGLE)("Dashboard から開いた記事の画面で %s", (key, id) => {
+    const expected = ANYWHERE.has(id) || ARTICLE.has(id) ? id : null;
+    expect(press(DASHBOARD_ARTICLE, key)).toEqual({
+      called: expected,
+      prevented: expected !== null,
+    });
+  });
+
+  test.each(SINGLE)("一覧も記事もない画面で %s", (key, id) => {
+    const expected = ANYWHERE.has(id) ? id : null;
+    expect(press(OTHER, key)).toEqual({ called: expected, prevented: expected !== null });
+  });
+
+  const CHORDS: [string, ShortcutId][] = [
+    ["a", "goAll"],
+    ["r", "goRecentlyRead"],
+    ["s", "goSaved"],
+    ["m", "goManage"],
+  ];
+
+  test.each(CHORDS)("g %s は %s（どの画面でも）", (key, id) => {
+    for (const place of [LIST, DASHBOARD_ARTICLE, OTHER]) {
+      expect(press(place, "g", key)).toEqual({ called: id, prevented: true });
+    }
+  });
+
+  test("g だけでは何も呼ばず、既定の動きは止める", () => {
+    expect(press(LIST, "g")).toEqual({ called: null, prevented: true });
+  });
+
+  test("g のあと 2 打目にないキーは、1 打目として引く", () => {
+    expect(press(LIST, "g", "j")).toEqual({ called: "openNext", prevented: true });
+    // 2 打目を待つのは 1 回だけ
+    expect(press(LIST, "a")).toEqual({ called: null, prevented: false });
+  });
+
+  test("g g は、2 打目を待ち直す", () => {
+    expect(press(LIST, "g", "g", "a")).toEqual({ called: "goAll", prevented: true });
+  });
+
+  test("g のあと 1.5 秒たつと、2 打目として引かない", () => {
+    press(LIST, "g");
+    vi.advanceTimersByTime(CHORD_TIMEOUT_MS - 1);
+    expect(press(LIST, "a")).toEqual({ called: "goAll", prevented: true });
+    press(LIST, "g");
+    vi.advanceTimersByTime(CHORD_TIMEOUT_MS);
+    expect(press(LIST, "a")).toEqual({ called: null, prevented: false });
+    press(LIST, "g");
+    vi.advanceTimersByTime(CHORD_TIMEOUT_MS);
+    expect(press(LIST, "s")).toEqual({ called: "toggleSaved", prevented: true });
+  });
+
+  test("表にないキーは何もしない", () => {
+    for (const key of ["x", "a", "G", "ArrowDown", " "]) {
+      expect(press(LIST, key)).toEqual({ called: null, prevented: false });
+    }
+  });
+
+  test("1 つのキーに当たる行は、使える画面が重なる中で 1 つだけ", () => {
+    for (const place of [LIST, DASHBOARD_ARTICLE, OTHER]) {
+      const seen = new Set<string>();
+      for (const [id, shortcut] of Object.entries(SHORTCUTS)) {
+        if (!usableIn(shortcut.where, place)) continue;
+        for (const key of shortcut.keys) {
+          const entry = `${shortcut.chord ? "g " : ""}${key}`;
+          expect(seen.has(entry), `${entry}（${id}）`).toBe(false);
+          seen.add(entry);
+        }
+      }
+    }
+  });
+});
+
+describe("キーの操作をしないとき", () => {
+  test("文字を打つ欄の中", () => {
+    for (const target of [
+      new FakeElement("INPUT"),
+      new FakeElement("TEXTAREA"),
+      new FakeElement("SELECT"),
+      new FakeElement("DIV", true),
+    ]) {
+      expect(press(LIST, keydown("j", { target: target as unknown as EventTarget }))).toEqual({
+        called: null,
+        prevented: false,
+      });
+    }
+  });
+
+  test("ボタン・リンク・summary の上の Enter はそれを押す。ほかのキーは引く", () => {
+    for (const tag of ["BUTTON", "A", "SUMMARY"]) {
+      const target = new FakeElement(tag) as unknown as EventTarget;
+      expect(press(LIST, keydown("Enter", { target }))).toEqual({
+        called: null,
+        prevented: false,
+      });
+      expect(press(LIST, keydown("j", { target }))).toEqual({
+        called: "openNext",
+        prevented: true,
+      });
+    }
+    const target = new FakeElement("DIV") as unknown as EventTarget;
+    expect(press(LIST, keydown("Enter", { target }))).toEqual({
+      called: "openSelected",
+      prevented: true,
+    });
+  });
+
+  test("窓を開いている", () => {
+    dialogOpen = true;
+    expect(press(LIST, "?")).toEqual({ called: null, prevented: false });
+    expect(press(LIST, "Escape")).toEqual({ called: null, prevented: false });
+  });
+
+  test("Ctrl・Cmd・Alt を押している", () => {
+    for (const modifier of ["ctrlKey", "metaKey", "altKey"] as const) {
+      expect(press(LIST, keydown("r", { [modifier]: true }))).toEqual({
+        called: null,
+        prevented: false,
+      });
+      // 2 打目を待っていても、待ったまま何もしない
+      expect(press(LIST, "g", keydown("a", { [modifier]: true }))).toEqual({
+        called: null,
+        prevented: false,
+      });
+      expect(press(LIST, "a")).toEqual({ called: "goAll", prevented: true });
+    }
+  });
+
+  test("文字を変換している、ほかが先に扱った", () => {
+    expect(press(LIST, keydown("j", { isComposing: true }))).toEqual({
+      called: null,
+      prevented: false,
+    });
+    expect(press(LIST, keydown("j", { defaultPrevented: true }))).toEqual({
+      called: null,
+      prevented: false,
+    });
+  });
+});
+
+describe("ヘルプの一覧", () => {
+  test("表にする前の一覧と同じ（分類、並び、文）", () => {
+    expect(shortcutHelp()).toEqual([
+      {
+        title: "Navigate",
+        rows: [
+          { keys: ["j"], label: "Open next" },
+          { keys: ["k"], label: "Open previous" },
+          { keys: ["n"], label: "Select next" },
+          { keys: ["p"], label: "Select previous" },
+          { keys: ["o", "Enter"], label: "Open selected" },
+          { keys: ["Esc"], label: "Close" },
+        ],
+      },
+      {
+        title: "Actions",
+        rows: [
+          { keys: ["m"], label: "Toggle read" },
+          { keys: ["s"], label: "Save / Unsave" },
+          { keys: ["v"], label: "Open original in new tab" },
+          { keys: ["t"], label: "Translate / switch translation and original" },
+          { keys: ["Shift", "A"], label: "Mark all as read" },
+        ],
+      },
+      {
+        title: "Go to",
+        rows: [
+          { keys: ["g", "a"], label: "All" },
+          { keys: ["g", "r"], label: "Recently Read" },
+          { keys: ["g", "s"], label: "Saved" },
+          { keys: ["Shift", "J"], label: "Next unread feed" },
+          { keys: ["Shift", "K"], label: "Previous unread feed" },
+          { keys: ["/"], label: "Search articles" },
+          { keys: ["g", "m"], label: "Manage feeds" },
+          { keys: ["r"], label: "Sync now" },
+          { keys: ["?"], label: "Show shortcuts" },
+        ],
+      },
+    ]);
+  });
+
+  test("表の行は、どれもヘルプに出る", () => {
+    const labels = shortcutHelp().flatMap((group) => group.rows.map((row) => row.label));
+    expect(labels).toHaveLength(Object.keys(SHORTCUTS).length);
+    expect(new Set(labels)).toEqual(new Set(Object.values(SHORTCUTS).map((s) => s.label)));
+  });
+});
+
+// キーの割り当てとヘルプの一覧を、表のほかに書いていないか（表を通さない割り当てや行を止める）
+describe("表のほかに書いていない", () => {
+  test("Reader.svelte は押されたキーを自分で読まない", () => {
+    const reader = readerSource;
+    expect(reader).not.toMatch(/\.(key|keyCode|which)\b|\bevent\.code\b/);
+    // キーを受けるのは onKeydown の 1 か所だけで、そこは表を引く
+    expect(reader.match(/\w*(keydown|keyup|keypress)/gi)).toEqual([
+      "onKeydown",
+      "onkeydown",
+      "onKeydown",
+    ]);
+    expect(reader).toMatch(/shortcutKeys\.handle\(/);
+  });
+
+  test("ShortcutHelp.svelte は表から作った一覧だけを出す", () => {
+    const help = helpSource;
+    const markup = help.slice(help.indexOf("</script>"), help.indexOf("<style>"));
+    expect(help).toMatch(/const GROUPS = shortcutHelp\(\);/);
+    expect(markup.match(/<kbd\b[^>]*>[^<]*<\/kbd>/g)).toEqual(["<kbd>{key}</kbd>"]);
+    expect(markup.match(/<(dt|dd)\b/g)).toEqual(["<dt", "<dd"]);
+    expect(markup.match(/<dd\b[^>]*>[^<]*<\/dd>/g)).toEqual(["<dd>{label}</dd>"]);
+    expect(markup.match(/\{#each .*\}$/gm)?.map((line: string) => line.trim())).toEqual([
+      "{#each GROUPS as group (group.title)}",
+      "{#each group.rows as { keys, label } (label)}",
+      "{#each keys as key (key)}",
+    ]);
+  });
+});

@@ -29,6 +29,7 @@
     type View,
     viewHref,
   } from "../lib/router.svelte";
+  import { type ShortcutActions, ShortcutKeys } from "../lib/shortcuts";
   import Add from "./Add.svelte";
 
   const reader = useReader();
@@ -745,89 +746,45 @@
     router.navigate(viewHref(view));
   }
 
-  /** g のあとに押すキーを待っている（g u で未読、など） */
-  let chord = false;
-  let chordTimer: ReturnType<typeof setTimeout> | undefined;
+  /** キーボードの操作。キーと、どの画面で使えるかは lib/shortcuts.ts の表 */
+  const shortcutKeys = new ShortcutKeys();
+  const shortcutActions: ShortcutActions = {
+    openNext: () => void step(1),
+    openPrevious: () => void step(-1),
+    selectNext: () => void step(1, false),
+    selectPrevious: () => void step(-1, false),
+    openSelected: () => {
+      if (list.cursorId !== null) router.openArticle(list.cursorId);
+    },
+    close: () => {
+      if (menuOpen) menuOpen = false;
+      else router.openArticle(null);
+    },
+    toggleRead: () => toggleCurrent("readAt"),
+    toggleSaved: () => toggleCurrent("starredAt"),
+    openOriginal: () => openOriginal(),
+    toggleTranslation: () => {
+      if (router.articleId !== null) articleView?.toggleTranslation();
+    },
+    markAllRead: () => askMarkAll(),
+    goAll: () => go({ kind: "all" }),
+    goRecentlyRead: () => go({ kind: "recentlyRead" }),
+    goSaved: () => go({ kind: "starred" }),
+    nextUnreadFeed: () => stepFeed(1),
+    previousUnreadFeed: () => stepFeed(-1),
+    search: () => go({ kind: "search" }),
+    goManage: () => go({ kind: "manage" }),
+    syncNow: () => void reader.client.syncNow().catch(() => {}),
+    showShortcuts: () => (helpOpen = true),
+  };
 
-  /** キーボードの操作（一覧は components/ShortcutHelp.svelte）。文字を打っているときは何もしない */
   function onKeydown(event: KeyboardEvent) {
     if (
       requestedWorkspaceIds !== undefined &&
       (!reader.workspaceDataReady || (router.articleId !== null && detailChecking))
     )
       return;
-    if (event.defaultPrevented || event.isComposing) return;
-    if (event.ctrlKey || event.metaKey || event.altKey) return;
-    const target = event.target;
-    if (target instanceof HTMLElement) {
-      if (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return;
-      // ボタンやリンクの上の Enter は、それを押す
-      if (event.key === "Enter" && /^(BUTTON|A|SUMMARY)$/.test(target.tagName)) return;
-    }
-    if (document.querySelector("dialog[open]") !== null) return;
-
-    if (chord) {
-      chord = false;
-      clearTimeout(chordTimer);
-      const views: Record<string, View> = {
-        a: { kind: "all" },
-        r: { kind: "recentlyRead" },
-        s: { kind: "starred" },
-        m: { kind: "manage" },
-      };
-      const view = views[event.key];
-      if (view !== undefined) {
-        event.preventDefault();
-        go(view);
-        return;
-      }
-    }
-
-    const actions: Record<string, () => void> = {
-      "?": () => (helpOpen = true),
-      g: () => {
-        chord = true;
-        chordTimer = setTimeout(() => (chord = false), 1500);
-      },
-      "/": () => go({ kind: "search" }),
-      r: () => void reader.client.syncNow().catch(() => {}),
-      Escape: () => {
-        if (menuOpen) menuOpen = false;
-        else router.openArticle(null);
-      },
-    };
-    if (dashboardArticle) {
-      // Dashboard から開いた記事の画面には、前後の記事への移動はない（docs/decisions/dashboard.md の 6）
-      Object.assign(actions, {
-        m: () => toggleCurrent("readAt"),
-        s: () => toggleCurrent("starredAt"),
-        v: openOriginal,
-        t: () => articleView?.toggleTranslation(),
-      });
-    }
-    if (listing !== null) {
-      Object.assign(actions, {
-        j: () => void step(1),
-        k: () => void step(-1),
-        n: () => void step(1, false),
-        p: () => void step(-1, false),
-        o: () => list.cursorId !== null && router.openArticle(list.cursorId),
-        Enter: () => list.cursorId !== null && router.openArticle(list.cursorId),
-        m: () => toggleCurrent("readAt"),
-        s: () => toggleCurrent("starredAt"),
-        v: openOriginal,
-        t: () => {
-          if (router.articleId !== null) articleView?.toggleTranslation();
-        },
-        A: askMarkAll,
-        J: () => stepFeed(1),
-        K: () => stepFeed(-1),
-      });
-    }
-    const action = actions[event.key];
-    if (action === undefined) return;
-    event.preventDefault();
-    action();
+    shortcutKeys.handle(event, { list: listing !== null, dashboardArticle }, shortcutActions);
   }
 </script>
 
