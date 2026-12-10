@@ -44,6 +44,31 @@ export const SERIAL_FILES = [
 /** 速さの予算のテスト。この設定では流さない（playwright.performance.config.ts） */
 export const PERFORMANCE_FILE = "performance.spec.ts";
 
+/**
+ * ブラウザーの時刻をずらして流すときのタイムゾーン（E2E_LOCAL_TIME=00:16 pnpm e2e）。いま、ブラウザーの
+ * 地域の時刻がその時刻（時:分）になるように、UTC からのずれを分の単位で作る（Chromium は GMT+05:17 の
+ * ような名前を受ける）。時計は進めないので、記事を「今から何分前」で作るテストを、0 時を回った直後などの
+ * 時刻で確かめるのに使う（Issue #592）。ずらすのは設定を読んだとき（ワーカーを起こしたとき）なので、
+ * 何本も流すと、あとのテストほど進んだ時刻で動く。決まった時刻で確かめたいテストは 1 本ずつ流す。
+ * test.use で timezoneId を決めているテストは、そちらが勝つ。渡さなければ、ふだんどおりの地域で動く
+ */
+export function timeZoneAt(time: string | undefined, now = new Date()): string | undefined {
+  if (time === undefined || time === "") return undefined;
+  const match = /^(\d{1,2}):(\d{2})$/.exec(time);
+  if (match === null || Number(match[1]) > 23 || Number(match[2]) > 59) {
+    throw new Error(`E2E_LOCAL_TIME は 時:分 で書く（例: 00:16）: ${time}`);
+  }
+  const wanted = Number(match[1]) * 60 + Number(match[2]);
+  const day = 24 * 60;
+  // -12:00 から +11:59 の間にそろえる
+  const offset =
+    ((((wanted - (now.getUTCHours() * 60 + now.getUTCMinutes())) % day) + day + day / 2) % day) -
+    day / 2;
+  const abs = Math.abs(offset);
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return `GMT${offset < 0 ? "-" : "+"}${pad(Math.floor(abs / 60))}:${pad(abs % 60)}`;
+}
+
 /** testDir の直下のファイルの名前に当たる glob */
 const inTestDir = (file: string) => `**/e2e/${file}`;
 
@@ -65,6 +90,8 @@ export default defineConfig({
     // CI では、やり直す回（retries）だけトレースを録る。全部のテストで録ると、そのぶん CPU を使い、
     // 遅くなる。手元はやり直さないので、失敗したテストのトレースを残す
     trace: process.env.CI ? "on-first-retry" : "retain-on-failure",
+    // 時刻をずらして流す（timeZoneAt）
+    timezoneId: timeZoneAt(process.env.E2E_LOCAL_TIME),
   },
   // serial を先に置く。Playwright は project の並びの順にテストを配るので、後ろに置くと、chromium の
   // テストが終わったあとに serial のテストだけが 1 本ずつ残り、組の後半で 1 本しか動かない

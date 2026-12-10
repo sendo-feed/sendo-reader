@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { FakeSendo, routeFakeSendo, signIn } from "./fake-sendo";
+import { rowTitleAt } from "./list-rows";
 
 function seed(count = 3) {
   const server = new FakeSendo();
@@ -118,16 +119,8 @@ test("続きのページを既読順で読み、再読み込みや戻るでも�
     Array.from({ length: 80 }, (_, i) => `読んだ記事 ${79 - i}`),
   );
   await list.evaluate((node) => node.scrollTo({ top: 6500 }));
-  const topTitle = () =>
-    page.evaluate(() => {
-      const list = document.querySelector(".article-list");
-      const header = list?.querySelector("header")?.getBoundingClientRect();
-      if (!list || !header) return null;
-      return document
-        .elementFromPoint(list.getBoundingClientRect().left + 100, header.bottom + 4)
-        ?.closest(".item")
-        ?.querySelector(".title")?.textContent;
-    });
+  // 日付の見出しを飛ばして、見出しのすぐ下の行を取る（e2e/list-rows.ts）
+  const topTitle = () => rowTitleAt(page);
   await expect.poll(topTitle).toMatch(/^読んだ記事 \d+$/);
   const title = await topTitle();
   await expect

@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { FakeSendo, routeFakeSendo, signIn } from "./fake-sendo";
+import { rowTitleAt } from "./list-rows";
 
 /** 読む画面の使い心地（キーボード、一覧の形、表示の設定、狭い画面） */
 
@@ -1017,10 +1018,8 @@ test("狭い画面では、ページ全体が動く。記事は先頭から出�
   const listTop = await scrollY();
 
   // 画面のまんなかの記事を開くと、記事は先頭から出る
-  const title = await page.evaluate(() => {
-    const row = document.elementFromPoint(200, 400)?.closest(".item");
-    return row?.querySelector(".title")?.textContent ?? "";
-  });
+  // 0 時を回って間もないと、日付の見出しが行の間に入る。見出しを飛ばして、その位置の行を取る
+  const title = (await rowTitleAt(page, { y: 400 })) ?? "";
   expect(title).toMatch(/^記事 \d+$/);
   await list
     .locator(".item", { hasText: new RegExp(`^${title}\\b`) })

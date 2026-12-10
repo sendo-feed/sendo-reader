@@ -55,7 +55,7 @@ pnpm dev
 | `pnpm test` | テスト（Vitest） |
 | `pnpm build` | 画面をビルドし、コンテナのサーバーを `apps/web/dist-server/server.mjs` にバンドルする |
 | `pnpm size` | ビルドのあとに、画面のスレッドの JS（gzip 後 100KB）と、DB のワーカーの JS と wasm（550KB）が予算に収まるか確かめる |
-| `pnpm e2e` | 画面を通したテスト（Playwright。`pnpm build` のあとに）。仕組みは `apps/web/playwright.config.ts` の先頭。速さの予算のテストは含まない |
+| `pnpm e2e` | 画面を通したテスト（Playwright。`pnpm build` のあとに）。仕組みは `apps/web/playwright.config.ts` の先頭。速さの予算のテストは含まない。ブラウザーの時刻をずらして流すときは `E2E_LOCAL_TIME=00:16 pnpm e2e`（`timeZoneAt`） |
 | `pnpm e2e:performance` | 速さの予算のテスト（`pnpm build` のあとに。ほかのテストと並べずに流す） |
 | `pnpm --filter @sendo-reader/web start:server` | コンテナのサーバーを手元の Node で動かす（`pnpm build` のあとに。`SENDO_URL=http://localhost:8787` で手元の Sendo に中継する。`PORT` で受けるポートを変える。ほかの設定は `apps/web/server/main.ts` の先頭） |
 | `pnpm --filter @sendo-reader/web lighthouse` | 初回の読み込みを Lighthouse で測り、`apps/web/.lighthouseci/` に残す（上限はまだ決めていない）。手元では `CHROME_PATH` に Chromium の場所を渡す |
