@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { FakeSendo, routeFakeSendo, signIn } from "./fake-sendo";
+import { rowTitleAt, scrollListPastRow } from "./list-rows";
 
 /**
  * 読み込み直しても、戻る・進むでも、同じ画面の同じ位置に戻る（docs/decisions/ui.md の 1）。
@@ -24,17 +25,9 @@ function seed(settings: Record<string, unknown> = {}, count = 40) {
   return { server, feed };
 }
 
-/** 一覧の見出しのすぐ下に出ている記事の題 */
+/** 一覧の見出しのすぐ下に出ている記事の題（日付の見出しは飛ばす。e2e/list-rows.ts） */
 function topTitle(page: Page) {
-  return page.evaluate(() => {
-    const list = document.querySelector(".article-list");
-    const bottom = list?.querySelector("header")?.getBoundingClientRect().bottom ?? 0;
-    const x = (list?.getBoundingClientRect().left ?? 0) + 100;
-    return document
-      .elementFromPoint(x, bottom + 4)
-      ?.closest(".item")
-      ?.querySelector(".title")?.textContent;
-  });
+  return rowTitleAt(page);
 }
 
 /**
@@ -42,13 +35,7 @@ function topTitle(page: Page) {
  * 未読だけの一覧からは、読み込み直すと消える）
  */
 async function openBelow(page: Page): Promise<string> {
-  const title = await page.evaluate(() => {
-    const list = document.querySelector(".article-list");
-    const bottom = list?.querySelector("header")?.getBoundingClientRect().bottom ?? 0;
-    const x = (list?.getBoundingClientRect().left ?? 0) + 100;
-    const row = document.elementFromPoint(x, bottom + 200)?.closest(".item");
-    return row?.querySelector(".title")?.textContent ?? "";
-  });
+  const title = (await rowTitleAt(page, { belowHeader: 200 })) ?? "";
   expect(title).toMatch(/^記事 \d+$/);
   await page
     .locator(".article-list .item", { hasText: new RegExp(`^${title}\\b`) })
@@ -382,7 +369,8 @@ test("未読だけの一覧で、見ていた記事まで読んで消えてい�
   await expect(list.locator(".item")).toHaveCount(40);
 
   // 動かして通り過ぎた記事は既読になる（見出しのすぐ下の記事も、上の端が隠れたので既読）
-  await list.evaluate((el) => el.scrollBy({ top: 600 }));
+  // 日付の見出しが入っても、見出しのすぐ下の行の上の端が隠れるところまで動かす（e2e/list-rows.ts）
+  await scrollListPastRow(list, 600);
   await settle(page);
   const title = await topTitle(page);
   await expect.poll(() => list.locator(".row:not(.unread)").count()).toBeGreaterThan(0);
