@@ -171,6 +171,21 @@ describe("記事のスワイプ", () => {
     expect(view.swipe.dragX).toBe(0);
   });
 
+  test("離したあとの動きの間に触れても、次のスワイプは受けない", async () => {
+    view = new SwipeViewLike();
+    view.open("a");
+    view.stepTo = "b";
+    let target = drag(view, -150);
+    release(target, [-50, 302]);
+    expect(view.swipe.settling).toBe(true);
+    target = drag(view, 150);
+    expect(view.swipe.dragging).toBe(false);
+    release(target, [250, 302]);
+    await settled();
+    expect(view.calls).toEqual(["step:1"]);
+    expect(view.swipe.settling).toBe(false);
+  });
+
   test("2 本目の指が触れたら、動かしていた記事を元に戻す", async () => {
     view = new SwipeViewLike();
     view.open("a");
