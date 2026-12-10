@@ -5,7 +5,6 @@ import { toSyncPage, toTaggedArticlePage } from "./sync-contract";
 import { createSendoTransport, fetchArticlePdf, fetchMe, type SendoApiOptions } from "./transport";
 
 export { ApiError, type ApiErrorKind, errorFromBody, toApiError } from "./errors";
-export { REQUEST_TIMEOUT_MS, type SendoApiOptions, toUser } from "./transport";
 
 /**
  * 手元に置く本文の大きさの上限（文字数）。sendo は 256KB を超える本文を持たないので、これより

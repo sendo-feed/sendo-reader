@@ -8,7 +8,8 @@ import { createSendoTransport, type SendoApiOptions } from "./api/transport";
  * （sendo の docs/decisions/system-status.md の 6）。
  *
  * sendo のその時の値なので、ネットワークが要り、結果は手元の DB に置かない（docs/decisions/system.md の 2）。
- * 同期と同じ API の窓口（api/client.ts）を通し、タイムアウト、中断、失敗の分け方を揃える。管理者でなければ
+ * 同期と同じ送る土台（api/transport.ts）を通し、タイムアウト、中断、失敗の分け方を揃える。画面のスレッドで
+ * 使うので、同期の処理を持つ api/client.ts（createSendoApi）は使わない（docs/decisions/performance.md の 1）。管理者でなければ
  * ApiError（invalid、status 403、code admin_required）。
  *
  * 応答は外から来たデータとして、ここで形を確かめる。仕組みの名前、仕事の種類、積み残しの遅れの状態は sendo が

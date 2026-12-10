@@ -13,8 +13,9 @@ import type { User } from "./models";
  * アカウントの画面（設定の画面、OAuth の許可の画面）が使う sendo の API（docs/decisions/account.md）。
  *
  * sendo にしかないもの（アクセストークン、OAuth の許可、Discord 連携）を扱うので、ネットワークが要り、結果は
- * 手元の DB に置かない。sendo のセッション（ブラウザのクッキー）でだけ使える。同期と同じ API の
- * 窓口（api/client.ts）を通し、タイムアウト、中断、失敗の分け方を揃える。
+ * 手元の DB に置かない。sendo のセッション（ブラウザのクッキー）でだけ使える。同期と同じ送る土台
+ * （api/transport.ts）を通し、タイムアウト、中断、失敗の分け方を揃える。画面のスレッドで使うので、同期の処理を
+ * 持つ api/client.ts（createSendoApi）は使わない（最初の画面の JS に同期の処理を入れない。docs/decisions/performance.md の 1）。
  */
 
 export type TokenPurpose = "reader" | "mcp";
