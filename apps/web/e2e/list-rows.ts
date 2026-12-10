@@ -43,8 +43,11 @@ export async function scrollListPastRow(list: Locator, by: number, distance = 20
     (el, { by, distance }) => {
       const top = el.querySelector("header")?.getBoundingClientRect().bottom ?? 0;
       const rows = [...el.querySelectorAll<HTMLElement>(".row[data-article]")];
-      // by だけ動かしたときに、見出しのすぐ下に来る行
-      const row = rows.find((row) => row.getBoundingClientRect().bottom - by > top);
+      // by だけ動かしたときに、見出しのすぐ下に来る行（rowTitleAt と同じく、高さのない行は飛ばす）
+      const row = rows.find((row) => {
+        const rect = row.getBoundingClientRect();
+        return rect.height > 0 && rect.bottom - by > top;
+      });
       if (row === undefined) return;
       el.scrollBy({ top: row.getBoundingClientRect().top - top + distance });
     },
