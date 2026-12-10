@@ -1,46 +1,35 @@
 <script lang="ts">
   import { type Article, createArticlePdfApi, toSafeHttpUrl } from "@sendo-reader/core";
-  import { onDestroy, tick, untrack } from "svelte";
+  import { onDestroy, untrack } from "svelte";
   import { ArticleContentController } from "../lib/article-content.svelte";
+  import { ArticleEmbeds } from "../lib/article-embeds.svelte";
   import { ArticleExport, type ExportFormat } from "../lib/article-export.svelte";
   import { ArticlePdf } from "../lib/article-pdf.svelte";
+  import { ReadingPosition } from "../lib/article-position.svelte";
+  import { ArticleSwipeController } from "../lib/article-swipe.svelte";
   import { ArticleTags } from "../lib/article-tags.svelte";
   import { ArticleTranslation } from "../lib/article-translation.svelte";
-  import {
-    ArticleViewTracker,
-    depthBlocks,
-    depthLength,
-    depthOf,
-  } from "../lib/article-view-tracker";
+  import { ArticleViewing } from "../lib/article-viewing.svelte";
   import { useReader } from "../lib/context";
   import { embedOriginFromPage } from "../lib/embed-origin";
   import { EmbedPlayers, setEmbedPlayers } from "../lib/embed-players.svelte";
-  import { RETRANSLATION_FAILED, TRANSLATION_FAILED } from "../lib/errors";
-  import { formatDateTime } from "../lib/format";
-  import {
-    ArticleSwipeMotion,
-    articleDragX,
-    articleSwipeArmed,
-    articleSwipeProgress,
-    leavesToSystemBack,
-    singleTouch,
-  } from "../lib/gestures";
   import { isAppleHomeScreenApp } from "../lib/home-screen-app";
   import { layout, reducedMotion, scrollTopOf, scrollToTop } from "../lib/layout.svelte";
   import type { ArticleListState } from "../lib/list.svelte";
   import { OpenArticle } from "../lib/open-article";
-  import { type ArticleSwipe, prefs } from "../lib/prefs.svelte";
-  import { handleLink, router, viewHref } from "../lib/router.svelte";
-  import { articleTranslationLabel, translationFailureText } from "../lib/translation";
+  import { prefs } from "../lib/prefs.svelte";
+  import { router } from "../lib/router.svelte";
   import { setXPostLoader, XPostLoader } from "../lib/x-post.svelte";
   import type { XPostSize } from "../lib/x-post-size";
-  import ArticleBody from "./ArticleBody.svelte";
   import ArticleActions from "./article/ArticleActions.svelte";
+  import ArticleContent from "./article/ArticleContent.svelte";
+  import ArticleHeader from "./article/ArticleHeader.svelte";
+  import ArticleSwipeHint from "./article/ArticleSwipeHint.svelte";
   import ArticleTagsDialog from "./article/ArticleTagsDialog.svelte";
+  import ArticleToolbar from "./article/ArticleToolbar.svelte";
   import RetranslateDialog from "./article/RetranslateDialog.svelte";
   import Icon from "./Icon.svelte";
   import type PdfView from "./PdfView.svelte";
-  import TranslationLabel from "./TranslationLabel.svelte";
 
   let {
     articleId,
@@ -101,16 +90,6 @@
   const xPosts = embedOrigin === null ? null : new XPostLoader(embedOrigin);
   setXPostLoader(xPosts);
   /**
-   * 読書位置が決まった（下の、本文が出たら位置を戻す effect が済んだ）。決まるまでは、X の投稿を
-   * 読み込まない。その effect は、開いたときの全文の自動の取得も待つので、全文を取りにいく記事では、
-   * 全文に替わってから（取れなければ、取れないと決まってから）読み込む（替わる前の本文で読み込んだ
-   * 枠は、作り直しになるため）
-   */
-  let positioned = $state(false);
-
-  $effect(() => xPosts?.connect());
-
-  /**
    * 本文の中の YouTube の動画と Speaker Deck のスライドを、押してから出す（docs/decisions/embeds.md の
    * 8〜11、13〜16）。同時に出すプレイヤーは、合わせて 1 つ。隔離フレームのオリジンが未設定でも作る
    * （サムネイルや表紙と、サービスで開くリンクを出す。押すボタンは出さない）。X の投稿の読者の設定
@@ -118,47 +97,15 @@
    */
   const embeds = new EmbedPlayers(embedOrigin);
   setEmbedPlayers(embeds);
-
-  $effect(() => embeds.connect());
-
-  /**
-   * X のウィジェットの中を押すと、フォーカスが iframe に移り、キーボードの操作（j ／ k ／ Esc など）が
-   * reader に届かなくなる。reader の窓からフォーカスが外れたとき、移った先がウィジェットの iframe なら、
-   * 本文にフォーカスを戻す（embeds.md の 6）。押した操作そのものは、取り消さない。ほかの窓やタブへ
-   * 移ったときは、何もしない。
-   *
-   * 戻すのは、blur を受けた処理が終わってから（ブラウザーが iframe にフォーカスを移し終える前に戻すと、
-   * 文書の上では本文にフォーカスがあるのに、キーの入力は iframe に届いたままになる）
-   */
-  $effect(() => {
-    const loader = xPosts;
-    const onBlur = () => {
-      const active = document.activeElement;
-      if (!(active instanceof HTMLIFrameElement)) return;
-      // YouTube と Speaker Deck のプレイヤーも同じ（embeds.md の 11、16）
-      if (!(loader?.contains(active) ?? false) && !embeds.contains(active)) return;
-      setTimeout(() => contentElement?.focus({ preventScroll: true }), 0);
-    };
-    window.addEventListener("blur", onBlur);
-    return () => window.removeEventListener("blur", onBlur);
-  });
-
-  /** 表示範囲は、スクロールする欄（狭い画面ではページ全体）から、ツールバーに隠れる分を除いたところ */
-  $effect(() => {
-    if (xPosts === null) return;
-    const height = Math.ceil(toolbarHeight);
-    // 狭い画面では、ツールバーは下にある
-    if (layout.pageScroll) xPosts.setArea(null, `0px 0px -${height}px 0px`);
-    else if (scroller !== undefined) xPosts.setArea(scroller, `-${height}px 0px 0px 0px`);
-  });
-
-  $effect(() => {
-    xPosts?.setEnabled(prefs.value.xPosts);
-  });
-
-  $effect(() => {
-    xPosts?.setReady(positioned);
-  });
+  // 表示範囲、読者の設定、読書位置を渡し、ウィジェットからフォーカスを戻す（../lib/article-embeds.svelte.ts）
+  new ArticleEmbeds(xPosts, embeds, {
+    pageScroll: () => layout.pageScroll,
+    scroller: () => scroller,
+    toolbarHeight: () => toolbarHeight,
+    content: () => contentElement,
+    xPostsEnabled: () => prefs.value.xPosts,
+    positioned: () => position.positioned,
+  }).connect();
 
   async function load(id: string) {
     const found = await opened.read(id, reader.workspaceIds);
@@ -218,23 +165,28 @@
   /** 線の y（読書位置を測る、画面の上の位置）。狭い画面はページの上、広い画面は欄の上 */
   const referenceTop = () => (layout.pageScroll ? 0 : (scroller?.getBoundingClientRect().top ?? 0));
 
-  /** PDF を出していれば、読書位置（何ページ目かと、その中の割合。決定の 8）。位置と一緒に履歴に覚える */
-  export function pdfPosition(): { page: number; offset: number } | null {
-    return original.pdfShown && original.pdf.ready
-      ? (pdfView?.position(referenceTop()) ?? null)
-      : null;
-  }
+  /** オフラインのときは翻訳を頼めない（sendo に届かないとできない操作。docs/decisions/translation.md の 6） */
+  let online = $state(navigator.onLine);
 
-  /** つながったら、取れなかった本文・自動で取れなかった全文を取り直す */
+  /** つながったら、取れなかった本文・自動で取れなかった全文を取り直してから、つながったことを出す */
   $effect(() => {
-    const retry = () => {
-      if (articleId === null) return;
-      // 原文を出している間も取り直す（訳文に戻したときに、取れなかったままにしない）
-      translation.reconnected();
-      original.reconnected();
+    const update = () => {
+      online = navigator.onLine;
     };
-    window.addEventListener("online", retry);
-    return () => window.removeEventListener("online", retry);
+    const reconnected = () => {
+      if (articleId !== null) {
+        // 原文を出している間も取り直す（訳文に戻したときに、取れなかったままにしない）
+        translation.reconnected();
+        original.reconnected();
+      }
+      update();
+    };
+    window.addEventListener("online", reconnected);
+    window.addEventListener("offline", update);
+    return () => {
+      window.removeEventListener("online", reconnected);
+      window.removeEventListener("offline", update);
+    };
   });
 
   /**
@@ -259,20 +211,18 @@
    */
   let fadeIn = $state(false);
   let shownId: string | null = null;
-  let visible = $state(document.visibilityState === "visible");
 
   $effect(() => {
     const id = articleId;
     untrack(() => {
       // 本文が入れ替わると、古い本文に触れた指の touchend は届かない
-      if (id !== shownId) abandon();
-      fadeIn = id !== null && !settling && (shownId !== null || !layout.pageScroll);
+      if (id !== shownId) swipe.abandon();
+      fadeIn = id !== null && !swipe.settling && (shownId !== null || !layout.pageScroll);
       shownId = id;
       saveError = null;
       actionsOpen = false;
       exporter.open();
       original.open(id);
-      positioned = false;
       xPosts?.reset();
       translation.open();
       tags.open();
@@ -280,6 +230,7 @@
       syncRequestedFor = null;
       unmarkedFor = null;
       if (id === null) {
+        position.open(null, null);
         article = null;
         missing = false;
       } else {
@@ -289,12 +240,10 @@
           article = listed;
           missing = false;
         }
-        // 記事は先頭から出す（狭い画面では、ページ全体を動かしている）。読み込み直したときや、
-        // 戻る・進むで来たときは、本文が出てから、前に見ていた位置に戻す
-        scrollToTop(scroller);
+        // 記事は先頭から出す。読み込み直したときや、戻る・進むで来たときは、本文が出てから、前に見ていた
+        // 位置に戻す（../lib/article-position.svelte.ts）
         const entered = router.takeArticle(id);
-        restoreTop = entered?.top ?? null;
-        restorePdf = entered?.pdf ?? null;
+        position.open(id, entered);
         // 読み込み直したときや、戻る・進むで来たときは、前に出していた方（訳文か原文）に戻す
         translation.showOriginal = entered?.original === true;
         // 前に出した X の投稿の大きさ。位置を戻す前に、その高さの枠を取る（embeds.md の 5）
@@ -307,127 +256,32 @@
     });
   });
 
-  /**
-   * 記事の閲覧を測る（docs/decisions/activity.md）。見えている記事の画面に記事を出している間を
-   * 閲覧にする。先読み、一覧の既読操作、本文の取り直しでは始めない
-   */
-  /** 記事があるか（記事の読み直しのたびに、どこまで読んだかの見張りを作り直さないため） */
-  const hasArticle = $derived(article !== null);
-  /** いま画面に入っているかたまりで、その記事を測る（閲覧を始めるときに読む）。見張りがなければ 0 */
-  let currentDepth = (_articleId: string) => 0;
-  const viewTracker = new ArticleViewTracker(reader.client, {
-    monotonic: () => performance.now(),
-    wall: () => Date.now(),
-    attentive: () => document.visibilityState === "visible" && document.hasFocus(),
-    currentDepth: (id) => currentDepth(id),
-    setInterval: (fn, ms) => window.setInterval(fn, ms),
-    clearInterval: (handle) => window.clearInterval(handle as number),
-  });
-  $effect(() => {
-    const id = articleId;
-    const shown = visible && !scopeChecking && id !== null && article?.id === id ? id : null;
-    untrack(() => viewTracker.show(shown));
-  });
-  $effect(() => {
-    // 操作のたびには時刻を覚えるだけ（DB には書かない。docs/decisions/activity.md の 2）
-    const operation = () => viewTracker.operation();
-    const attention = () => viewTracker.attentionChanged();
-    const leave = () => viewTracker.hide();
-    const options = { capture: true, passive: true } as const;
-    const operations = ["keydown", "pointerdown", "pointermove", "wheel", "touchstart"] as const;
-    for (const type of operations) window.addEventListener(type, operation, options);
-    window.addEventListener("focus", attention);
-    window.addEventListener("blur", attention);
-    document.addEventListener("visibilitychange", attention);
-    window.addEventListener("pagehide", leave);
-    const offCleared = reader.client.onCleared(() => viewTracker.discard());
-    return () => {
-      for (const type of operations) window.removeEventListener(type, operation, options);
-      window.removeEventListener("focus", attention);
-      window.removeEventListener("blur", attention);
-      document.removeEventListener("visibilitychange", attention);
-      window.removeEventListener("pagehide", leave);
-      offCleared();
-      viewTracker.destroy();
-    };
-  });
-
-  /**
-   * どこまで読んだか（docs/decisions/activity.md の 3）。本文の取得が済んでから、本文のかたまり（根と
-   * 入れ物の div の子）が画面に入ったかを IntersectionObserver で知り、入ったかたまりまでの文字数の割合にする。
-   * 出す本文が替わったら測り直す（大きいほうは tracker が残す）
-   */
-  $effect(() => {
-    const element = contentElement;
-    const pending = translation.body
+  /** 出す本文を確かめている間・取っている間（高さが決まらない） */
+  const bodyPending = () =>
+    translation.body
       ? translation.content.state === "checking" || translation.content.state === "loading"
       : original.pending;
-    // 出す本文が替わったら、かたまりを選び直す。本文を出している間は、要約（記事の行から作るので、記事を
-    // 読み直すたびに替わる）に頼らない。かたまりが多い本文で、既読やスターのたびに見張り直さないため
-    const showingBody = translation.body
-      ? translation.content.content !== null
-      : original.content !== null;
-    void (showingBody
-      ? [original.content, translation.content.content]
-      : [paragraphs, translatedParagraphs]);
-    // 見張るかたまりの記事。記事を替えた直後は、前の記事の見張りが残っていても、その値を新しい記事に使わない
-    const measured = articleId;
-    if (element === undefined || element === null || pending || !hasArticle || measured === null)
-      return;
-    const body = element.querySelector(":scope > .body");
-    // PDF は、1 ページを 1 つのかたまりとして、同じ重みで数える（docs/decisions/pdf.md の 9）
-    const pdfPages = original.pdfShown ? element.querySelector(":scope > .pdf-pages") : null;
-    // 本文は、根と入れ物の div の中のかたまり（決定の 3）。要約は段落ごと
-    const blocks = pdfPages
-      ? [...pdfPages.children]
-      : body
-        ? depthBlocks(body)
-        : [...element.querySelectorAll(":scope > p.summary")];
-    const lengths = pdfPages ? blocks.map(() => 1) : blocks.map(depthLength);
-    if (blocks.length === 0) return;
-    // いま画面に入っているかたまり。閲覧を始めたときは、ここから測り直す（照合のあと、前に戻ったとき、
-    // 操作のない 10 分のあと。始める前に入ったかたまりは、新しい知らせを出さないため）
-    const intersecting = new Set<number>();
-    const deepestNow = () => Math.max(-1, ...intersecting);
-    currentDepth = (id) => (id === measured ? depthOf(lengths, deepestNow()) : 0);
-    // 最初の知らせは、見張るかたまりすべてについて一度に届くので、番号は表で引く
-    const indexes = new Map<Element, number>(blocks.map((block, index) => [block, index]));
-    const observer = new IntersectionObserver((entries) => {
-      for (const entry of entries) {
-        const index = indexes.get(entry.target);
-        if (index === undefined) continue;
-        if (entry.isIntersecting) intersecting.add(index);
-        else intersecting.delete(index);
-      }
-      // 大きいほうは tracker が閲覧ごとに残す
-      viewTracker.depth(measured, depthOf(lengths, deepestNow()));
-    });
-    for (const block of blocks) observer.observe(block);
-    return () => {
-      observer.disconnect();
-      currentDepth = () => 0;
-    };
+
+  /**
+   * 記事の閲覧（docs/decisions/activity.md。../lib/article-viewing.svelte.ts）。見えている記事の画面に記事を
+   * 出している間を閲覧にし、どこまで読んだかと、開いたリンクを積む
+   */
+  const viewing = new ArticleViewing(reader.client, {
+    articleId: () => articleId,
+    shownId: () => article?.id ?? null,
+    scopeChecking: () => scopeChecking,
+    content: () => contentElement,
+    scroller: () => scroller,
+    pending: bodyPending,
+    pdfShown: () => original.pdfShown,
+    // 本文を出している間は、要約（記事の行から作るので、記事を読み直すたびに替わる）に頼らない。かたまりが
+    // 多い本文で、既読やスターのたびに見張り直さないため
+    body: () =>
+      (translation.body ? translation.content.content !== null : original.content !== null)
+        ? [original.content, translation.content.content]
+        : [paragraphs, translatedParagraphs],
   });
-
-  /** 本文が出たら戻す、前に見ていた位置（px） */
-  let restoreTop: number | null = null;
-  /** PDF を出したら戻す、前に見ていた位置（docs/decisions/pdf.md の 8） */
-  let restorePdf: { page: number; offset: number } | null = null;
-
-  /** オフラインのときは翻訳を頼めない（sendo に届かないとできない操作。docs/decisions/translation.md の 6） */
-  let online = $state(navigator.onLine);
-
-  $effect(() => {
-    const update = () => {
-      online = navigator.onLine;
-    };
-    window.addEventListener("online", update);
-    window.addEventListener("offline", update);
-    return () => {
-      window.removeEventListener("online", update);
-      window.removeEventListener("offline", update);
-    };
-  });
+  viewing.connect();
 
   /**
    * 翻訳（../lib/article-translation.svelte.ts。docs/decisions/translation.md）。開いたときの訳文と訳した
@@ -458,41 +312,33 @@
     return translation.showingOriginal();
   }
 
-  $effect(() => {
-    // 本文を確かめている間・取っている間は、高さが決まらないので待つ（取れなかったら、要約で戻す）。
-    // PDF は、ページの枠ができるまで待つ（出せなければ、落とした本文で戻す）
-    const pending = translation.body
-      ? translation.content.state === "checking" || translation.content.state === "loading"
-      : original.pending;
-    // 見出しの下のタグも高さに効くので、読み終えるまで待つ
-    if (article === null || !translation.decided(articleId) || !tags.ready(articleId)) return;
-    if (pending) return;
-    untrack(() => {
-      const top = restoreTop;
-      const pdf = original.pdfShown ? restorePdf : null;
-      restoreTop = null;
-      restorePdf = null;
-      if (top === null) {
-        positioned = true;
-        return;
-      }
-      const id = articleId;
-      void tick().then(() => {
-        // 待っている間に別の記事に替えた
-        if (articleId !== id) return;
-        // 読み始めていたら、戻さない
-        if (scrollTopOf(scroller) === 0) {
-          const distance = pdf === null ? null : (pdfView?.distanceTo(pdf, referenceTop()) ?? null);
-          scrollToTop(scroller, distance === null ? top : distance);
-        }
-        positioned = true;
-      });
-    });
+  /**
+   * 読書位置（../lib/article-position.svelte.ts）。本文の高さが決まったら、前に見ていた位置に戻す。
+   * 本文を確かめている間・取っている間は、高さが決まらないので待つ（取れなかったら、要約で戻す）。
+   * PDF は、ページの枠ができるまで待つ（出せなければ、落とした本文で戻す）。見出しの下のタグも高さに
+   * 効くので、読み終えるまで待つ
+   */
+  const position = new ReadingPosition({
+    articleId: () => articleId,
+    settled: () =>
+      article !== null && translation.decided(articleId) && tags.ready(articleId) && !bodyPending(),
+    pdfShown: () => original.pdfShown,
+    pdfReady: () => original.pdf.ready,
+    scrollTop: () => scrollTopOf(scroller),
+    scrollTo: (top) => scrollToTop(scroller, top),
+    pdfPosition: () => pdfView?.position(referenceTop()) ?? null,
+    pdfDistance: (pdf) => pdfView?.distanceTo(pdf, referenceTop()) ?? null,
   });
+  position.connect();
+
+  /** PDF を出していれば、読書位置（何ページ目かと、その中の割合。決定の 8）。位置と一緒に履歴に覚える */
+  export function pdfPosition(): { page: number; offset: number } | null {
+    return position.pdfPosition();
+  }
 
   /** いま見ている位置（px） */
   export function scrollTop(): number {
-    return scrollTopOf(scroller);
+    return position.scrollTop();
   }
 
   /** 出した X の投稿の大きさ。位置と一緒に、履歴の項目に覚える（embeds.md の 5） */
@@ -541,166 +387,53 @@
   export function openOriginal() {
     if (link === null) return;
     window.open(link, "_blank", "noopener,noreferrer");
-    if (article !== null) viewTracker.linkOpened(article.id, "original", link);
+    if (article !== null) viewing.originalOpened(article.id, link);
   }
 
-  /**
-   * 見出しのリンク（元の記事）と本文の中のリンク（X の投稿、YouTube の動画、Speaker Deck のスライドを開くリンクを含む）を開いたことを
-   * 積む（docs/decisions/activity.md の 6）。主ボタンと修飾キー付きのクリック、キーボードで開く操作は
-   * click、中ボタンは auxclick で拾う。右クリックのメニューから開いたときは分からないので積まない
-   */
-  function linkActivity(event: MouseEvent) {
-    if (event.type === "auxclick" && event.button !== 1) return;
-    if (event.type === "click" && event.button !== 0) return;
-    const target = event.target instanceof Element ? event.target : null;
-    const anchor = target?.closest("a[href]");
-    if (!(anchor instanceof HTMLAnchorElement) || article === null) return;
-    const kind =
-      anchor.classList.contains("original-title") || anchor.classList.contains("original-link")
-        ? "original"
-        : // PDF の中のリンクも、本文のリンクとして記録する（docs/decisions/pdf.md の 5）
-          anchor.closest(".body, .pdf-pages") !== null
-          ? "body"
-          : null;
-    if (kind !== null) viewTracker.linkOpened(article.id, kind, anchor.href);
-  }
-  $effect(() => {
-    const element = scroller;
-    if (element === undefined || element === null) return;
-    // 本文の部品が伝わりを止めても拾えるように、捕まえる段で聞く
-    const options = { capture: true, passive: true } as const;
-    element.addEventListener("click", linkActivity, options);
-    element.addEventListener("auxclick", linkActivity, options);
-    return () => {
-      element.removeEventListener("click", linkActivity, options);
-      element.removeEventListener("auxclick", linkActivity, options);
-    };
-  });
-
-  /**
-   * 指で記事を横にスワイプする。割り当ては設定で変えられる（既定は、右へスワイプすると一覧に
-   * 戻る。左は何もしない）。縦に読み進める動きや、文字を選ぶ動きと取り違えないように、
-   * はっきり横に動かし始めたときだけにする。
-   *
-   * 記事は指に付いて横に動き、離したら、外へ流して操作するか、元の位置へ戻す。戻る動きでは、
-   * 狭い画面なら記事の後ろに一覧を見せる（onpeek）。次・前の記事へは、外へ流したあと、
-   * 次の記事を反対の側から入れる。保存の切り替えと元のサイトを開く操作では、記事を少しだけ
-   * 動かして、空いたところに何をするかを出す。離したら、操作して元の位置へ戻す
-   */
-
-  /** 記事を、指で横に動かしている分（px） */
-  let dragX = $state(0);
-  /** 指で動かしている最中（動きを付けず、指にそのまま付いていく） */
-  let dragging = $state(false);
-  /** 指を離したあとの動きの最中（その間は、次のスワイプを受けない） */
-  let settling = $state(false);
-  /** 記事を、元の位置からずらしている */
-  const moved = $derived(dragX !== 0 || settling);
-  /** 記事を開いたまま行う操作を、スワイプで空いたところに出す */
-  let swipeHint = $state<"star" | "open" | null>(null);
-
-  /** 外へ流す・元に戻す時間（ミリ秒）。CSS の transition と揃える */
+  /** 外へ流す・元に戻す時間（ミリ秒）。下の CSS の transition（0.22s）と揃える */
   const SLIDE = 220;
-  /** iPhone と iPad のホーム画面のアプリでは、左端の帯から始めた指を OS の「戻る」に任せる */
-  const homeScreenApp = isAppleHomeScreenApp(navigator);
 
-  interface Gesture {
-    target: Element;
-    articleId: string;
-    /** 途中で設定が同期されても、出したヒントと実行する操作をそろえる */
-    articleLeft: ArticleSwipe;
-    articleRight: ArticleSwipe;
-    /** 指の動き（横か縦か、動かした量、速さ） */
-    motion: ArticleSwipeMotion;
-    /** 記事の後ろに一覧を見せている */
-    peeking: boolean;
-  }
-  let gesture: Gesture | null = null;
-
-  /** その向き（dx が正なら右へ）のスワイプに割り当てた操作 */
-  function actionFor(dx: number, current: Gesture): ArticleSwipe {
-    const action = dx < 0 ? current.articleLeft : current.articleRight;
-    // 一覧を持たない記事の画面には、前後の記事がない
-    if (standalone && (action === "next" || action === "previous")) return "none";
-    // 途中で記事が替わった場合も、スワイプを始めた記事以外のリンクを開かない
-    if (
-      action === "open" &&
-      (link === null || articleId !== current.articleId || article?.id !== current.articleId)
-    ) {
-      return "none";
-    }
-    return action;
-  }
-
-  function startPeek(current: Gesture) {
-    if (current.peeking) return;
-    current.peeking = true;
-    onpeek(true);
-  }
-
-  function onTouchStart(event: TouchEvent) {
-    // 2 本目の指が触れた（拡大など）ときは、動かしていた記事を元に戻す
-    abandon();
-    const touch = singleTouch(event);
-    const target = event.target;
-    if (
-      touch === null ||
-      settling ||
-      article === null ||
-      !(target instanceof Element) ||
-      leavesToSystemBack(touch.clientX, homeScreenApp) ||
-      startsInSideScroller(target) ||
+  /**
+   * 指で記事を横にスワイプする（../lib/article-swipe.svelte.ts。しきい値と判定は ../lib/gestures.ts）。
+   * ここは、記事をずらした量と、空いたところに出す操作を出すだけ
+   */
+  const swipe = new ArticleSwipeController({
+    articleId: () => articleId,
+    article: () => article,
+    link: () => link,
+    standalone: () => standalone,
+    swipes: () => prefs.value.swipes,
+    // iPhone と iPad のホーム画面のアプリでは、左端の帯から始めた指を OS の「戻る」に任せる
+    homeScreenApp: isAppleHomeScreenApp(navigator),
+    canStart: (target) =>
+      target instanceof Element &&
+      !startsInSideScroller(target) &&
       // PDF をピンチで拡大している間は、横のスワイプで記事を移らない（docs/decisions/pdf.md の 5）
-      (original.pdfShown && (window.visualViewport?.scale ?? 1) > 1)
-    )
-      return;
-
-    const { articleLeft, articleRight } = prefs.value.swipes;
-    gesture = {
-      target,
-      articleId: article.id,
-      articleLeft,
-      articleRight,
-      motion: new ArticleSwipeMotion(touch, event.timeStamp),
-      peeking: false,
-    };
-    // 全文が届いて要約が外れても、その指のイベントは触れ始めた要素に届く
-    target.addEventListener("touchmove", onTouchMove, { passive: false });
-    target.addEventListener("touchend", onTouchEnd);
-    target.addEventListener("touchcancel", abandon);
-  }
-
-  /** 横に動かしている間は、ページを縦に動かさない（そのため、受け身でない listener で受ける） */
-  function onTouchMove(event: Event) {
-    if (!(event instanceof TouchEvent)) return;
-    const current = gesture;
-    if (current === null) return;
-    const move = current.motion.move(
-      event,
-      (dx) => !selectingText() && actionFor(dx, current) !== "none",
-    );
-    if (move === null) return;
-    if (move.began) dragging = true;
-    event.preventDefault();
-    const action = actionFor(move.dx, current);
-    if (action === "back") startPeek(current);
-    swipeHint = action === "star" || action === "open" ? action : null;
-    // 何も割り当てていない向きには、ほとんど動かさない（手ごたえだけ）
-    dragX = articleDragX(move.dx, action !== "none", swipeHint !== null);
-  }
-
-  /** 本文の文字を選んでいる（選ぶ動きを、スワイプと取り違えない） */
-  function selectingText(): boolean {
-    return getSelection()?.isCollapsed === false;
-  }
+      !(original.pdfShown && (window.visualViewport?.scale ?? 1) > 1),
+    selectingText: () => getSelection()?.isCollapsed === false,
+    width: () => scroller?.clientWidth || window.innerWidth,
+    reflow: () => void scroller?.getBoundingClientRect(),
+    reducedMotion,
+    slideMs: SLIDE,
+    peek: (on) => onpeek(on),
+    step: (delta) => onstep(delta),
+    back: () => router.openArticle(null),
+    openOriginal,
+    star: () => {
+      const on = article?.starredAt === null;
+      void toggle("starredAt");
+      showNotice(on ? "Saved に入れました。" : "Saved から外しました。");
+    },
+  });
+  onDestroy(() => swipe.destroy());
 
   /**
    * 本文の中の、横に動かせるところ（幅の広い表、長い行のコード）から始まった動きか。そこでの
    * 横の動きは、中身を動かすためのものなので、記事のスワイプとして扱わない
    */
-  function startsInSideScroller(target: EventTarget | null): boolean {
+  function startsInSideScroller(target: Element): boolean {
     for (
-      let element = target instanceof Element ? target : null;
+      let element: Element | null = target;
       element !== null && element !== scroller;
       element = element.parentElement
     ) {
@@ -710,124 +443,6 @@
     }
     return false;
   }
-
-  function onTouchEnd(event: Event) {
-    if (!(event instanceof TouchEvent)) return;
-    const current = takeGesture();
-    if (current === null) return;
-    // 動かす途中を受け取らないまま離した（すばやくはじいた）なら、ここで向きを確かめる
-    const release = current.motion.end(event, selectingText);
-    if (release === null) return;
-    const { dx } = release;
-    const action = actionFor(dx, current);
-    if (action === "none" || !release.reached) {
-      void settleBack(current.peeking);
-      return;
-    }
-    if (action === "star") {
-      void star(current.peeking);
-      return;
-    }
-    if (action === "open") {
-      // 新しいタブは、指を離したイベントの中で開く
-      openOriginal();
-      if (current.peeking) onpeek(false);
-      void settleBack(false);
-      return;
-    }
-    if (action === "back") startPeek(current);
-    void complete(action, dx < 0 ? -1 : 1, current.peeking);
-  }
-
-  function takeGesture() {
-    const current = gesture;
-    gesture = null;
-    current?.target.removeEventListener("touchmove", onTouchMove);
-    current?.target.removeEventListener("touchend", onTouchEnd);
-    current?.target.removeEventListener("touchcancel", abandon);
-    return current;
-  }
-
-  function abandon() {
-    const current = takeGesture();
-    if (current?.motion.dragging === true) void settleBack(current.peeking);
-  }
-
-  /** 記事を x まで、動きを付けて動かす。動き終わったら返る */
-  function slide(x: number): Promise<void> {
-    dragging = false;
-    dragX = x;
-    return new Promise((resolve) => setTimeout(resolve, reducedMotion() ? 0 : SLIDE));
-  }
-
-  /** 記事を x に、動きを付けずに置く（次に slide したときに、そこから動くように） */
-  async function place(x: number) {
-    dragging = true;
-    dragX = x;
-    await tick();
-    // 置いた位置を、いったん描画の計算に乗せる（でないと、次の動きがここから始まらない）
-    scroller?.getBoundingClientRect();
-  }
-
-  /** 足りないところで離した。元の位置に戻す */
-  async function settleBack(peeking: boolean) {
-    if (dragX === 0 && !peeking) {
-      dragging = false;
-      swipeHint = null;
-      return;
-    }
-    settling = true;
-    await slide(0);
-    if (peeking) onpeek(false);
-    settling = false;
-    swipeHint = null;
-  }
-
-  /** 保存を切り替えるところまで動かして離した。切り替えてから、元の位置に戻す */
-  async function star(peeking: boolean) {
-    settling = true;
-    if (peeking) onpeek(false);
-    const on = article?.starredAt === null;
-    void toggle("starredAt");
-    showNotice(on ? "Saved に入れました。" : "Saved から外しました。");
-    await slide(0);
-    settling = false;
-    swipeHint = null;
-  }
-
-  /** 操作するところまで動かして離した。記事を外へ流してから、操作する */
-  async function complete(
-    action: "back" | "next" | "previous",
-    direction: 1 | -1,
-    peeking: boolean,
-  ) {
-    settling = true;
-    swipeHint = null;
-    const from = articleId;
-    const width = scroller?.clientWidth || window.innerWidth;
-    await slide(direction * width);
-    if (articleId !== from) {
-      // 動いている間に、ほかの操作（ブラウザーの戻る、キーボード）で記事が替わった。
-      // スワイプの操作はやめ、記事を元の位置に置く
-      if (peeking) onpeek(false);
-      await place(0);
-    } else if (action === "back") {
-      // 後ろに見せていた一覧は、Reader が、一覧に戻ったところで元に戻す
-      router.openArticle(null);
-      await place(0);
-    } else {
-      if (peeking) onpeek(false);
-      await onstep(action === "next" ? 1 : -1);
-      if (articleId !== from) {
-        // 次の記事は、反対の側から入れる
-        await place(-direction * width);
-      }
-      await slide(0);
-    }
-    settling = false;
-  }
-
-  onDestroy(takeGesture);
 
   /** 共有したときなどの、少しの間出す知らせ */
   let notice = $state<string | null>(null);
@@ -916,27 +531,6 @@
 
   /** 記事の URL は、http ／ https のものだけをリンクにする（記事のデータは信頼できない） */
   const link = $derived(article === null ? null : toSafeHttpUrl(article.url));
-  // 元の言語と翻訳の状態の枠。Translated なら、訳したモデルと思考量の枠を足す（docs/decisions/translation.md
-  // の 1）。出している本文ではなく、届いた翻訳（手元の DB）から出す
-  const translationChips = $derived(
-    article === null ? null : articleTranslationLabel(article.translation),
-  );
-  // 訳せなかった理由の文（決定の 1）。頼んだ印のある間は、状態が translating なので出さない
-  const failureText = $derived(
-    article === null ? null : translationFailureText(article.translation),
-  );
-
-  const feedHref = $derived(
-    article === null ? "/" : viewHref({ kind: "feed", id: article.feedId }),
-  );
-
-  /**
-   * 要約を出すか。本文が出せる間は出さない。本文のある記事で、手元を確かめている間（すぐ終わる）も
-   * 出さない（要約が一瞬出て、本文に替わらないように）
-   */
-  const showSummary = $derived(
-    original.state !== "ready" && !(original.state === "checking" && article?.hasContent === true),
-  );
 
   /** 要約は、空行で段落に分けて出す（HTML としては出さない） */
   const toParagraphs = (summary: string | null | undefined) =>
@@ -951,280 +545,56 @@
   );
 </script>
 
-<svelte:document onvisibilitychange={() => (visible = document.visibilityState === "visible")} />
-
 <article
   class="article-view"
   class:scope-checking={scopeChecking && articleId !== null}
   inert={scopeChecking && articleId !== null}
   aria-live="polite"
   bind:this={scroller}
-  ontouchstart={onTouchStart}
-  class:moved
-  class:dragging
-  class:swipe-in-place={swipeHint !== null}
-  style:--drag={`${dragX}px`}
+  ontouchstart={(event) => swipe.start(event)}
+  class:moved={swipe.moved}
+  class:dragging={swipe.dragging}
+  class:swipe-in-place={swipe.swipeHint !== null}
+  style:--drag={`${swipe.dragX}px`}
 >
   {#if article !== null}
-    {#if swipeHint !== null}
-      <div
-        class="swipe-hint"
-        class:armed={articleSwipeArmed(dragX)}
-        class:end={dragX < 0}
-        style:opacity={articleSwipeProgress(dragX)}
-        aria-hidden="true"
-      >
-        <span>
-          {#if swipeHint === "open"}
-            <Icon name="external" />
-            Open original
-          {:else}
-            <Icon name="bookmark" filled={article.starredAt === null} />
-            {article.starredAt === null ? "Save" : "Unsave"}
-          {/if}
-        </span>
-      </div>
+    {#if swipe.swipeHint !== null}
+      <ArticleSwipeHint
+        hint={swipe.swipeHint}
+        dragX={swipe.dragX}
+        starred={article.starredAt !== null}
+      />
     {/if}
-    <div class="toolbar" bind:offsetHeight={toolbarHeight}>
-      <button
-        type="button"
-        class="icon-button back"
-        aria-label="Back"
-        title="Back (Esc)"
-        onclick={() => router.openArticle(null)}
-      >
-        <Icon name="arrowLeft" />
-      </button>
-      <button
-        type="button"
-        class="icon-button close"
-        aria-label="Close"
-        title="Close (Esc)"
-        onclick={() => router.openArticle(null)}
-      >
-        <Icon name="close" />
-      </button>
-      {#if !standalone}
-        <button
-          type="button"
-          class="icon-button"
-          aria-label="Previous"
-          title="Previous (k)"
-          onclick={() => onstep(-1)}
-        >
-          <Icon name="arrowUp" />
-        </button>
-        <button
-          type="button"
-          class="icon-button"
-          aria-label="Next"
-          title="Next (j)"
-          onclick={() => onstep(1)}
-        >
-          <Icon name="arrowDown" />
-        </button>
-      {/if}
-      <span class="spacer"
-        >{#if saveError !== null}
-          <span class="error" role="alert">{saveError}</span>
-        {:else if notice !== null}
-          <span class="notice" role="status">{notice}</span>
-        {/if}</span
-      >
-      <button
-        type="button"
-        class="icon-button save"
-        aria-pressed={article.starredAt !== null}
-        aria-label={article.starredAt === null ? "Save" : "Unsave"}
-        title={article.starredAt === null ? "Save (s)" : "Unsave (s)"}
-        onclick={() => toggle("starredAt")}
-      >
-        <Icon name="bookmark" filled={article.starredAt !== null} />
-      </button>
-      {#if link !== null}
-        <button type="button" class="icon-button" aria-label="Share" title="Share" onclick={share}>
-          <Icon name="share" />
-        </button>
-      {/if}
-      <!-- リンクや全文がなくても、翻訳の切り替えやサイドバーを開く操作があれば出す -->
-      {#if link !== null ||
+    <ArticleToolbar
+      bind:height={toolbarHeight}
+      starred={article.starredAt !== null}
+      {standalone}
+      canShare={link !== null}
+      canOpenActions={link !== null ||
         original.hasPageContent ||
         translation.opened !== null ||
         workspaceMenuAvailable}
-        <button
-          type="button"
-          class="icon-button"
-          aria-label="More actions"
-          title="More actions"
-          aria-haspopup="dialog"
-          aria-expanded={actionsOpen}
-          onclick={() => (actionsOpen = true)}
-        >
-          <Icon name="more" />
-        </button>
-      {/if}
-    </div>
+      {actionsOpen}
+      {saveError}
+      {notice}
+      {onstep}
+      ontogglestar={() => toggle("starredAt")}
+      onshare={share}
+      onactions={() => (actionsOpen = true)}
+    />
 
     {#key articleId}
       <div class="content" class:fade-in={fadeIn} tabindex="-1" bind:this={contentElement}>
-        <header>
-          <p class="meta">
-            <a class="feed" href={feedHref} onclick={(e) => handleLink(e, feedHref)}>
-              {reader.feedTitle(article.feedId)}
-            </a>
-          </p>
-          <h1>
-            {#if link !== null}
-              <a
-                class="original-title"
-                href={link}
-                target="_blank"
-                rel="noopener noreferrer"
-                title="Open original (v)"
-              >
-                {translation.heading ?? "(Untitled)"}
-                <Icon name="external" />
-              </a>
-            {:else}
-              {translation.heading ?? "(Untitled)"}
-            {/if}
-          </h1>
-          <p class="meta">
-            <time datetime={new Date(article.publishedAt).toISOString()}>
-              {formatDateTime(article.publishedAt)}
-            </time>
-            {#if article.author !== null}
-              <span>・ {article.author}</span>
-            {/if}
-            {#if translationChips !== null}
-              <!-- 枠で分かれるので、区切りの「・」は付けない。入りきらなければ、ラベルごと次の行に送る -->
-              <TranslationLabel chips={translationChips} />
-            {/if}
-            {#if translation.canTranslate}
-              <!-- 訳文のない記事を、押したときだけ訳してもらう（ラベルのすぐ横。決定の 4） -->
-              <button
-                type="button"
-                class="translate"
-                disabled={translation.translating || !online}
-                title={online ? "Translate (t)" : "オフラインのときは訳してもらえません"}
-                onclick={() => translation.translate()}
-              >
-                Translate
-              </button>
-            {/if}
-          </p>
-          {#if tags.all.length > 0}
-            <!-- 付いているタグと、タグの窓を開くボタン。タグがなければ何も出さない（決定の 5） -->
-            <div class="tags-row">
-              {#if tags.attached.length > 0}
-                <ul class="tags" aria-label="Tags">
-                  {#each tags.attached as tag (tag.tagId)}
-                    <li>
-                      <span>{tag.name}</span>
-                      <button
-                        type="button"
-                        class="remove-tag"
-                        aria-label={`Remove ${tag.name}`}
-                        title="Remove tag"
-                        onclick={() => tags.change(tag.tagId, "off")}
-                      >
-                        <Icon name="close" />
-                      </button>
-                    </li>
-                  {/each}
-                </ul>
-              {/if}
-              <button
-                type="button"
-                class="icon-button edit-tags"
-                aria-label="Edit tags"
-                title="Edit tags"
-                aria-haspopup="dialog"
-                aria-expanded={tags.dialogOpen}
-                onclick={() => (tags.dialogOpen = true)}
-              >
-                <Icon name="tag" />
-              </button>
-            </div>
-          {/if}
-          {#if translation.error !== null}
-            <p class="content-note" role="alert">{translation.error}</p>
-          {:else if article.translationRequest === "failed" &&
-            !translation.translating &&
-            failureText === null}
-            <!-- 訳し直しの失敗では、もとの訳文（translated）に戻っている。その場の翻訳で理由が
-              届いていれば、下の理由の文だけを出す（決定の 6。同じことを 2 つ出さない） -->
-            <p class="content-note" role="alert">
-              {article.translation?.status === "translated"
-                ? RETRANSLATION_FAILED
-                : TRANSLATION_FAILED}
-            </p>
-          {/if}
-          {#if failureText !== null}
-            <!-- 訳せなかった理由（決定の 1）。この端末で頼んで訳せなかったときは、知らせる -->
-            <p
-              class="content-note translation-failure"
-              role={article.translationRequest === "failed" ? "alert" : null}
-            >
-              {failureText}
-            </p>
-          {/if}
-        </header>
-        {#if translation.body}
-          <!-- 訳した本文。取っている間と手元にないときは、訳した要約を出す（決定の 3） -->
-          {#if translation.content.content !== null}
-            <ArticleBody nodes={translation.content.content.nodes} />
-          {:else if translation.content.state !== "checking"}
-            {#each translatedParagraphs as text, index (index)}
-              <p class="summary">{text}</p>
-            {/each}
-            {#if translation.content.state === "unavailable"}
-              <p class="content-note" role="status">訳した本文は、sendo につながったら読めます。</p>
-            {/if}
-          {/if}
-        {:else}
-          {#if original.pageLoading}
-            <p class="content-note" role="status">全文を取得しています…</p>
-          {:else if original.pageNote !== null}
-            <p class="content-note" role="status">{original.pageNote}</p>
-          {:else if original.pdfShown && !original.pdf.ready}
-            <p class="content-note" role="status">PDF を読み込んでいます…</p>
-          {/if}
-          {#if original.pdf.linkNote && link !== null}
-            <p class="content-note" role="status">
-              PDF を表示できませんでした。<a
-                class="original-link"
-                href={link}
-                target="_blank"
-                rel="noopener noreferrer"
-                >元の記事</a
-              >で読めます。
-            </p>
-          {/if}
-          {#if original.pdfShown}
-            {#if original.pdf.view !== null && original.pdf.bytes !== null}
-              <original.pdf.view
-                bind:this={pdfView}
-                data={original.pdf.bytes}
-                onready={() => (original.pdf.ready = true)}
-                onfail={() => original.pdf.viewFailed()}
-              />
-            {/if}
-          {:else if original.content !== null}
-            <ArticleBody nodes={original.content.nodes} />
-          {:else if showSummary}
-            {#each paragraphs as text, index (index)}
-              <p class="summary">{text}</p>
-            {/each}
-            {#if original.state === "unavailable" &&
-              !original.pageLoading &&
-              original.pageNote === null}
-              <p class="content-note" role="status">
-                この記事には本文があります。sendo につながったら読めます。
-              </p>
-            {/if}
-          {/if}
-        {/if}
+        <ArticleHeader {article} {link} {translation} {tags} {online} />
+        <ArticleContent
+          bind:pdfView
+          {translation}
+          {original}
+          {link}
+          hasContent={article.hasContent === true}
+          {paragraphs}
+          {translatedParagraphs}
+        />
       </div>
     {/key}
   {:else if missing}
@@ -1279,91 +649,22 @@
 
   /*
    * 指で横にスワイプしている間と、離したあとに外へ流す・元に戻す間。広い画面では、欄の中で
-   * 中身を動かす（欄の外にははみ出さない）
+   * 中身を動かす（欄の外にははみ出さない）。ツールバー（./article/ArticleToolbar.svelte）も動かすので、
+   * 子は :global で選ぶ
    */
-  .article-view.moved > :not(dialog, .swipe-hint) {
+  .article-view.moved > :global(:not(dialog, .swipe-hint)) {
     transform: translateX(var(--drag));
     transition: transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
   }
 
-  .article-view.dragging > :not(dialog, .swipe-hint) {
+  .article-view.dragging > :global(:not(dialog, .swipe-hint)) {
     transition: none;
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .article-view.moved > :not(dialog, .swipe-hint) {
+    .article-view.moved > :global(:not(dialog, .swipe-hint)) {
       transition: none;
     }
-  }
-
-  /*
-   * 記事を開いたまま行う操作の印。動かない場所（欄の縦の真ん中あたり）に置き、
-   * 記事が動いて空いたところの真ん中に出す
-   */
-  .swipe-hint {
-    position: sticky;
-    top: 0;
-    flex: none;
-    height: 0;
-  }
-
-  .swipe-hint > span {
-    position: absolute;
-    top: 35vh;
-    left: calc(var(--drag) / 2);
-    display: grid;
-    justify-items: center;
-    gap: 0.25rem;
-    color: var(--muted);
-    font-size: 0.8125rem;
-    font-weight: 600;
-    white-space: nowrap;
-    transform: translateX(-50%);
-  }
-
-  .swipe-hint.end > span {
-    left: auto;
-    right: calc(var(--drag) / -2);
-    transform: translateX(50%);
-  }
-
-  .swipe-hint.armed > span {
-    color: var(--accent);
-  }
-
-  .toolbar {
-    position: sticky;
-    top: 0;
-    z-index: 1;
-    display: flex;
-    align-items: center;
-    gap: 0.125rem;
-    min-height: 3.25rem;
-    padding: 0.5rem;
-    border-bottom: 1px solid var(--border);
-    background: var(--background);
-  }
-
-  /* 記事の欄が狭いとき（3 カラムで文字を大きくした、など）は、ボタンが縮んで収まる */
-  .toolbar > :global(.icon-button) {
-    flex: 0 1 auto;
-    min-width: 0;
-  }
-
-  .spacer {
-    flex: 1;
-    min-width: 0;
-    padding: 0 0.5rem;
-    text-align: end;
-  }
-
-  .save[aria-pressed="true"] {
-    color: var(--accent);
-  }
-
-  .notice {
-    color: var(--muted);
-    font-size: 0.875rem;
   }
 
   .content.fade-in {
@@ -1387,143 +688,6 @@
     max-width: 44rem;
     margin: 0 auto;
     padding: 1.75rem 1.5rem calc(4rem + env(safe-area-inset-bottom, 0px));
-  }
-
-  h1 {
-    margin: 0.375rem 0 0.5rem;
-    font-size: 1.625rem;
-    line-height: 1.4;
-    letter-spacing: 0.01em;
-    overflow-wrap: anywhere;
-  }
-
-  .meta {
-    margin: 0;
-    color: var(--muted);
-    font-size: 0.875rem;
-  }
-
-  /* 記事に付いているタグ。名前は文字のまま出す（利用者が付けた名前でも、HTML として扱わない） */
-  .tags-row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.375rem;
-    margin-top: 0.5rem;
-  }
-
-  .tags {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.375rem;
-    min-width: 0;
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-
-  .tags li {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.125rem;
-    min-width: 0;
-    padding: 0.0625rem 0.125rem 0.0625rem 0.5rem;
-    border: 1px solid var(--border-strong);
-    border-radius: 999px;
-    color: var(--muted);
-    font-size: 0.8125rem;
-    overflow-wrap: anywhere;
-  }
-
-  /* 押せる大きさは 24px 以上にする */
-  .remove-tag {
-    display: inline-grid;
-    place-items: center;
-    width: 1.5rem;
-    height: 1.5rem;
-    padding: 0;
-    border: 0;
-    border-radius: 999px;
-    background: none;
-    color: var(--faint);
-    cursor: pointer;
-  }
-
-  .remove-tag:hover {
-    background: var(--hover);
-    color: var(--text);
-  }
-
-  .remove-tag :global(svg) {
-    width: 0.75rem;
-    height: 0.75rem;
-  }
-
-  .edit-tags :global(svg) {
-    width: 1rem;
-    height: 1rem;
-  }
-
-  .feed {
-    color: var(--accent);
-    font-weight: 600;
-    text-decoration: none;
-  }
-
-  .feed:hover {
-    text-decoration: underline;
-  }
-
-  header {
-    margin-bottom: 1.5rem;
-    padding-bottom: 1.25rem;
-    border-bottom: 1px solid var(--border);
-  }
-
-  .summary {
-    margin: 0 0 1.25em;
-    font-size: 1.0625rem;
-    line-height: 1.9;
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-  }
-
-  .content-note {
-    margin: 0 0 1.25em;
-    color: var(--muted);
-    font-size: 0.875rem;
-  }
-
-  /* Translate はラベルの横に、メタと同じ大きさの文字で出す（決定の 4） */
-  .translate {
-    margin-left: 0.375rem;
-    padding: 0;
-    border: 0;
-    background: none;
-    color: var(--accent);
-    font: inherit;
-    cursor: pointer;
-  }
-
-  .translate:disabled {
-    color: var(--faint);
-    cursor: default;
-  }
-
-  .original-title {
-    color: inherit;
-    text-decoration: none;
-  }
-
-  .original-title:hover {
-    text-decoration: underline;
-  }
-
-  .original-title :global(.icon) {
-    display: inline;
-    width: 0.65em;
-    height: 0.65em;
-    color: var(--muted);
   }
 
   .placeholder {
@@ -1551,15 +715,6 @@
     color: var(--faint);
   }
 
-  .error {
-    color: var(--danger);
-    font-size: 0.875rem;
-  }
-
-  .back {
-    display: none;
-  }
-
   @media (max-width: 56rem) {
     /*
      * ページ全体を動かす（docs/decisions/ui.md の 6）。中身が短くても、記事の操作が画面の下に
@@ -1584,7 +739,7 @@
      * 横にはみ出した分は、Reader が切り取る。記事を開いたまま行う操作では、広い画面と同じく中身を動かす
      * （記事の画面は動かさず、空いたところに印を出す）
      */
-    .article-view.moved:not(.swipe-in-place) > :not(dialog) {
+    .article-view.moved:not(.swipe-in-place) > :global(:not(dialog)) {
       transform: none;
       transition: none;
     }
@@ -1599,60 +754,12 @@
       transition: none;
     }
 
-    .back {
-      display: inline-grid;
-    }
-
-    /* 狭い画面では、操作を親指の届く下に置く */
-    .toolbar {
-      order: 2;
-      top: auto;
-      bottom: 0;
-      justify-content: space-between;
-      margin-top: auto;
-      padding: 0.375rem 0.75rem calc(0.375rem + env(safe-area-inset-bottom, 0px));
-      border-top: 1px solid var(--border);
-      border-bottom: 0;
-    }
-
-    .spacer:empty {
-      display: none;
-    }
-
-    /* ボタンは幅を分け合う。文字を大きくしても、狭い画面からはみ出さない */
-    .toolbar {
-      gap: 0;
-    }
-
-    .toolbar > :global(.icon-button) {
-      flex: 1 1 0;
-      width: auto;
-      min-width: 0;
-      max-width: 3.5rem;
-    }
-
-    .close,
     .hint {
       display: none;
     }
 
-    /* 知らせは、下のバーの上に浮かせる */
-    .spacer {
-      position: absolute;
-      right: 0;
-      bottom: 100%;
-      left: 0;
-      padding: 0.375rem 1rem;
-      background: var(--background);
-      text-align: center;
-    }
-
     .content {
       padding-inline: 1.125rem;
-    }
-
-    h1 {
-      font-size: 1.375rem;
     }
   }
 
