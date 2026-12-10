@@ -1,46 +1,11 @@
 <script lang="ts">
+  import { shortcutHelp } from "../lib/shortcuts";
   import Dialog from "./Dialog.svelte";
 
   let { open = $bindable(false) }: { open?: boolean } = $props();
 
-  /** キーボードの操作の一覧（実際の割り当ては routes/Reader.svelte） */
-  const GROUPS: { title: string; keys: [string[], string][] }[] = [
-    {
-      title: "Navigate",
-      keys: [
-        [["j"], "Open next"],
-        [["k"], "Open previous"],
-        [["n"], "Select next"],
-        [["p"], "Select previous"],
-        [["o", "Enter"], "Open selected"],
-        [["Esc"], "Close"],
-      ],
-    },
-    {
-      title: "Actions",
-      keys: [
-        [["m"], "Toggle read"],
-        [["s"], "Save / Unsave"],
-        [["v"], "Open original in new tab"],
-        [["t"], "Translate / switch translation and original"],
-        [["Shift", "A"], "Mark all as read"],
-      ],
-    },
-    {
-      title: "Go to",
-      keys: [
-        [["g", "a"], "All"],
-        [["g", "r"], "Recently Read"],
-        [["g", "s"], "Saved"],
-        [["Shift", "J"], "Next unread feed"],
-        [["Shift", "K"], "Previous unread feed"],
-        [["/"], "Search articles"],
-        [["g", "m"], "Manage feeds"],
-        [["r"], "Sync now"],
-        [["?"], "Show shortcuts"],
-      ],
-    },
-  ];
+  /** キーボードの操作の一覧。lib/shortcuts.ts の表から作る（キーの割り当ても同じ表） */
+  const GROUPS = shortcutHelp();
 </script>
 
 <Dialog bind:open title="Keyboard shortcuts">
@@ -54,7 +19,7 @@
       <section>
         <h3>{group.title}</h3>
         <dl>
-          {#each group.keys as [keys, label] (label)}
+          {#each group.rows as { keys, label } (label)}
             <div>
               <dt>
                 {#each keys as key (key)}
