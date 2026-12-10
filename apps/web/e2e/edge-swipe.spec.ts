@@ -1,5 +1,5 @@
 import { type CDPSession, devices, expect, type Page, test } from "@playwright/test";
-import { SYSTEM_BACK_EDGE } from "../src/lib/home-screen-app";
+import { SYSTEM_BACK_EDGE } from "../src/lib/gestures";
 import { FakeSendo, routeFakeSendo, signIn } from "./fake-sendo";
 
 const { defaultBrowserType: _, ...phone } = devices["Pixel 7"];
