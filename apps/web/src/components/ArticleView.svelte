@@ -440,7 +440,9 @@
     originalNeeded: (id) => void original.load(id),
     viewChanged: () => onviewchange(),
   });
-  // 出す訳文を決める effect は、記事を替える effect のあと、読書位置を戻す effect の前に作る
+  // 出す訳文を決める effect は、記事を替える effect のあと、読書位置を戻す effect の前に作る。テスト
+  // （test/article-view-controllers.svelte.ts）は、この部品と同じ順でつなぐ。記事を替える effect の中の
+  // translation、tags の扱いか、この connect とタグの connect の位置を変えたら、そちらも直す
   translation.connect();
 
   /**

@@ -137,4 +137,25 @@ describe("書き出し", () => {
     expect(exporter.choosing).toBe(false);
     expect(exporter.error).toBeNull();
   });
+
+  test("書き出しの途中で失敗したら、理由を出し、ダウンロードさせず、また押せる", async () => {
+    const { exporter, downloads, request } = setup();
+    const failing = new ArticleExport(
+      {
+        getArticleContent: async () => ({
+          status: "ready",
+          content: { nodes: ["全文"], source: "page" },
+        }),
+      },
+      () => "a",
+      async () => {
+        throw new Error("読めない");
+      },
+    );
+    expect(await failing.download("html", request())).toBe(false);
+    expect(failing.error).toBe("書き出せませんでした。");
+    expect(failing.exporting).toBeNull();
+    expect(downloads).toEqual([]);
+    expect(exporter.exporting).toBeNull();
+  });
 });

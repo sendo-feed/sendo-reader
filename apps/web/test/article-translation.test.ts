@@ -285,3 +285,43 @@ describe("開いたときの訳文と、訳文と原文の切り替え", () => {
     expect(view.translation.heading).toBe("b の訳題 20");
   });
 });
+
+describe("一覧にない記事を開く（通知、Dashboard、検索から）", () => {
+  test("手元の DB を読み終えるまで前の記事を出している間は、前の記事の訳文で決めず、読み終えたら開いた記事の訳文を出す", async () => {
+    const { reader, view } = await opened([translated("a", 10)], "a");
+    view.articleId = "c";
+    await settle();
+    // 前の記事を出したまま。開いた記事の訳文はまだ決めない
+    expect(view.article?.id).toBe("a");
+    expect(view.translation.decided("c")).toBe(false);
+    expect(view.translation.opened).toBeNull();
+    expect(view.originalNeeded).toEqual([]);
+
+    view.show(translated("c", 30));
+    await settle();
+    expect(view.translation.decided("c")).toBe(true);
+    expect(view.translation.heading).toBe("c の訳題 30");
+    expect(view.translation.body).toBe(true);
+    expect(reader.requests).toEqual([]);
+  });
+});
+
+describe("戻る・進むで来たとき", () => {
+  test("前に原文を出していたら、原文を出して原文の本文を取り、訳文に戻すと訳した本文を出す", async () => {
+    const reader = fakeReader();
+    const rows = new Map([["a", translated("a", 10)]]);
+    const view = new ArticleViewLike(reader.source, (id) => rows.get(id) ?? null);
+    views.push(view);
+    view.enteredOriginal = true;
+    view.articleId = "a";
+    await settle();
+    expect(view.translation.showingOriginal()).toBe(true);
+    expect(view.translation.heading).toBe("a の原題");
+    expect(view.originalNeeded).toEqual(["a"]);
+
+    view.translation.toggle();
+    await settle();
+    expect(view.translation.body).toBe(true);
+    expect(view.translation.content.content?.nodes).toEqual(["a の訳した本文 10"]);
+  });
+});

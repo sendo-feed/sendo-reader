@@ -19,6 +19,8 @@ export class ArticleViewLike {
   online = $state(true);
   /** 手元のタグか記事のタグが変わるたびに替わる値（reader.tagsVersion） */
   tagsVersion = $state(0);
+  /** 次に開く記事は、戻る・進むで来て、前に原文を出していた（router.takeArticle の original） */
+  enteredOriginal = false;
   readonly translation: ArticleTranslation;
   readonly tags: ArticleTags;
   /** 原文の本文を取り始めた記事（順に） */
@@ -53,7 +55,15 @@ export class ArticleViewLike {
         untrack(() => {
           this.translation.open();
           this.tags.open();
-          this.article = id === null ? null : listed(id);
+          if (id === null) {
+            this.article = null;
+            return;
+          }
+          // 一覧にある記事は、手元の DB を待たずにすぐ出す。一覧になければ、読み終えるまで前の記事を残す
+          const found = listed(id);
+          if (found !== null) this.article = found;
+          // 戻る・進むで来たときは、前に出していた方（訳文か原文）に戻す
+          this.translation.showOriginal = this.enteredOriginal;
         });
       });
       this.translation.connect();

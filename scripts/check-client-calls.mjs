@@ -52,7 +52,7 @@ const READER = String.raw`(?:(?<![\w$])reader|(?<![\w$])useReader${GAP}(?:\?\.${
 // 括弧で包んだもの：(reader)、(reader as ReaderState)、(reader!)
 const BASE = String.raw`(?:${READER}|\(${GAP}${READER}[^()]*\))(?![\w$])`;
 // 後ろに付く ! （reader!.client）
-const BANG = String.raw`${GAP}(?:!${GAP})?`;
+const BANG = `${GAP}(?:!${GAP})?`;
 const CLIENT_CALL = new RegExp(
   [
     // reader.client、reader?.client、reader!.client、(reader as T).client、useReader().client

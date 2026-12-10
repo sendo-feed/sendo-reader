@@ -241,3 +241,21 @@ describe("記事のタグの付け外し", () => {
     expect(view.tags.ready("a")).toBe(true);
   });
 });
+
+describe("タグを読めなかったとき", () => {
+  test("読めなくても、読み終えたことにして何も並べない（読書位置を戻すのを止めない）", async () => {
+    const db = localDb({ a: [tag("t1", true)] });
+    const failing = {
+      ...db.source,
+      listArticleTags: async (): Promise<ArticleTagView[]> => {
+        throw new Error("読めない");
+      },
+    };
+    const view = new ArticleViewLike(failing, (id) => article(id));
+    views.push(view);
+    view.articleId = "a";
+    await settle();
+    expect(view.tags.ready("a")).toBe(true);
+    expect(view.tags.all).toEqual([]);
+  });
+});
