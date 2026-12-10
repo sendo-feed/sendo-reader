@@ -319,8 +319,8 @@ test("ログアウトすると、この端末の登録を外し、出ている�
   await openNotifications(page);
   await turnOnButton(page).click();
   await expect(page.getByText("この端末で通知を受けています。")).toBeVisible();
-  await deliverPush(context, page, bellPush("article-1", "Publickey", "前の人の記事"));
-  await expect.poll(async () => (await shownNotifications(page)).length).toBe(1);
+  await deliverShownPush(context, page, bellPush("article-1", "Publickey", "前の人の記事"));
+  expect(await shownNotifications(page)).toHaveLength(1);
 
   await page.goto("/");
   await page.getByRole("button", { name: "Sign out", exact: true }).click();
@@ -515,16 +515,17 @@ const rememberedTags = (page: Page) =>
   );
 
 /**
- * ベルの通知の push を届け、Service Worker が通知を出し終えるまで待つ（出し終えると tag と時刻を覚える。
- * sw/sw.ts）。出し終える前に getNotifications() を呼ぶと、Chromium はまだ表示に届いていない通知を
- * 「もう出ていない」と見て記録から消すことがあり、そのあとは通知が出ていても 0 件のままになる
- * （Issue #593。Chromium の PlatformNotificationContextImpl は、読み始めた時刻より前に作った通知のうち、
- * 表示の側が出していると答えないものを消す）。出し終えるまでは、通知の一覧を読まない
+ * ベルの通知か管理者への知らせの push を届け、Service Worker が通知を出し終えるまで待つ（出し終えると
+ * tag と時刻を覚える。sw/sw.ts）。出し終える前に getNotifications() を呼ぶと、Chromium はまだ表示に
+ * 届いていない通知を「もう出ていない」と見て記録から消すことがあり、そのあとは通知が出ていても 0 件の
+ * ままになる（Issue #593。Chromium の PlatformNotificationContextImpl は、読み始めた時刻より前に作った
+ * 通知のうち、表示の側が出していると答えないものを消す）。出し終えるまでは、通知の一覧を読まない。
+ * tag を覚えない push（形に合わない中身）は deliverUntaggedShownPush で届ける
  */
 async function deliverShownPush(
   context: BrowserContext,
   page: Page,
-  payload: ReturnType<typeof bellPush>,
+  payload: { notification: { tag: string } },
 ): Promise<void> {
   const before = Date.now();
   await deliverPush(context, page, payload);
@@ -537,6 +538,40 @@ async function deliverShownPush(
       }),
     )
     .toBe(true);
+}
+
+/**
+ * tag を覚えない push（形に合わない中身。Service Worker は「Sendo」とだけ書いた通知を出す）を届け、
+ * 通知を出し終えるまで待つ。覚えた tag では分からないので、Service Worker の registration.showNotification
+ * を、返ったら数を足すもので包んでから届け、数が 1 つ増えるまで待つ（recordOpenWindow と同じく、テストの
+ * 側から動いている Service Worker を包む。sw/sw.ts は変えない）。数が増えるのは showNotification が返った
+ * あとなので、deliverShownPush と同じく、表示を頼み終えるまで通知の一覧を読まない
+ */
+async function deliverUntaggedShownPush(
+  context: BrowserContext,
+  page: Page,
+  payload: unknown,
+): Promise<void> {
+  const worker = await serviceWorker(context);
+  const shownCount = () =>
+    worker.evaluate(() => {
+      const scope = self as unknown as {
+        registration: { showNotification(...args: unknown[]): Promise<void> };
+        e2eShownCount?: number;
+      };
+      if (scope.e2eShownCount === undefined) {
+        scope.e2eShownCount = 0;
+        const original = scope.registration.showNotification.bind(scope.registration);
+        scope.registration.showNotification = async (...args) => {
+          await original(...args);
+          scope.e2eShownCount = (scope.e2eShownCount ?? 0) + 1;
+        };
+      }
+      return scope.e2eShownCount;
+    });
+  const before = await shownCount();
+  await deliverPush(context, page, payload);
+  await expect.poll(shownCount).toBe(before + 1);
 }
 
 /** sendo の決定（notifications.md の 14）の形の push */
@@ -582,20 +617,18 @@ test.describe("push を受けたとき", () => {
     await expect(page.getByRole("button", { name: "Sign out", exact: true })).toBeVisible();
 
     const before = Date.now();
-    await deliverPush(
+    await deliverShownPush(
       context,
       page,
       bellPush("article-1", "Publickey", "<b>Azure</b> の東日本リージョンで障害"),
     );
-    await expect
-      .poll(() => shownNotifications(page))
-      .toEqual([
-        {
-          title: "Publickey",
-          body: "<b>Azure</b> の東日本リージョンで障害",
-          tag: "bell:bell-1:article-1",
-        },
-      ]);
+    expect(await shownNotifications(page)).toEqual([
+      {
+        title: "Publickey",
+        body: "<b>Azure</b> の東日本リージョンで障害",
+        tag: "bell:bell-1:article-1",
+      },
+    ]);
     const remembered = await rememberedTags(page);
     expect(remembered).toEqual([{ tag: "bell:bell-1:article-1", at: expect.any(Number) }]);
     expect((remembered[0] as { at: number }).at).toBeGreaterThanOrEqual(before);
@@ -611,12 +644,10 @@ test.describe("push を受けたとき", () => {
     await page.goto("/");
     await signIn(page);
     await expect(page.getByRole("button", { name: "Sign out", exact: true })).toBeVisible();
-    await deliverPush(context, page, { notification: { title: 1, tag: "bell:b:a" } });
-    await expect
-      .poll(() => shownNotifications(page))
-      .toEqual([{ title: "Sendo", body: "", tag: "" }]);
-    await deliverPush(context, page, "{not json");
-    await expect.poll(async () => (await shownNotifications(page)).length).toBe(2);
+    await deliverUntaggedShownPush(context, page, { notification: { title: 1, tag: "bell:b:a" } });
+    expect(await shownNotifications(page)).toEqual([{ title: "Sendo", body: "", tag: "" }]);
+    await deliverUntaggedShownPush(context, page, "{not json");
+    expect(await shownNotifications(page)).toHaveLength(2);
     expect(await rememberedTags(page)).toEqual([]);
   });
 });
@@ -702,13 +733,13 @@ test.describe("通知を押したとき", () => {
     await signIn(page);
     await expect(page.locator(".article-list").getByText("Rust 1.92 が出た")).toBeVisible();
 
-    await deliverPush(
+    await deliverShownPush(
       context,
       page,
       bellPush(first.id, "Publickey", "Azure の東日本リージョンで障害"),
     );
-    await deliverPush(context, page, bellPush(second.id, "Publickey", "Rust 1.92 が出た"));
-    await expect.poll(async () => (await shownNotifications(page)).length).toBe(2);
+    await deliverShownPush(context, page, bellPush(second.id, "Publickey", "Rust 1.92 が出た"));
+    expect(await shownNotifications(page)).toHaveLength(2);
 
     await clickNotification(context, `bell:bell-1:${first.id}`);
     await expect(page).toHaveURL(new RegExp(`\\?article=${first.id}$`));
@@ -747,12 +778,12 @@ test.describe("通知を押したとき", () => {
       page.getByRole("heading", { name: "Rust 1.92 が出た", exact: true }),
     ).toBeVisible();
 
-    await deliverPush(
+    await deliverShownPush(
       context,
       page,
       bellPush(first.id, "Publickey", "Azure の東日本リージョンで障害"),
     );
-    await expect.poll(async () => (await shownNotifications(page)).length).toBe(1);
+    expect(await shownNotifications(page)).toHaveLength(1);
     await clickNotification(context, `bell:bell-1:${first.id}`);
     await expect(page).toHaveURL(new RegExp(`\\?article=${first.id}$`));
     await expect(
@@ -812,8 +843,8 @@ test.describe("通知を押したとき", () => {
     await page.goto("/settings");
     await signIn(page);
     await expect(page.getByRole("button", { name: "Sign out", exact: true })).toBeVisible();
-    await deliverPush(context, page, bellPush(article.id, "Publickey", "Azure"));
-    await expect.poll(async () => (await shownNotifications(page)).length).toBe(1);
+    await deliverShownPush(context, page, bellPush(article.id, "Publickey", "Azure"));
+    expect(await shownNotifications(page)).toHaveLength(1);
     const openedWindows = await recordOpenWindow(context);
     await clickNotification(context, `bell:bell-1:${article.id}`);
     await expect.poll(async () => (await shownNotifications(page)).length).toBe(0);
@@ -863,8 +894,8 @@ test.describe("通知を押したとき", () => {
     server.onRequest = async (path) => {
       if (path === "GET /sync") await gate;
     };
-    await deliverPush(context, page, bellPush(fresh.id, "Publickey", "通知で届いた記事"));
-    await expect.poll(async () => (await shownNotifications(page)).length).toBe(1);
+    await deliverShownPush(context, page, bellPush(fresh.id, "Publickey", "通知で届いた記事"));
+    expect(await shownNotifications(page)).toHaveLength(1);
     await clickNotification(context, `bell:bell-1:${fresh.id}`);
     await expect(page.getByText("記事を同期しています…")).toBeVisible();
     release();
@@ -875,8 +906,8 @@ test.describe("通知を押したとき", () => {
     server.onRequest = null;
 
     // 受信箱から消えた記事
-    await deliverPush(context, page, bellPush("gone", "Publickey", "消えた記事"));
-    await expect.poll(async () => (await shownNotifications(page)).length).toBe(1);
+    await deliverShownPush(context, page, bellPush("gone", "Publickey", "消えた記事"));
+    expect(await shownNotifications(page)).toHaveLength(1);
     await clickNotification(context, "bell:bell-1:gone");
     await expect(page.getByText("この記事は手元にありません。")).toBeVisible();
     await expect(page).toHaveURL(/\?article=gone$/);
@@ -913,8 +944,8 @@ test.describe("通知を押したとき", () => {
     await dialog.getByRole("button", { name: "Close", exact: true }).click();
     await expect(list.getByText("Hidden article")).toHaveCount(0);
 
-    await deliverPush(context, page, bellPush(hidden.id, "Hidden feed", "Hidden article"));
-    await expect.poll(async () => (await shownNotifications(page)).length).toBe(1);
+    await deliverShownPush(context, page, bellPush(hidden.id, "Hidden feed", "Hidden article"));
+    expect(await shownNotifications(page)).toHaveLength(1);
     await clickNotification(context, `bell:bell-1:${hidden.id}`);
     await expect(
       page.getByText(
@@ -933,8 +964,12 @@ test.describe("通知を押したとき", () => {
     server.onRequest = async (path) => {
       if (path === "GET /sync") await gate;
     };
-    await deliverPush(context, page, bellPush(fresh.id, "Public feed", "Fresh public article"));
-    await expect.poll(async () => (await shownNotifications(page)).length).toBe(1);
+    await deliverShownPush(
+      context,
+      page,
+      bellPush(fresh.id, "Public feed", "Fresh public article"),
+    );
+    expect(await shownNotifications(page)).toHaveLength(1);
     await clickNotification(context, `bell:bell-1:${fresh.id}`);
     await expect(page.getByText("記事を同期しています…")).toBeVisible();
     release();
@@ -1027,8 +1062,12 @@ test.describe("通知を押したとき", () => {
     }, fresh.id);
     await expect(page.getByText("記事を同期しています…")).toBeVisible();
 
-    await deliverPush(context, page, bellPush(fresh.id, "Hidden feed", "Fresh hidden article"));
-    await expect.poll(async () => (await shownNotifications(page)).length).toBe(1);
+    await deliverShownPush(
+      context,
+      page,
+      bellPush(fresh.id, "Hidden feed", "Fresh hidden article"),
+    );
+    expect(await shownNotifications(page)).toHaveLength(1);
     await clickNotification(context, `bell:bell-1:${fresh.id}`);
     await expect.poll(async () => (await shownNotifications(page)).length).toBe(0);
     release();
@@ -1076,8 +1115,8 @@ test.describe("通知から開いた新しい窓", () => {
 
     // 開かせられる画面がないので（Settings）、Service Worker は印を付けた URL を新しい窓で開く
     await page.goto("/settings");
-    await deliverPush(context, page, bellPush(hidden.id, "Hidden feed", "Hidden article"));
-    await expect.poll(async () => (await shownNotifications(page)).length).toBe(1);
+    await deliverShownPush(context, page, bellPush(hidden.id, "Hidden feed", "Hidden article"));
+    expect(await shownNotifications(page)).toHaveLength(1);
     const openedWindows = await recordOpenWindow(context);
     await clickNotification(context, `bell:bell-1:${hidden.id}`);
     await expect.poll(openedWindows).toEqual([`/?article=${hidden.id}&from=notification`]);
@@ -1499,16 +1538,14 @@ test.describe("管理者への知らせを押したとき（docs/decisions/push-
     await signIn(page);
     await expect(page.getByRole("button", { name: "Sign out", exact: true })).toBeVisible();
 
-    await deliverPush(context, page, healthPush("e1", "悪い状態が 20 分続き、危険です"));
-    await expect
-      .poll(() => shownNotifications(page))
-      .toEqual([
-        {
-          title: "Backlog delay · feed-fetch",
-          body: "悪い状態が 20 分続き、危険です",
-          tag: "health:e1",
-        },
-      ]);
+    await deliverShownPush(context, page, healthPush("e1", "悪い状態が 20 分続き、危険です"));
+    expect(await shownNotifications(page)).toEqual([
+      {
+        title: "Backlog delay · feed-fetch",
+        body: "悪い状態が 20 分続き、危険です",
+        tag: "health:e1",
+      },
+    ]);
     expect(await rememberedTags(page)).toEqual([{ tag: "health:e1", at: expect.any(Number) }]);
 
     await clickNotification(context, "health:e1");
@@ -1533,8 +1570,8 @@ test.describe("管理者への知らせを押したとき（docs/decisions/push-
     await page.goto("/settings");
     await signIn(page);
     await expect(page.getByRole("button", { name: "Sign out", exact: true })).toBeVisible();
-    await deliverPush(context, page, healthPush("e1", "危険"));
-    await expect.poll(async () => (await shownNotifications(page)).length).toBe(1);
+    await deliverShownPush(context, page, healthPush("e1", "危険"));
+    expect(await shownNotifications(page)).toHaveLength(1);
     const openedWindows = await recordOpenWindow(context);
     await clickNotification(context, "health:e1");
     await expect.poll(openedWindows).toEqual(["/system"]);
@@ -1557,8 +1594,8 @@ test.describe("管理者への知らせを押したとき（docs/decisions/push-
     // ADMIN_EMAILS を直したあとに届いた知らせを押す
     const historyLength = await page.evaluate(() => history.length);
     server.adminEmails.add(USER.email);
-    await deliverPush(context, page, healthPush("e1", "危険"));
-    await expect.poll(async () => (await shownNotifications(page)).length).toBe(1);
+    await deliverShownPush(context, page, healthPush("e1", "危険"));
+    expect(await shownNotifications(page)).toHaveLength(1);
     await clickNotification(context, "health:e1");
     await expect(main.getByRole("region", { name: "Backlogs" })).toContainText("feed-fetch");
     await expect(main.getByRole("region", { name: "Recent issues" })).toBeVisible();
