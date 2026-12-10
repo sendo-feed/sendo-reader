@@ -116,6 +116,17 @@ describe("部品の $effect の数の検査", () => {
     expect(result.stderr).toContain(`${big}: $effect が 13 個`);
   });
 
+  it("$effect と ( の間に、空白やコメントを挟んでも数える", () => {
+    const result = checkChange((root) =>
+      write(root, {
+        [small]: `${component(8)}<script>$effect/**/(() => {}); $effect .pre(() => {}); $effect
+  .pre(() => {});</script>\n`,
+      }),
+    );
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(`${small}: $effect が 11 個`);
+  });
+
   it("$effect.root と $effect.tracking は数えない", () => {
     const result = checkChange((root) =>
       write(root, {
@@ -202,6 +213,14 @@ describe("部品の $effect の数の検査", () => {
     expect(result.stderr).toContain("決めた数を 8 から 9 に上げた");
   });
 
+  it("ラベルありで、決めた数を上げると通る", () => {
+    const result = checkChange((root) => write(root, { [BUDGET]: budget(9, { [big]: 12 }) }), {
+      label: true,
+    });
+    expect(result.stderr).toBe("");
+    expect(result.status).toBe(0);
+  });
+
   it("ラベルありでも、一覧の値を超えた部品は落ちる", () => {
     const result = checkChange((root) => write(root, { [big]: component(13) }), { label: true });
     expect(result.status).toBe(1);
@@ -235,6 +254,16 @@ describe("部品の $effect の数の検査", () => {
     );
     expect(result.status).toBe(1);
     expect(result.stderr).toContain("limit（8）より大きくする");
+  });
+
+  it("比べる相手のコミット（HEAD^1）を取れていなければ、見つけた超過も出して落ちる", () => {
+    const root = emptyRepository();
+    write(root, { [big]: component(13), [BUDGET]: budget(8, { [big]: 12 }) });
+    commit(root, "only");
+    const result = check(["--root", root, "--base", "HEAD^1"]);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(`${big}: $effect が 13 個`);
+    expect(result.stderr).toContain("比べる相手のコミット（HEAD^1）が見つからない");
   });
 
   it("比べる相手の一覧が読めなければ落ちる", () => {

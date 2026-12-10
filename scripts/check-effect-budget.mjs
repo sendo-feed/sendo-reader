@@ -9,7 +9,7 @@
 // 決めた数（limit）と、それを超えた部品の今の数（files）は、一覧（scripts/effect-budget.json）に書く。
 // 対象は、git が追っているか、追っていない（無視していない）ファイルのうち、apps/web/src の Svelte の
 // 部品（.svelte）。コントローラー（.svelte.ts）は数えない。数えるのは `$effect(` と `$effect.pre(`
-// （`$effect.root` などは数えない）。コメントの中に書いたものも数える。
+// （間の空白とコメントも許す。`$effect.root` などは数えない）。コメントの中に書いたものも数える。
 // 決まりと出し方は、行数のラチェット（scripts/check-size-budget.mjs）とそろえる。
 //
 // 次のとき落とす。
@@ -35,7 +35,9 @@ import { fileURLToPath } from "node:url";
 const BUDGET = "scripts/effect-budget.json";
 const TARGET_DIRS = ["apps/web/src"];
 const TARGET = /\.svelte$/;
-const EFFECT = /\$effect(?:\.pre)?\s*\(/g;
+// `$effect` と `.`、`pre`、`(` の間には、Svelte が通す空白とコメントを許す
+const GAP = String.raw`(?:\s|\/\*[\s\S]*?\*\/|\/\/[^\n]*\n)*`;
+const EFFECT = new RegExp(String.raw`\$effect${GAP}(?:\.${GAP}pre${GAP})?\(`, "g");
 
 function parseArgs(argv) {
   const options = {

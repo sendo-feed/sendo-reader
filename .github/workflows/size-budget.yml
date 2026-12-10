@@ -42,7 +42,7 @@ jobs:
             echo "docs_only=false" >> "$GITHUB_OUTPUT"
           else
             echo "docs_only=true" >> "$GITHUB_OUTPUT"
-            echo "::notice::変わったのは Markdown だけなので、行数の検査を飛ばす"
+            echo "::notice::変わったのは Markdown だけなので、行数と $effect の数の検査を飛ばす"
           fi
 
       # 検査の道具が依存を読み込んだらこの PR で落ちるよう、pnpm と依存を入れずに Node だけで動かす。
@@ -67,8 +67,9 @@ jobs:
 
       # 画面の部品の $effect の数のラチェット（scripts/check-effect-budget.mjs）。一覧を上げるのは、行数と
       # 同じ size-budget-raise のラベルがあるときだけ通す
+      # 行数の検査が落ちても動かし、両方の指摘を一度に出す
       - name: Check effect budget
-        if: steps.changes.outputs.docs_only != 'true'
+        if: ${{ !cancelled() && steps.changes.outputs.docs_only != 'true' }}
         env:
           ALLOW_RAISE: ${{ github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'size-budget-raise') }}
         run: |
