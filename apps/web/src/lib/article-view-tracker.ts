@@ -17,7 +17,7 @@ import type {
  * - 操作のない 10 分で終え、そのあとの操作で新しい閲覧を始める（1）
  *
  * DOM に触れるところ（操作の知らせ、見えているか、どこまで読んだか（本文のかたまりが画面に入ったか））は、
- * 呼び出し側（components/ArticleView.svelte）が渡す。
+ * 呼び出し側（article-viewing.svelte.ts。記事の画面の DOM と出来事をつなぐ）が渡す。
  *
  * 元の記事と本文のリンクを開いたこと（linkOpened）も、閲覧と同じ列で、閲覧のイベント ID を付けて core に
  * 頼む。一覧から元の記事を開いたときは、閲覧なしで routes/Reader.svelte が頼む。

@@ -322,24 +322,31 @@ describe("今のリポジトリの $effect の数", () => {
     expect(result.status).toBe(0);
   });
 
-  it("ArticleView.svelte に $effect を 1 つ足すと落ちる", () => {
-    // 一覧の部品を今のリポジトリから写し、ArticleView.svelte にだけ $effect を足す
+  it("ArticleView.svelte の $effect を決めた数より 1 つ多くすると落ちる", () => {
+    // 一覧の部品と ArticleView.svelte（決めた数以下なので一覧にない）を今のリポジトリから写し、
+    // ArticleView.svelte にだけ、決めた数より 1 つ多くなるまで $effect を足す
     const root = emptyRepository();
     const listed = readFileSync(join(repository, BUDGET), "utf8");
+    const { limit, files: budgetFiles } = JSON.parse(listed) as {
+      limit: number;
+      files: Record<string, number>;
+    };
+    const view = "apps/web/src/components/ArticleView.svelte";
+    expect(Object.keys(budgetFiles)).not.toContain(view);
     const files: Record<string, string> = { [BUDGET]: listed };
-    for (const file of Object.keys(JSON.parse(listed).files)) {
+    for (const file of [...Object.keys(budgetFiles), view]) {
       files[file] = readFileSync(join(repository, file), "utf8");
     }
     write(root, files);
     commit(root, "merged");
-    const view = "apps/web/src/components/ArticleView.svelte";
-    write(root, { [view]: `${files[view]}\n<script>$effect(() => {});</script>\n` });
+    const current = (files[view]?.match(/\$effect\(/g) ?? []).length;
+    expect(current).toBeLessThanOrEqual(limit);
+    const added = "$effect(() => {});".repeat(limit + 1 - current);
+    write(root, { [view]: `${files[view]}\n<script>${added}</script>\n` });
     const result = check(["--root", root, "--base", "HEAD"]);
     expect(result.status).toBe(1);
     expect(result.stderr.trim().split("\n")).toEqual([
-      expect.stringMatching(
-        /^apps\/web\/src\/components\/ArticleView\.svelte: \$effect が \d+ 個で、一覧の値（\d+ 個）を超えた/,
-      ),
+      `${view}: $effect が ${limit + 1} 個で、決めた数（${limit} 個）を超えた。コントローラーに分けて減らす`,
     ]);
   });
 });
