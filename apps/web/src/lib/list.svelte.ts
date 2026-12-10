@@ -5,7 +5,7 @@ import {
   compareArticles,
 } from "@sendo-reader/core";
 import type { ReaderClient } from "@sendo-reader/core/web";
-import { WriteGuard } from "./write-guard";
+import { WriteGuard, type WrittenFields } from "./write-guard";
 
 const PAGE = 50;
 
@@ -17,6 +17,14 @@ function cursorOf(article: Article | undefined): ArticleCursor | undefined {
         publishedAt: article.publishedAt,
         readAt: article.readAt,
       };
+}
+
+/** 読んだ記事のうち、楽観的に書き換えたあとの古いもの（./write-guard.ts）に、書き換えた項目を重ねる */
+function withWritten(rows: Article[], written: (id: string) => WrittenFields | null): Article[] {
+  return rows.map((row) => {
+    const fields = written(row.id);
+    return fields === null ? row : { ...row, ...fields };
+  });
 }
 
 /** 開いている一覧の進み具合（一覧の見出しと左のメニューの輪に出す） */
@@ -34,8 +42,8 @@ export interface ListProgress {
  * 開いている一覧（読む画面に 1 つ）。読み出し、続き、楽観的な更新、前後の記事を受け持ち、一覧の部品、
  * 記事の部品、キーボードの操作が同じものを見る。
  * 手元の DB だけを読むので、ネットワークは待たない。
- * 読み直しの結果は、楽観的に書き換えたあとの古いもの（guard、./write-guard.ts）と、あとに頼んだ読み直しの
- * 結果をもう当てたものは当てない（#583）。
+ * 読み直しの結果のうち、楽観的に書き換えたあとの古いもの（guard、./write-guard.ts）には書き換えた項目を
+ * 重ね、あとに頼んだ読み直しの結果をもう当てた refresh の結果は当てない（#583）。
  */
 export class ArticleListState {
   articles = $state<Article[]>([]);
@@ -150,7 +158,6 @@ export class ArticleListState {
 
   async #load(count: number): Promise<void> {
     const current = ++this.#generation;
-    const ticket = this.guard.begin();
     if (this.#empty) {
       this.#after = undefined;
       this.#articles = [];
@@ -162,21 +169,28 @@ export class ArticleListState {
     const query = this.#query;
     this.loading = true;
     try {
-      const page = await this.#client.listArticles({ ...query, limit: PAGE });
-      let more = page.length === PAGE;
-      while (more && page.length < count && current === this.#generation) {
-        const after = cursorOf(page.at(-1));
-        if (after === undefined) break;
-        const next = await this.#client.listArticles({ ...query, limit: PAGE, after });
-        page.push(...next);
-        more = next.length === PAGE;
-      }
+      const { value: read } = await this.guard.read(
+        async () => {
+          const page = await this.#client.listArticles({ ...query, limit: PAGE });
+          let more = page.length === PAGE;
+          while (more && page.length < count && current === this.#generation) {
+            const after = cursorOf(page.at(-1));
+            if (after === undefined) break;
+            const next = await this.#client.listArticles({ ...query, limit: PAGE, after });
+            page.push(...next);
+            more = next.length === PAGE;
+          }
+          return { page, more };
+        },
+        (read, written) => ({ ...read, page: withWritten(read.page, written) }),
+      );
+      const { page, more } = read;
       // あとから始めた読み出しがある。結果は当てず、そちらが終わるのを待つ（そちらの失敗は、
       // そちらを呼んだ側に返す）
       if (current !== this.#generation) return this.#loading.catch(() => {});
       this.#removed.clear();
       this.#after = cursorOf(page.at(-1));
-      this.#articles = this.#keepWritten(page, ticket);
+      this.#articles = page;
       this.hasMore = more;
       this.fresh = 0;
       this.#loadedQuery = query;
@@ -236,20 +250,28 @@ export class ArticleListState {
       return;
     }
     const current = this.#generation;
-    const ticket = this.guard.begin();
     const requested = this.articles.map((article) => article.id);
     const shown = new Set(requested);
     const boundaryId = this.#after?.id;
-    const [latest, top] = await Promise.all([
-      this.#client.getArticles(
-        boundaryId !== undefined && !shown.has(boundaryId) ? [...requested, boundaryId] : requested,
-        this.#query.workspaceIds,
-      ),
-      // 先頭のページ。出している記事の間や前に、条件に合う記事が加わっていないかを見る
-      this.#client.listArticles({ ...this.#query, limit: PAGE }),
-    ]);
+    const {
+      value: [latest, top],
+      ticket,
+    } = await this.guard.read(
+      () =>
+        Promise.all([
+          this.#client.getArticles(
+            boundaryId !== undefined && !shown.has(boundaryId)
+              ? [...requested, boundaryId]
+              : requested,
+            this.#query.workspaceIds,
+          ),
+          // 先頭のページ。出している記事の間や前に、条件に合う記事が加わっていないかを見る
+          this.#client.listArticles({ ...this.#query, limit: PAGE }),
+        ]),
+      ([rows, first], written) => [withWritten(rows, written), first] as const,
+    );
     if (current !== this.#generation || ticket < this.#refreshed) return;
-    const byId = new Map(this.#keepWritten(latest, ticket).map((article) => [article.id, article]));
+    const byId = new Map(latest.map((article) => [article.id, article]));
     const boundary = this.#after === undefined ? undefined : byId.get(this.#after.id);
     // 同期で手元の既読日時がサーバーの日時に変わったら、続きの境界も合わせる。
     // 未読に戻った・削除された境界は、既読だったときの日時を保つ
@@ -324,14 +346,6 @@ export class ArticleListState {
     return this.articles.find((article) => article.id === id) ?? null;
   }
 
-  /**
-   * ticket で頼んだ読み出しの結果のうち、楽観的に書き換えた記事で古いもの（./write-guard.ts）は、出して
-   * いる記事のままにする
-   */
-  #keepWritten(rows: Article[], ticket: number): Article[] {
-    return rows.map((row) => (this.guard.fresh(row.id, ticket) ? row : (this.find(row.id) ?? row)));
-  }
-
   /** 出している記事を、手元の DB への書き込みを待たずに書き換える（楽観的な更新） */
   patch(id: string, change: Partial<Article>): void {
     this.#articles = this.articles.map((article) =>
@@ -349,7 +363,7 @@ export class ArticleListState {
     const value = on ? Date.now() : null;
     this.patch(article.id, { [field]: value });
     try {
-      await this.guard.write([article.id], () =>
+      await this.guard.write([article.id], { [field]: value }, () =>
         field === "readAt"
           ? this.#client.setRead(article.id, on)
           : this.#client.setStarred(article.id, on),
@@ -391,7 +405,9 @@ export class ArticleListState {
       targets.has(article.id) ? { ...article, readAt } : article,
     );
     try {
-      await this.guard.write(targets, () => this.#client.setReadMany([...targets], true));
+      await this.guard.write(targets, { readAt }, () =>
+        this.#client.setReadMany([...targets], true),
+      );
     } catch (error) {
       this.#articles = this.articles.map((article) =>
         targets.has(article.id) && article.readAt === readAt

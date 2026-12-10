@@ -6,6 +6,12 @@ import { describe, expect, test } from "vitest";
 import { ArticleListState } from "../src/lib/list.svelte";
 import { OpenArticle } from "../src/lib/open-article";
 
+function current(list: ArticleListState): Article {
+  const found = list.find("a");
+  if (found === null) throw new Error("記事がない");
+  return found;
+}
+
 /**
  * 開いた記事（ArticleView）の読み直しと、既読・スターの切り替え（#583）。画面の部品を通さず、ArticleView
  * と同じ順（開く → 読み直す → 押す → 書き終えたら読み直す）で呼び、読み直しと書き込みの終わる順を
@@ -37,15 +43,21 @@ function article(id: string): Article {
 function localDb() {
   const rows = new Map<string, Article>([["a", article("a")]]);
   const reads: (() => void)[] = [];
-  const writes: { finish: () => void; fail: () => void }[] = [];
+  const writes: { commit: () => void; finish: () => void; fail: () => void }[] = [];
   const sent: { field: "readAt" | "starredAt"; on: boolean }[] = [];
   const write = (field: "readAt" | "starredAt") => (id: string, on: boolean) => {
     sent.push({ field, on });
     return new Promise<void>((resolve, reject) => {
+      // core は書き込みのトランザクションの中で「変わった」と知らせるので、知らせ（読み直し）は応答より
+      // 先に届く。commit は DB に当てるだけ、finish は当てて応答する
+      const commit = () => {
+        const row = rows.get(id);
+        if (row !== undefined) rows.set(id, { ...row, [field]: on ? 50 : null });
+      };
       writes.push({
+        commit,
         finish: () => {
-          const row = rows.get(id);
-          if (row !== undefined) rows.set(id, { ...row, [field]: on ? 50 : null });
+          commit();
           resolve();
         },
         fail: () => reject(new Error("書けない")),
@@ -71,10 +83,10 @@ function localDb() {
 }
 
 /** 記事を開いた状態（一覧から開き、読み直しを終えた） */
-async function openedArticle() {
+async function openedArticle(fromList = true) {
   const db = localDb();
   const list = new ArticleListState(db.client);
-  await list.show({});
+  await list.show(fromList ? {} : null);
   let shown: Article | null = list.find("a");
   const view = new OpenArticle(db.client, () => list, {
     get: () => shown,
@@ -87,9 +99,11 @@ async function openedArticle() {
     const found = await view.read("a");
     if (found !== undefined) shown = found;
   };
-  const loading = load();
-  db.reads.shift()?.();
-  await loading;
+  if (fromList) {
+    const loading = load();
+    db.reads.shift()?.();
+    await loading;
+  }
   return { ...db, list, view, load, shown: () => shown };
 }
 
@@ -183,5 +197,52 @@ describe("開いた記事の切り替えと読み直しの順番", () => {
     reads.shift()?.();
     await after;
     expect(shown()?.starredAt).toBeNull();
+  });
+
+  test("広い画面で一覧の行のスターを押す。書き込みの途中に始まった記事の画面の読み直しも、付けた表示を出す", async () => {
+    const { view, load, reads, writes, shown, list } = await openedArticle();
+    const starring = list.toggle(current(list), "starredAt");
+    // 書き込みの知らせで、一覧と記事の画面の読み直しが始まる（応答より先）
+    writes[0]?.commit();
+    const refreshed = list.refresh();
+    const reloaded = load();
+    // 読み直しは書き込みが応答する前に届く
+    reads.shift()?.();
+    reads.shift()?.();
+    await Promise.all([refreshed, reloaded]);
+    expect(list.find("a")?.starredAt).not.toBeNull();
+    expect(shown()?.starredAt).not.toBeNull();
+    writes.shift()?.finish();
+    await starring;
+    // 記事の画面で s を押すと、外す操作になる
+    const unstarring = view.toggle("starredAt");
+    writes.shift()?.finish();
+    await unstarring;
+    expect(shown()?.starredAt).toBeNull();
+    expect(list.find("a")?.starredAt).toBeNull();
+  });
+
+  test("一覧にない記事を開くと、開いた既読の書き込みを待たずに記事を出す。書けなくても記事は出したまま", async () => {
+    const { client, view, load, reads, writes, shown } = await openedArticle(false);
+    // ArticleView と同じく、開いた既読（手元の DB から記事を読んでから書く）と読み直しを一緒に始める
+    const opening = client.getArticle("a").then((found) => {
+      if (found === null) throw new Error("記事がない");
+      return view.markOnOpen(found);
+    });
+    const loading = load();
+    reads.shift()?.();
+    await Promise.resolve();
+    await Promise.resolve();
+    // 開いた既読の書き込みが始まってから、読み直しの結果が届く
+    expect(writes).toHaveLength(1);
+    reads.shift()?.();
+    await loading;
+    // 書き込みの途中でも記事を出し、既読の表示にする
+    expect(shown()?.id).toBe("a");
+    expect(shown()?.readAt).not.toBeNull();
+    writes.shift()?.fail();
+    await expect(opening).rejects.toThrow("書けない");
+    expect(shown()?.id).toBe("a");
+    expect(shown()?.readAt).toBeNull();
   });
 });

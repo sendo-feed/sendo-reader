@@ -473,9 +473,8 @@
       if (id === articleId) unmarkedFor = id;
       return;
     }
-    // 書けなかったら開く前の表示に戻す。書けたら、書いている間に出さなかった読み直しの分を読み直す
+    // 書けなかったら、開く前の表示に戻して投げる
     await opened.markOnOpen(found);
-    if (found.readAt === null && id === articleId) void load(id);
   }
 
   /**
@@ -1017,9 +1016,8 @@
       // （版の違うタブのために代表とやり取りできないときは、読み直しも失敗するので、戻した表示のままにする）
       saveError = "保存できませんでした。";
       void list.refreshAfterFailure();
+      if (articleId === id) await load(id).catch(() => {});
     }
-    // 書いている間に出さなかった読み直しの分を、書き終えた状態で読み直す
-    if (articleId === id) await load(id).catch(() => {});
   }
 
   /** 元の記事を新しいタブで開く（リンクにできる URL のときだけ） */

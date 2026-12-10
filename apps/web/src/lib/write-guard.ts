@@ -1,3 +1,8 @@
+import type { Article } from "@sendo-reader/core";
+
+/** 楽観的に書き換える項目 */
+export type WrittenFields = Partial<Pick<Article, "readAt" | "starredAt">>;
+
 /**
  * 楽観的な更新と、手元の DB の読み直しの順番を見張る（#583）。
  *
@@ -6,39 +11,65 @@
  * 表示を戻してしまう。戻った表示から次の切り替えを決めると、逆の操作になったり、押したいボタンが
  * なくなったりして、最後の操作が sendo に届かない。
  *
- * 読み直しは頼むときに begin() で番号を取り、結果を出す前に fresh() で記事ごとに確かめる。次の結果は
- * その記事について古いので、出さずに楽観的な表示を残す：
+ * 読み直しは read() で包み、結果を出す前に記事ごとに確かめる。次の結果はその記事について
+ * 古いので、書き換えた項目（楽観的な値）を重ねて出す。ほかの項目は読んだものを出す：
  * - 頼んだあとに、その記事を書き換えた（書き込みを始めた、または終えた）
  * - 結果が届いたときに、その記事の書き込みが終わっていない
- * 書き込みを終えたあとに頼んだ読み直しは、書いた内容を読むので出してよい。
+ * 書き込みを終えたあとに頼んだ読み直しは、書いた内容を読むのでそのまま出す。
+ *
+ * 記事ごとの記録は、書き終えて、それより前に頼んだ読み直しが残っていなければ消す（増え続けない）。
  */
 export class WriteGuard {
   /** 読み直しを頼んだ、書き込みを始めた・終えたの通し番号 */
   #seq = 0;
-  /** 記事ごとの、終わっていない書き込みの数と、最後に書き換えた番号 */
-  readonly #articles = new Map<string, { pending: number; changedAt: number }>();
+  /** 結果を待っている読み直しの番号 */
+  readonly #reading = new Set<number>();
+  /** 記事ごとの、終わっていない書き込みの数、最後に書き換えた番号、書き換えた項目 */
+  readonly #articles = new Map<
+    string,
+    { pending: number; changedAt: number; fields: WrittenFields }
+  >();
 
-  /** 読み直しを頼む前に呼ぶ。返した番号を fresh() に渡す */
-  begin(): number {
+  /**
+   * 手元の DB を読み、結果を apply で出す形にする。apply には、記事ごとに重ねる項目を返す written を渡す
+   * （読み終えたところで呼ぶので、その間に記録を消さない）。返す ticket は読み直しを頼んだ順の番号
+   */
+  async read<T, R>(
+    fn: () => Promise<T>,
+    apply: (value: T, written: (id: string) => WrittenFields | null) => R,
+  ): Promise<{ value: R; ticket: number }> {
     this.#seq += 1;
-    return this.#seq;
+    const ticket = this.#seq;
+    this.#reading.add(ticket);
+    try {
+      const value = await fn();
+      return { value: apply(value, (id) => this.#written(id, ticket)), ticket };
+    } finally {
+      this.#reading.delete(ticket);
+      this.#prune();
+    }
   }
 
   /**
-   * 記事を楽観的に書き換えて、手元の DB に書く。書き終えるか失敗するまで、その記事の読み直しの
-   * 結果を出さない
+   * 記事を楽観的に書き換えて（fields）、手元の DB に書く。書き終えるか失敗するまで、その記事の読み直しの
+   * 結果には fields を重ねる
    */
-  async write<T>(ids: Iterable<string>, fn: () => Promise<T>): Promise<T> {
+  async write<T>(ids: Iterable<string>, fields: WrittenFields, fn: () => Promise<T>): Promise<T> {
     const targets = [...new Set(ids)];
     this.#seq += 1;
     for (const id of targets) {
-      const entry = this.#articles.get(id) ?? { pending: 0, changedAt: 0 };
+      const entry = this.#articles.get(id) ?? { pending: 0, changedAt: 0, fields: {} };
       entry.pending += 1;
       entry.changedAt = this.#seq;
+      entry.fields = { ...entry.fields, ...fields };
       this.#articles.set(id, entry);
     }
+    let failed = false;
     try {
       return await fn();
+    } catch (error) {
+      failed = true;
+      throw error;
     } finally {
       this.#seq += 1;
       for (const id of targets) {
@@ -46,13 +77,25 @@ export class WriteGuard {
         if (entry === undefined) continue;
         entry.pending -= 1;
         entry.changedAt = this.#seq;
+        // 書けなかったら、手元の DB は書く前のまま。残った書き込みがなければ、何も重ねない
+        if (failed && entry.pending === 0) entry.fields = {};
       }
+      this.#prune();
     }
   }
 
-  /** begin() で取った番号の読み直しの結果を、その記事に出してよいか */
-  fresh(id: string, ticket: number): boolean {
+  /** ticket の読み直しの結果が、その記事について古ければ、重ねる項目を返す（古くなければ null） */
+  #written(id: string, ticket: number): WrittenFields | null {
     const entry = this.#articles.get(id);
-    return entry === undefined || (entry.pending === 0 && entry.changedAt < ticket);
+    if (entry === undefined || (entry.pending === 0 && entry.changedAt < ticket)) return null;
+    return entry.fields;
+  }
+
+  /** 古い結果を待つ読み直しが残っていない、書き終えた記事の記録を消す */
+  #prune(): void {
+    const oldest = Math.min(...this.#reading);
+    for (const [id, entry] of this.#articles) {
+      if (entry.pending === 0 && entry.changedAt < oldest) this.#articles.delete(id);
+    }
   }
 }

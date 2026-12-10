@@ -7,10 +7,11 @@ import type { ArticleListState } from "./list.svelte";
  *
  * 切り替えは、押したらすぐ記事の表示と一覧を書き換え（楽観的な更新）、手元の DB への書き込みはそのあとに
  * 待つ（docs/decisions/performance.md の操作の反応 100ms）。読み直しの結果は、一覧と同じ見張り
- * （list.guard、./write-guard.ts）で確かめ、古いものは出さない。
- * - 書き込みの前に頼んだ読み直しや、書き込みの途中に届いた結果は、楽観的な表示を戻すので出さない
+ * （list.guard、./write-guard.ts）で確かめる。一覧の側の書き込み（一覧の行のボタン、スクロールの既読）も
+ * 同じ見張りを通るので、どちらで書いても同じに扱う。
+ * - 書き込みの前に頼んだ読み直しや、書き込みの途中に届いた結果には、書き換えた既読・スターを重ねて出す
+ *   （楽観的な表示を戻さない。ほかの項目は読んだものを出すので、書き込みを待たずに記事を出せる）
  * - あとに頼んだ読み直しの結果をもう出していたら、先に頼んだ結果は出さない
- * 出さなかった結果の分は、書き終えたあとに読み直す（呼び出し元が read を呼び直す）。
  */
 
 /** 記事の表示（ArticleView の article）を読み書きする口 */
@@ -38,15 +39,20 @@ export class OpenArticle {
   }
 
   /**
-   * 記事を手元の DB から読む。結果が古ければ（上のとおり）undefined を返し、表示に出さない。
-   * 手元になければ null
+   * 記事を手元の DB から読む（書き込みの途中なら、書き換えた項目を重ねる）。あとに頼んだ読み直しの結果を
+   * もう出していたら undefined を返し、表示に出さない。手元になければ null
    */
   async read(id: string, workspaceIds?: readonly string[]): Promise<Article | null | undefined> {
-    const ticket = this.#list.guard.begin();
-    const found = await this.#client.getArticle(id, workspaceIds);
-    if (ticket < this.#lastShown || !this.#list.guard.fresh(id, ticket)) return undefined;
+    const { value, ticket } = await this.#list.guard.read(
+      () => this.#client.getArticle(id, workspaceIds),
+      (found, written) => {
+        const fields = found === null ? null : written(id);
+        return found === null || fields === null ? found : { ...found, ...fields };
+      },
+    );
+    if (ticket < this.#lastShown) return undefined;
     this.#lastShown = ticket;
-    return found;
+    return value;
   }
 
   /**
@@ -61,7 +67,7 @@ export class OpenArticle {
     this.#shown.set({ ...current, [field]: value });
     this.#list.patch(current.id, { [field]: value });
     try {
-      await this.#list.guard.write([current.id], () =>
+      await this.#list.guard.write([current.id], { [field]: value }, () =>
         field === "readAt"
           ? this.#client.setRead(current.id, on)
           : this.#client.setStarred(current.id, on),
@@ -88,7 +94,7 @@ export class OpenArticle {
     const shown = this.#shown.get();
     if (shown?.id === id) this.#shown.set({ ...shown, readAt });
     try {
-      await this.#list.guard.write([id], () => this.#client.setRead(id, true));
+      await this.#list.guard.write([id], { readAt }, () => this.#client.setRead(id, true));
     } catch (error) {
       this.#list.revert(id, "readAt", readAt, null);
       const after = this.#shown.get();
