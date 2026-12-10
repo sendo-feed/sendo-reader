@@ -109,6 +109,7 @@ Conventional Commits を土台にする。全文は https://github.com/sendo-fee
 - 速さの予算（`docs/decisions/performance.md`）を超える依存を足さない。足す前に `pnpm build && pnpm size` で確かめる
 - `packages/core/src`、`apps/web/src`、`apps/web/sw`、`apps/web/server` の `.ts` と `.svelte` のファイルは、決めた行数（`scripts/size-budget.json`）より大きくしない。超えたら分ける。一覧を上げる `size-budget-raise` のラベルは人間だけが付ける（`scripts/check-size-budget.mjs`）
 - `apps/web/src` の部品（`.svelte`）の `$effect` は、決めた数（`scripts/effect-budget.json`）より多くしない。超えたら処理を `lib/` のコントローラーに分ける。一覧を上げるのは同じ `size-budget-raise` のラベル（`scripts/check-effect-budget.mjs`）
+- `apps/web/src` の `components/`、`routes/` のファイル（部品と `.ts`）から core の窓口（`reader.client`）を直に呼ばない。`lib/` のコントローラーを通す。今呼んでいる部品は一覧（`scripts/client-call-budget.json`）の数より増やさない。一覧を上げるのは同じ `size-budget-raise` のラベル（`scripts/check-client-calls.mjs`）
 - Svelte の `generics="…"` の中に `{` を書かない（Biome が解析に失敗する）。型に名前を付けてから使う
 
 ## テスト

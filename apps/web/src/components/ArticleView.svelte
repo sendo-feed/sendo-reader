@@ -1,15 +1,11 @@
 <script lang="ts">
-  import {
-    type Article,
-    type ArticleContent,
-    type ArticleTagState,
-    type ArticleTagView,
-    createArticlePdfApi,
-    toSafeHttpUrl,
-  } from "@sendo-reader/core";
+  import { type Article, createArticlePdfApi, toSafeHttpUrl } from "@sendo-reader/core";
   import { onDestroy, tick, untrack } from "svelte";
   import { ArticleContentController } from "../lib/article-content.svelte";
+  import { ArticleExport, type ExportFormat } from "../lib/article-export.svelte";
   import { ArticlePdf } from "../lib/article-pdf.svelte";
+  import { ArticleTags } from "../lib/article-tags.svelte";
+  import { ArticleTranslation } from "../lib/article-translation.svelte";
   import {
     ArticleViewTracker,
     depthBlocks,
@@ -19,11 +15,7 @@
   import { useReader } from "../lib/context";
   import { embedOriginFromPage } from "../lib/embed-origin";
   import { EmbedPlayers, setEmbedPlayers } from "../lib/embed-players.svelte";
-  import {
-    describeTranslationError,
-    RETRANSLATION_FAILED,
-    TRANSLATION_FAILED,
-  } from "../lib/errors";
+  import { RETRANSLATION_FAILED, TRANSLATION_FAILED } from "../lib/errors";
   import { formatDateTime } from "../lib/format";
   import {
     ArticleSwipeMotion,
@@ -38,14 +30,14 @@
   import type { ArticleListState } from "../lib/list.svelte";
   import { OpenArticle } from "../lib/open-article";
   import { type ArticleSwipe, prefs } from "../lib/prefs.svelte";
-  import { reloadGuard } from "../lib/reload-guard.svelte";
   import { handleLink, router, viewHref } from "../lib/router.svelte";
-  import { TranslatedContentLoader } from "../lib/translated-content.svelte";
   import { articleTranslationLabel, translationFailureText } from "../lib/translation";
   import { setXPostLoader, XPostLoader } from "../lib/x-post.svelte";
   import type { XPostSize } from "../lib/x-post-size";
   import ArticleBody from "./ArticleBody.svelte";
-  import Dialog from "./Dialog.svelte";
+  import ArticleActions from "./article/ArticleActions.svelte";
+  import ArticleTagsDialog from "./article/ArticleTagsDialog.svelte";
+  import RetranslateDialog from "./article/RetranslateDialog.svelte";
   import Icon from "./Icon.svelte";
   import type PdfView from "./PdfView.svelte";
   import TranslationLabel from "./TranslationLabel.svelte";
@@ -88,8 +80,6 @@
     set: (next) => (article = next),
   });
   let missing = $state(false);
-  /** 記事に付いているタグ（docs/decisions/tags.md の 5）と、それを読んだ記事 */
-  let tags = $state<{ articleId: string; items: ArticleTagView[] } | null>(null);
   /**
    * 手元にない記事を開いたときに、同期を頼んで待っている記事（docs/decisions/push-receive.md の 5）。
    * 頼んだあとに始まった同期が終わるまで「記事を同期しています…」と出す。頼むのは記事ごとに 1 度
@@ -214,7 +204,7 @@
     {
       articleId: () => articleId,
       hasLink: () => link !== null,
-      translatedBody: () => translatedBody,
+      translatedBody: () => translation.body,
       online: () => online,
     },
   );
@@ -224,12 +214,6 @@
   original.connect();
   onDestroy(() => original.destroy());
   let pdfView = $state<ReturnType<typeof PdfView>>();
-
-  /** PDF と抜いた文字の表示を切り替える（More actions） */
-  function togglePdfText() {
-    actionsOpen = false;
-    original.pdf.text = !original.pdf.text;
-  }
 
   /** 線の y（読書位置を測る、画面の上の位置）。狭い画面はページの上、広い画面は欄の上 */
   const referenceTop = () => (layout.pageScroll ? 0 : (scroller?.getBoundingClientRect().top ?? 0));
@@ -246,7 +230,7 @@
     const retry = () => {
       if (articleId === null) return;
       // 原文を出している間も取り直す（訳文に戻したときに、取れなかったままにしない）
-      translated.reconnected();
+      translation.reconnected();
       original.reconnected();
     };
     window.addEventListener("online", retry);
@@ -286,20 +270,12 @@
       shownId = id;
       saveError = null;
       actionsOpen = false;
-      choosingFormat = false;
-      exportError = null;
+      exporter.open();
       original.open(id);
       positioned = false;
       xPosts?.reset();
-      openedTranslation = null;
-      translationFor = null;
-      translated.clear();
-      originalStarted = false;
-      showOriginal = false;
-      requested = null;
-      retranslateConfirmOpen = false;
-      tagsOpen = false;
-      translateError = null;
+      translation.open();
+      tags.open();
       syncingFor = null;
       syncRequestedFor = null;
       unmarkedFor = null;
@@ -320,7 +296,7 @@
         restoreTop = entered?.top ?? null;
         restorePdf = entered?.pdf ?? null;
         // 読み込み直したときや、戻る・進むで来たときは、前に出していた方（訳文か原文）に戻す
-        showOriginal = entered?.original === true;
+        translation.showOriginal = entered?.original === true;
         // 前に出した X の投稿の大きさ。位置を戻す前に、その高さの枠を取る（embeds.md の 5）
         xPosts?.restore(entered?.xPosts ?? []);
         // 書けなかったら、開く前の表示に戻し、手元の DB の状態を読み直す
@@ -383,14 +359,16 @@
    */
   $effect(() => {
     const element = contentElement;
-    const pending = translatedBody
-      ? translated.state === "checking" || translated.state === "loading"
+    const pending = translation.body
+      ? translation.content.state === "checking" || translation.content.state === "loading"
       : original.pending;
     // 出す本文が替わったら、かたまりを選び直す。本文を出している間は、要約（記事の行から作るので、記事を
     // 読み直すたびに替わる）に頼らない。かたまりが多い本文で、既読やスターのたびに見張り直さないため
-    const showingBody = translatedBody ? translated.content !== null : original.content !== null;
+    const showingBody = translation.body
+      ? translation.content.content !== null
+      : original.content !== null;
     void (showingBody
-      ? [original.content, translated.content]
+      ? [original.content, translation.content.content]
       : [paragraphs, translatedParagraphs]);
     // 見張るかたまりの記事。記事を替えた直後は、前の記事の見張りが残っていても、その値を新しい記事に使わない
     const measured = articleId;
@@ -436,151 +414,7 @@
   /** PDF を出したら戻す、前に見ていた位置（docs/decisions/pdf.md の 8） */
   let restorePdf: { page: number; offset: number } | null = null;
 
-  /**
-   * 開いたときの訳文（docs/decisions/translation.md の 3）。訳した時刻が届いている記事だけ。開いて
-   * いる間に訳文が届いたり替わったりしても、出している見出しを替えないよう、開いたときに決める
-   */
-  let openedTranslation = $state<OpenedTranslation | null>(null);
-  interface OpenedTranslation {
-    title: string | null;
-    summary: string | null;
-    translatedAt: number;
-  }
-  /** openedTranslation を決めた記事 */
-  let translationFor = $state<string | null>(null);
-  /** 訳文ではなく原文を出している */
-  let showOriginal = $state(false);
-
-  $effect(() => {
-    const current = article;
-    const id = articleId;
-    if (current === null || current.id !== id || translationFor === id) return;
-    untrack(() => {
-      translationFor = id;
-      openTranslation(id, current.translation);
-    });
-  });
-
-  /**
-   * 出す訳文を決め、その訳した本文を読む。訳した時刻のない記事は、訳文なし（原文の本文を出す）
-   */
-  function openTranslation(id: string, translation: Article["translation"]) {
-    if (translation == null || translation.translatedAt === null) {
-      openedTranslation = null;
-      translated.clear();
-      return;
-    }
-    openedTranslation = {
-      title: translation.title,
-      summary: translation.summary,
-      translatedAt: translation.translatedAt,
-    };
-    void translated.load(id, translation.translatedAt);
-  }
-
-  /** 訳した本文（openedTranslation の訳した時刻のもの。docs/decisions/translation.md の 3、8、9） */
-  const translated = new TranslatedContentLoader(reader.client);
-
-  /** 訳文を出していて、訳した本文の側で本文を出す（本文を訳さなかった記事では、原文の本文を出す） */
-  const translatedBody = $derived(
-    openedTranslation !== null && !showOriginal && translated.state !== "none",
-  );
-
-  /** この記事で、原文の本文を取り始めた */
-  let originalStarted = false;
-
-  /**
-   * 原文の本文が要るようになったら（訳文のない記事、原文に切り替えた、本文を訳さなかった）、
-   * 取り始める。訳文のある記事を開いただけでは、原文の本文を取らない（決定の 9）
-   */
-  $effect(() => {
-    const id = articleId;
-    if (id === null || translationFor !== id || translatedBody) return;
-    untrack(() => {
-      if (originalStarted) return;
-      originalStarted = true;
-      void original.load(id);
-    });
-  });
-
-  /**
-   * 訳した要約を出して訳した本文を待っている間に、訳文が届いたり替わったりしたら、その訳文に
-   * 替える（決定の 3。本文を出している間は替えない）
-   */
-  $effect(() => {
-    const current = article;
-    const opened = openedTranslation;
-    if (current === null || current.id !== articleId || opened === null || !translatedBody) return;
-    if (translated.state === "ready") return;
-    const translatedAt = current.translation?.translatedAt ?? null;
-    if (translatedAt === null || translatedAt === opened.translatedAt) return;
-    untrack(() => openTranslation(current.id, current.translation));
-  });
-
-  /**
-   * この記事をこの端末で訳してもらうよう頼んだ（頼んだ記事として core が覚えている）のを見た。何を
-   * 頼んだか（その場の翻訳か訳し直しか）。頼んだものが届いたら、開いていても訳文に替える
-   * （docs/decisions/translation.md の 3）。替えたら、訳せなかったら、core が忘れたら下ろし、あとで
-   * 届くほかの人の訳文では替えない
-   */
-  let requested = $state<"translate" | "retranslate" | null>(null);
-
-  $effect(() => {
-    const current = article;
-    if (current === null || current.id !== articleId) return;
-    untrack(() => {
-      const translation = current.translation;
-      if (current.translationRequest === "requested") {
-        // ほかのタブで頼んだときも、この端末で頼んだものとして扱う。訳文の時刻があるのは訳し直し
-        requested ??= translation?.translatedAt == null ? "translate" : "retranslate";
-      } else if (current.translationRequest === "failed" || translation == null) {
-        requested = null;
-      } else if (requested === "translate" && translation.translatedAt === null) {
-        // core が忘れた（1 時間）
-        requested = null;
-      } else if (requested === "retranslate" && !translation.retranslated) {
-        // core が忘れた（訳せなかった、1 時間、代表のタブが替わった）。そこからは届いた状態で出す
-        requested = null;
-      }
-      if (requested === null || translation == null || translation.translatedAt === null) return;
-      if (requested === "retranslate" && !translation.retranslated) return;
-      // 頼んだものが届いた。まだ出していなければ替える
-      requested = null;
-      if (openedTranslation?.translatedAt === translation.translatedAt) return;
-      showOriginal = false;
-      openTranslation(current.id, translation);
-      onviewchange();
-    });
-  });
-
-  /**
-   * その場の翻訳を頼める（訳文がない。docs/decisions/translation.md の 4）。頼んだ印のある間は、
-   * core が状態を translating にして返すので出ない。印が外れたら（1 分）、届いた状態でまた出す
-   */
-  const canTranslate = $derived(
-    article !== null &&
-      article.translation != null &&
-      (article.translation.status === "queued" || article.translation.status === "untranslated"),
-  );
-  /**
-   * 品質優先の段階で訳し直してもらえる（訳文があり、まだ訳し直していない。docs/decisions/translation.md
-   * の 5）。
-   * 頼んだ印のある間は、core が状態を translating にして返すので出ない
-   */
-  const canRetranslate = $derived(
-    article !== null &&
-      article.translation != null &&
-      article.translation.status === "translated" &&
-      !article.translation.retranslated,
-  );
-  /** 訳し直しの確かめの窓（記事を替えたら閉じる。確かめたのと別の記事を訳し直さない） */
-  let retranslateConfirmOpen = $state(false);
-  /** 頼んで、sendo の返事を待っている記事（記事ごと。ほかの記事の Translate は止めない） */
-  let translatingIds = $state<string[]>([]);
-  const translating = $derived(articleId !== null && translatingIds.includes(articleId));
-  /** 頼めなかった理由（日本語の文） */
-  let translateError = $state<string | null>(null);
-  /** オフラインのときは頼めない（sendo に届かないとできない操作。決定の 6） */
+  /** オフラインのときは翻訳を頼めない（sendo に届かないとできない操作。docs/decisions/translation.md の 6） */
   let online = $state(navigator.onLine);
 
   $effect(() => {
@@ -595,85 +429,43 @@
     };
   });
 
-  /** その場で訳してもらう（Translate と t） */
-  async function translate(): Promise<void> {
-    const id = articleId;
-    if (id === null || !canTranslate || translating || !online) return;
-    translatingIds = [...translatingIds, id];
-    translateError = null;
-    try {
-      await reader.client.requestTranslation(id);
-      // 受け付けられた。訳文がすぐ届いて、core が頼んだ記事を忘れたあとに読み直しても、このタブで
-      // 頼んだ記事として訳文に替える（頼んだ印を読めるかどうかに頼らない）
-      if (articleId === id) requested = "translate";
-    } catch (error) {
-      if (articleId === id) translateError = describeTranslationError(error);
-    } finally {
-      translatingIds = translatingIds.filter((other) => other !== id);
-    }
-  }
-
   /**
-   * 品質優先の段階で訳し直してもらう（More actions の Retranslate (High quality) を押し、確かめの窓で
-   * 選んだとき）。
-   * 訳し直した訳文は、同じ元記事のほかの記事も含めて全員分を置き換える（docs/decisions/translation.md の 5、6）
+   * 翻訳（../lib/article-translation.svelte.ts。docs/decisions/translation.md）。開いたときの訳文と訳した
+   * 本文、その場の翻訳と訳し直し、訳文と原文の切り替え
    */
-  async function retranslate(): Promise<void> {
-    retranslateConfirmOpen = false;
-    const id = articleId;
-    if (id === null || !canRetranslate || translating || !online) return;
-    translatingIds = [...translatingIds, id];
-    translateError = null;
-    try {
-      await reader.client.requestTranslation(id, { retranslation: true });
-      // 受け付けられた。訳し直した訳文が届いたら、開いていても替える（決定の 3）
-      if (articleId === id) requested = "retranslate";
-    } catch (error) {
-      if (articleId === id) translateError = describeTranslationError(error);
-    } finally {
-      translatingIds = translatingIds.filter((other) => other !== id);
-    }
-  }
-
-  /** 見出しに出すタイトル。訳文を出していて訳したタイトルがあれば、それ */
-  const heading = $derived(
-    article === null
-      ? null
-      : !showOriginal && openedTranslation?.title
-        ? openedTranslation.title
-        : article.title,
-  );
+  const translation = new ArticleTranslation(reader.client, {
+    articleId: () => articleId,
+    article: () => article,
+    online: () => online,
+    originalNeeded: (id) => void original.load(id),
+    viewChanged: () => onviewchange(),
+  });
+  // 出す訳文を決める effect は、記事を替える effect のあと、読書位置を戻す effect の前に作る。テスト
+  // （test/article-view-controllers.svelte.ts）は、この部品と同じ順でつなぐ。記事を替える effect の中の
+  // translation、tags の扱いか、この connect とタグの connect の位置を変えたら、そちらも直す
+  translation.connect();
 
   /**
    * 訳文と原文を切り替える（More actions と t）。訳文がなく Translate を出している記事では、
    * Translate と同じ（docs/decisions/translation.md の 7）
    */
   export function toggleTranslation(): void {
-    if (openedTranslation === null) {
-      void translate();
-      return;
-    }
-    showOriginal = !showOriginal;
-    actionsOpen = false;
-    // 訳文に戻したとき、訳した本文が取れていなければ取り直す（オフラインのときは、つながったら
-    // 取り直すので、ここでは取らない）
-    if (!showOriginal) translated.retry();
-    onviewchange();
+    if (translation.toggle()) actionsOpen = false;
   }
 
   /** 原文を出しているか。位置と一緒に、履歴の項目に覚える */
   export function showingOriginal(): boolean {
-    return openedTranslation !== null && showOriginal;
+    return translation.showingOriginal();
   }
 
   $effect(() => {
     // 本文を確かめている間・取っている間は、高さが決まらないので待つ（取れなかったら、要約で戻す）。
     // PDF は、ページの枠ができるまで待つ（出せなければ、落とした本文で戻す）
-    const pending = translatedBody
-      ? translated.state === "checking" || translated.state === "loading"
+    const pending = translation.body
+      ? translation.content.state === "checking" || translation.content.state === "loading"
       : original.pending;
     // 見出しの下のタグも高さに効くので、読み終えるまで待つ
-    if (article === null || translationFor !== articleId || tags?.articleId !== articleId) return;
+    if (article === null || !translation.decided(articleId) || !tags.ready(articleId)) return;
     if (pending) return;
     untrack(() => {
       const top = restoreTop;
@@ -716,67 +508,16 @@
     });
   });
 
-  // タグは、記事を替えたときと、手元のタグか記事のタグが変わったときに読み直す
-  $effect(() => {
-    void reader.tagsVersion;
-    const id = articleId;
-    untrack(() => {
-      if (id !== null) void loadTags(id);
-    });
-  });
-
-  /** 読み直しの番号（古い答えを捨てる）と、記事ごとの、書き込んでいる最中の手の操作の数 */
-  let tagRead = 0;
-  const tagWrites = new Map<string, number>();
-
-  async function loadTags(id: string) {
-    // 今の記事でなければ読まない（今の記事の読み直しを、古い番号にしない）
-    if (id !== articleId) return;
-    const read = ++tagRead;
-    // 読めなくても、読み終えたことにする（位置を戻すのは、タグを読み終えるのを待つ）
-    const items = await reader.client.listArticleTags(id).catch(() => []);
-    if (id !== articleId || read !== tagRead) return;
-    // その記事に書き込んでいる間は、押した見込みを、押す前の答えで上書きしない（書き終えたら
-    // 読み直す）
-    if ((tagWrites.get(id) ?? 0) > 0 && tags?.articleId === id) return;
-    tags = { articleId: id, items };
-  }
-
-  /** 今あるタグ（付いていないものも）。記事の画面には、付いているものだけを並べる */
-  const allTags = $derived(article !== null && tags?.articleId === article.id ? tags.items : []);
-  const articleTags = $derived(allTags.filter((tag) => tag.attached));
-  let tagsOpen = $state(false);
-  // 窓を開いている間は、新しい版への切り替えや通知で読み込み直さない（docs/decisions/ui.md の 5）
-  $effect(() => (tagsOpen ? reloadGuard.hold() : undefined));
-
   /**
-   * 記事のタグを手で付ける・外す・自動に戻す（docs/decisions/tags.md の 3・5）。押したらすぐ画面に
-   * 出し、手元の DB への書き込みはそのあとに待つ。書けなかったら、手元から読み直す
+   * 記事のタグ（../lib/article-tags.svelte.ts。docs/decisions/tags.md の 3・5）。記事を替えたときと、
+   * 手元のタグか記事のタグが変わったときに読み直す
    */
-  async function changeTag(tagId: string, state: ArticleTagState) {
-    const current = tags;
-    if (current === null) return;
-    const id = current.articleId;
-    tags = {
-      articleId: id,
-      items: current.items.map((tag) =>
-        tag.tagId === tagId ? { ...tag, attached: state === "on", manual: state !== "auto" } : tag,
-      ),
-    };
-    tagWrites.set(id, (tagWrites.get(id) ?? 0) + 1);
-    try {
-      await reader.client.setArticleTag(id, tagId, state);
-    } catch {
-      // 書けなかった。手元の見え方に戻す（下で読み直す）
-    } finally {
-      const left = (tagWrites.get(id) ?? 1) - 1;
-      if (left > 0) tagWrites.set(id, left);
-      else {
-        tagWrites.delete(id);
-        void loadTags(id);
-      }
-    }
-  }
+  const tags = new ArticleTags(reader.client, {
+    articleId: () => articleId,
+    shownId: () => article?.id ?? null,
+    version: () => reader.tagsVersion,
+  });
+  tags.connect();
 
   /**
    * 押したらすぐ画面に出し（楽観的な更新）、手元の DB への書き込みはそのあとに待つ
@@ -1118,29 +859,33 @@
     }
   }
 
-  /** 本文が読みづらいときなどに使う補助操作 */
+  /** 本文が読みづらいときなどに使う補助操作（補助操作の窓は ./article/ArticleActions.svelte） */
   let actionsOpen = $state(false);
-  /** 補助操作の窓で、Download を押して、書き出す形式を選んでいる */
-  let choosingFormat = $state(false);
-
-  // 窓を閉じたら、次に開いたときは最初の操作から出す
-  $effect(() => {
-    if (!actionsOpen) choosingFormat = false;
-  });
-
-  /** 形式を選ぶ段に替わったら、最初の形式にフォーカスを移す（押したボタンは消える） */
-  function focusFirst(node: HTMLElement) {
-    node.focus();
-  }
 
   function showContent(source: "feed" | "page") {
     actionsOpen = false;
     original.show(source);
   }
 
-  /** 全文をファイルに書き出している（画像を取っている間、ボタンを押せなくする） */
-  let exporting = $state<"html" | "markdown" | null>(null);
-  let exportError = $state<string | null>(null);
+  /** PDF と抜いた文字の表示を切り替える（More actions） */
+  function togglePdfText() {
+    actionsOpen = false;
+    original.pdf.text = !original.pdf.text;
+  }
+
+  /** 訳し直しの確かめの窓を開く（More actions の Retranslate (High quality)） */
+  function confirmRetranslate() {
+    actionsOpen = false;
+    translation.confirmOpen = true;
+  }
+
+  function openSidebar() {
+    actionsOpen = false;
+    onmenu();
+  }
+
+  /** 書き出し（Download。../lib/article-export.svelte.ts） */
+  const exporter = new ArticleExport(reader.client, () => articleId);
 
   /**
    * 書き出せるか。訳した本文を出していれば、それが手元にあるとき。原文の本文を出していれば（原文に
@@ -1148,66 +893,22 @@
    * の 3）
    */
   const canDownload = $derived(
-    translatedBody ? translated.content !== null : original.hasPageContent,
+    translation.body ? translation.content.content !== null : original.hasPageContent,
   );
 
-  // 形式を選んでいる途中で書き出せなくなったら（頼んだ訳文が届いて、訳した本文を待っている、など）、
-  // 最初の操作に戻す。書き出している最中は、押したときの本文で書き出し終えるまで待つ
-  $effect(() => {
-    if (!canDownload && exporting === null) untrack(() => (choosingFormat = false));
-  });
-
-  /**
-   * 手元の本文を、HTML か Markdown の 1 つのファイルにしてダウンロードさせる。出している方を書き
-   * 出す：タイトルは見出しと同じ（訳文を出していれば訳したタイトル）、本文は、訳した本文を出して
-   * いればそれ、そうでなければ（原文、本文を訳さなかった記事）全文。フィードの本文を出しているとき
-   * も、書き出すのは全文。書き出しの部品は、使うときだけ読む（最初の JS に入れない）
-   */
-  async function download(format: "html" | "markdown") {
+  /** 押したときに出している方（訳文か原文）を書き出す。書き出せたら補助操作の窓を閉じる */
+  async function download(format: ExportFormat) {
     const current = article;
-    if (current === null || exporting !== null) return;
-    // 押したときに出している方（訳文か原文）を書き出す
-    const title = heading;
-    const translatedNodes = translatedBody ? (translated.content?.nodes ?? null) : null;
-    if (translatedBody && translatedNodes === null) return;
-    exporting = format;
-    exportError = null;
-    try {
-      let nodes: ArticleContent["nodes"];
-      if (translatedNodes !== null) {
-        nodes = translatedNodes;
-      } else {
-        const page = await reader.client.getArticleContent(current.id, "page");
-        if (page.status !== "ready") {
-          exportError = "全文が手元にないため、書き出せませんでした。";
-          return;
-        }
-        nodes = page.content.nodes;
-      }
-      const [{ exportArticle, fetchImageAsDataUrl }, { downloadText }] = await Promise.all([
-        import("@sendo-reader/core/export"),
-        import("../lib/download"),
-      ]);
-      const file = await exportArticle(
-        {
-          title,
-          url: current.url,
-          feedTitle: reader.feedTitle(current.feedId),
-          author: current.author,
-          publishedAt: current.publishedAt,
-        },
-        nodes,
-        format,
-        (src) => fetchImageAsDataUrl(src),
-      );
-      if (articleId !== current.id) return;
-      downloadText(file.name, file.type, file.text);
-      actionsOpen = false;
-    } catch {
-      exportError = "書き出せませんでした。";
-    } finally {
-      exporting = null;
-    }
+    if (current === null) return;
+    const translatedNodes = translation.body ? (translation.content.content?.nodes ?? null) : null;
+    if (translation.body && translatedNodes === null) return;
+    const done = await exporter.download(format, {
+      article: current,
+      title: translation.heading,
+      feedTitle: reader.feedTitle(current.feedId),
+      translatedNodes,
+    });
+    if (done) actionsOpen = false;
   }
 
   /** 書き込みに失敗したときの知らせ */
@@ -1217,7 +918,7 @@
   const link = $derived(article === null ? null : toSafeHttpUrl(article.url));
   // 元の言語と翻訳の状態の枠。Translated なら、訳したモデルと思考量の枠を足す（docs/decisions/translation.md
   // の 1）。出している本文ではなく、届いた翻訳（手元の DB）から出す
-  const translation = $derived(
+  const translationChips = $derived(
     article === null ? null : articleTranslationLabel(article.translation),
   );
   // 訳せなかった理由の文（決定の 1）。頼んだ印のある間は、状態が translating なので出さない
@@ -1246,7 +947,7 @@
   const paragraphs = $derived(toParagraphs(article?.summary));
   /** 訳した本文を待つ間に出す、訳した要約（なければ原文の要約） */
   const translatedParagraphs = $derived(
-    toParagraphs(openedTranslation?.summary ?? article?.summary),
+    toParagraphs(translation.opened?.summary ?? article?.summary),
   );
 </script>
 
@@ -1348,7 +1049,7 @@
       <!-- リンクや全文がなくても、翻訳の切り替えやサイドバーを開く操作があれば出す -->
       {#if link !== null ||
         original.hasPageContent ||
-        openedTranslation !== null ||
+        translation.opened !== null ||
         workspaceMenuAvailable}
         <button
           type="button"
@@ -1381,11 +1082,11 @@
                 rel="noopener noreferrer"
                 title="Open original (v)"
               >
-                {heading ?? "(Untitled)"}
+                {translation.heading ?? "(Untitled)"}
                 <Icon name="external" />
               </a>
             {:else}
-              {heading ?? "(Untitled)"}
+              {translation.heading ?? "(Untitled)"}
             {/if}
           </h1>
           <p class="meta">
@@ -1395,29 +1096,29 @@
             {#if article.author !== null}
               <span>・ {article.author}</span>
             {/if}
-            {#if translation !== null}
+            {#if translationChips !== null}
               <!-- 枠で分かれるので、区切りの「・」は付けない。入りきらなければ、ラベルごと次の行に送る -->
-              <TranslationLabel chips={translation} />
+              <TranslationLabel chips={translationChips} />
             {/if}
-            {#if canTranslate}
+            {#if translation.canTranslate}
               <!-- 訳文のない記事を、押したときだけ訳してもらう（ラベルのすぐ横。決定の 4） -->
               <button
                 type="button"
                 class="translate"
-                disabled={translating || !online}
+                disabled={translation.translating || !online}
                 title={online ? "Translate (t)" : "オフラインのときは訳してもらえません"}
-                onclick={translate}
+                onclick={() => translation.translate()}
               >
                 Translate
               </button>
             {/if}
           </p>
-          {#if allTags.length > 0}
+          {#if tags.all.length > 0}
             <!-- 付いているタグと、タグの窓を開くボタン。タグがなければ何も出さない（決定の 5） -->
             <div class="tags-row">
-              {#if articleTags.length > 0}
+              {#if tags.attached.length > 0}
                 <ul class="tags" aria-label="Tags">
-                  {#each articleTags as tag (tag.tagId)}
+                  {#each tags.attached as tag (tag.tagId)}
                     <li>
                       <span>{tag.name}</span>
                       <button
@@ -1425,7 +1126,7 @@
                         class="remove-tag"
                         aria-label={`Remove ${tag.name}`}
                         title="Remove tag"
-                        onclick={() => changeTag(tag.tagId, "off")}
+                        onclick={() => tags.change(tag.tagId, "off")}
                       >
                         <Icon name="close" />
                       </button>
@@ -1439,16 +1140,18 @@
                 aria-label="Edit tags"
                 title="Edit tags"
                 aria-haspopup="dialog"
-                aria-expanded={tagsOpen}
-                onclick={() => (tagsOpen = true)}
+                aria-expanded={tags.dialogOpen}
+                onclick={() => (tags.dialogOpen = true)}
               >
                 <Icon name="tag" />
               </button>
             </div>
           {/if}
-          {#if translateError !== null}
-            <p class="content-note" role="alert">{translateError}</p>
-          {:else if article.translationRequest === "failed" && !translating && failureText === null}
+          {#if translation.error !== null}
+            <p class="content-note" role="alert">{translation.error}</p>
+          {:else if article.translationRequest === "failed" &&
+            !translation.translating &&
+            failureText === null}
             <!-- 訳し直しの失敗では、もとの訳文（translated）に戻っている。その場の翻訳で理由が
               届いていれば、下の理由の文だけを出す（決定の 6。同じことを 2 つ出さない） -->
             <p class="content-note" role="alert">
@@ -1467,15 +1170,15 @@
             </p>
           {/if}
         </header>
-        {#if translatedBody}
+        {#if translation.body}
           <!-- 訳した本文。取っている間と手元にないときは、訳した要約を出す（決定の 3） -->
-          {#if translated.content !== null}
-            <ArticleBody nodes={translated.content.nodes} />
-          {:else if translated.state !== "checking"}
+          {#if translation.content.content !== null}
+            <ArticleBody nodes={translation.content.content.nodes} />
+          {:else if translation.content.state !== "checking"}
             {#each translatedParagraphs as text, index (index)}
               <p class="summary">{text}</p>
             {/each}
-            {#if translated.state === "unavailable"}
+            {#if translation.content.state === "unavailable"}
               <p class="content-note" role="status">訳した本文は、sendo につながったら読めます。</p>
             {/if}
           {/if}
@@ -1539,181 +1242,30 @@
   {/if}
 </article>
 
-<Dialog bind:open={actionsOpen} title="Article actions">
-  <div class="content-actions">
-    {#if openedTranslation !== null && !choosingFormat}
-      <!-- 何語で読むかの切り替え。原文の中のどの本文を出すか（全文、フィード本文）とは別 -->
-      <button type="button" onclick={toggleTranslation}>
-        {showOriginal ? "Show translation" : "Show original text"}
-      </button>
-    {/if}
-    {#if canRetranslate && !choosingFormat}
-      <!-- まれで費用のかかる操作なので、More actions に置き、確かめてから頼む（決定の 5） -->
-      <button
-        type="button"
-        disabled={translating || !online}
-        title={online ? undefined : "オフラインのときは訳し直してもらえません"}
-        onclick={() => {
-          actionsOpen = false;
-          retranslateConfirmOpen = true;
-        }}
-      >
-        Retranslate (High quality)
-      </button>
-    {/if}
-    {#if !translatedBody &&
-      !choosingFormat &&
-      original.content?.pdf === true &&
-      original.content.nodes.length > 0 &&
-      original.pdf.failed === null}
-      <!-- PDF と、sendo が PDF から抜いた文字の切り替え（文字を選んでコピーするとき。docs/decisions/pdf.md の 1） -->
-      <button type="button" onclick={togglePdfText}>
-        {original.pdf.text ? "Show PDF" : "Show text"}
-      </button>
-    {/if}
-    {#if choosingFormat}
-      <!-- Download を押したあと、書き出す形式を選ぶ（やり方の違いは、押したあとに選ぶ。ui.md の 8） -->
-      <button
-        type="button"
-        disabled={exporting !== null}
-        onclick={() => download("html")}
-        use:focusFirst
-      >
-        {exporting === "html" ? "Downloading…" : "HTML"}
-      </button>
-      <button type="button" disabled={exporting !== null} onclick={() => download("markdown")}>
-        {exporting === "markdown" ? "Downloading…" : "Markdown"}
-      </button>
-      <button
-        type="button"
-        class="link"
-        disabled={exporting !== null}
-        onclick={() => {
-          choosingFormat = false;
-          exportError = null;
-        }}
-      >
-        Back
-      </button>
-    {:else if translatedBody}
-      <!-- 訳文を出している間は、原文の中のどの本文を出すかを選ばせない（決定の 3） -->
-    {:else if original.content?.source === "page" || original.pageLoading}
-      <button type="button" onclick={() => showContent("feed")}>Show feed content</button>
-    {:else if link !== null}
-      <!-- 全文は元のページから抜くので、リンクにできる URL のない記事では出さない -->
-      <button
-        type="button"
-        disabled={original.state === "checking" || original.state === "loading"}
-        onclick={() => showContent("page")}
-      >
-        {original.pageNote === null ? "Show full text" : "Retry full text"}
-      </button>
-    {/if}
-    {#if canDownload && !choosingFormat}
-      <button type="button" onclick={() => (choosingFormat = true)}>Download</button>
-    {/if}
-    {#if workspaceMenuAvailable && !choosingFormat}
-      <button
-        type="button"
-        onclick={() => {
-          actionsOpen = false;
-          onmenu();
-        }}
-      >
-        Open sidebar
-      </button>
-    {/if}
-    {#if exportError !== null}
-      <p class="error" role="alert">{exportError}</p>
-    {/if}
-  </div>
-</Dialog>
+<ArticleActions
+  bind:open={actionsOpen}
+  {translation}
+  {original}
+  {exporter}
+  {link}
+  {canDownload}
+  {online}
+  sidebar={workspaceMenuAvailable}
+  ontoggletranslation={toggleTranslation}
+  onretranslate={confirmRetranslate}
+  ontogglepdf={togglePdfText}
+  onshowcontent={showContent}
+  ondownload={download}
+  onmenu={openSidebar}
+/>
 
-<Dialog bind:open={tagsOpen} title="Tags">
-  <!-- 付いていないタグを付ける、手直しを取り消して自動に戻す。外すのは見出しの下のタグでする
-    （同じ操作を 2 か所に出さない。決定の 5） -->
-  <ul class="tag-choices">
-    {#each allTags as tag (tag.tagId)}
-      <li>
-        <span class="tag-name">{tag.name}</span>
-        {#if !tag.attached}
-          <button
-            type="button"
-            aria-label={`Add ${tag.name}`}
-            onclick={() => changeTag(tag.tagId, "on")}
-          >
-            Add
-          </button>
-        {/if}
-        {#if tag.manual}
-          <button
-            type="button"
-            class="link"
-            aria-label={`Reset ${tag.name} to auto`}
-            onclick={() => changeTag(tag.tagId, "auto")}
-          >
-            Reset to auto
-          </button>
-        {/if}
-      </li>
-    {/each}
-  </ul>
-</Dialog>
+<ArticleTagsDialog {tags} />
 
-<Dialog bind:open={retranslateConfirmOpen} title="Retranslate (High quality)">
-  <p class="confirm">
-    品質を優先するモデルで訳し直します。訳し直した訳文は、この記事と、同じ元記事のほかの記事を読むすべての人の訳文を置き換えます。訳し直せるのは
-    1 回だけです。
-  </p>
-  <div class="choices">
-    <button
-      type="button"
-      class="primary"
-      disabled={!canRetranslate || translating || !online}
-      onclick={retranslate}
-    >
-      Retranslate
-    </button>
-    <button type="button" class="link" onclick={() => (retranslateConfirmOpen = false)}>
-      Cancel
-    </button>
-  </div>
-</Dialog>
+<RetranslateDialog {translation} {online} />
 
 <style>
   .scope-checking {
     visibility: hidden;
-  }
-
-  .confirm {
-    margin: 0 0 1.25rem;
-  }
-
-  .choices {
-    display: grid;
-    gap: 0.5rem;
-  }
-
-  .choices button {
-    padding-block: 0.6rem;
-  }
-
-  .choices .link {
-    justify-self: center;
-    padding-block: 0.25rem;
-  }
-
-  .content-actions {
-    display: grid;
-  }
-
-  .content-actions button {
-    padding-block: 0.6rem;
-  }
-
-  .content-actions .link {
-    justify-self: center;
-    padding-block: 0.25rem;
   }
 
   .article-view {
@@ -1910,28 +1462,6 @@
   .edit-tags :global(svg) {
     width: 1rem;
     height: 1rem;
-  }
-
-  .tag-choices {
-    display: grid;
-    gap: 0.25rem;
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-
-  .tag-choices li {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.5rem;
-    min-height: 2.25rem;
-  }
-
-  .tag-name {
-    flex: 1;
-    min-width: 0;
-    overflow-wrap: anywhere;
   }
 
   .feed {

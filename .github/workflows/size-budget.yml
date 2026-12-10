@@ -1,8 +1,9 @@
 name: Size budget
 
 # 本番のコードのファイルの行数のラチェット（scripts/check-size-budget.mjs）と、画面の部品の $effect の数の
-# ラチェット（scripts/check-effect-budget.mjs）。一覧（scripts/size-budget.json、scripts/effect-budget.json）を
-# 上げるのは、PR に size-budget-raise のラベルがあるときだけ通す。ラベルを付け外ししたときにも
+# ラチェット（scripts/check-effect-budget.mjs）と、部品から core の窓口を直に呼ぶ箇所のラチェット
+# （scripts/check-client-calls.mjs）。一覧（scripts/size-budget.json、scripts/effect-budget.json、
+# scripts/client-call-budget.json）を上げるのは、PR に size-budget-raise のラベルがあるときだけ通す。ラベルを付け外ししたときにも
 # 結果が変わるよう、labeled と unlabeled でも動かす。CI のワークフロー（ci.yml）に混ぜないのは、
 # ラベルの付け外しで、ほかの検査（画面を通したテストなど）まで取り消して動かし直さないため。
 # 書き方は、sendo の .github/workflows/size-budget.yml とそろえる
@@ -42,7 +43,7 @@ jobs:
             echo "docs_only=false" >> "$GITHUB_OUTPUT"
           else
             echo "docs_only=true" >> "$GITHUB_OUTPUT"
-            echo "::notice::変わったのは Markdown だけなので、行数と $effect の数の検査を飛ばす"
+            echo '::notice::変わったのは Markdown だけなので、行数と $effect の数と、窓口の呼び出しの検査を飛ばす'
           fi
 
       # 検査の道具が依存を読み込んだらこの PR で落ちるよう、pnpm と依存を入れずに Node だけで動かす。
@@ -77,4 +78,17 @@ jobs:
             node scripts/check-effect-budget.mjs --base HEAD^1 --allow-raise
           else
             node scripts/check-effect-budget.mjs --base HEAD^1
+          fi
+
+      # 部品から core の窓口（reader.client）を直に呼ぶ箇所のラチェット（scripts/check-client-calls.mjs）。
+      # 一覧を上げるのは、行数と同じ size-budget-raise のラベルがあるときだけ通す。ほかの検査が落ちても動かす
+      - name: Check client calls
+        if: ${{ !cancelled() && steps.changes.outputs.docs_only != 'true' }}
+        env:
+          ALLOW_RAISE: ${{ github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'size-budget-raise') }}
+        run: |
+          if [[ "$ALLOW_RAISE" == "true" ]]; then
+            node scripts/check-client-calls.mjs --base HEAD^1 --allow-raise
+          else
+            node scripts/check-client-calls.mjs --base HEAD^1
           fi
