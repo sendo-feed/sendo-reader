@@ -11,6 +11,16 @@
   import { describeError } from "../lib/errors";
   import { compactCount, dayLabel, shortTime } from "../lib/format";
   import {
+    EndPull,
+    endPullOffset,
+    PullToRefresh,
+    pullProgress,
+    pullReady,
+    RowSwipe,
+    reachedEndSpace,
+    singleTouch,
+  } from "../lib/gestures";
+  import {
     layout,
     reducedMotion,
     scrollToTop as scrollPage,
@@ -163,7 +173,6 @@
   const showNewAtEnd = $derived(endCompleted && list.fresh > 0);
   // 最後の行が見出しを通り過ぎても、そのままブラウザの慣性で進める距離（px）
   const endScrollSpace = $derived(filterable && prefs.value.markReadOnScroll ? 72 : 0);
-  const END_SWIPE_THRESHOLD = 64;
 
   async function flushPassed() {
     const ids = [...passed].filter(([, action]) => action === "read").map(([id]) => id);
@@ -414,8 +423,6 @@
     return dx > 0 ? prefs.value.swipes.listRight : prefs.value.swipes.listLeft;
   }
 
-  /** これだけ横に動かして離したら、操作する（px） */
-  const SWIPE = 72;
   /** 離したあと、行が元の位置に戻るまで（ミリ秒）。CSS の transition と揃える */
   const SETTLE = 200;
 
@@ -425,11 +432,7 @@
    */
   function swipe(node: HTMLElement, article: Article) {
     let current = article;
-    let startX = 0;
-    let startY = 0;
-    let dx = 0;
-    let tracking = false;
-    let sideways = false;
+    const motion = new RowSwipe();
     /** 指で触れている間。この間の contextmenu（長く押したとき）は止める */
     let touching = false;
 
@@ -447,8 +450,7 @@
 
     function reset() {
       clearTimeout(settleTimer);
-      tracking = false;
-      sideways = false;
+      motion.reset();
       // class は Svelte が書き直すので、data 属性で持つ
       delete node.dataset.swiping;
       delete node.dataset.armed;
@@ -462,38 +464,25 @@
      */
     function settle() {
       if (node.dataset.swiping === undefined || reducedMotion()) return reset();
-      tracking = false;
-      sideways = false;
+      motion.reset();
       node.dataset.settling = "";
       node.style.setProperty("--swipe", "0px");
       settleTimer = setTimeout(reset, SETTLE);
     }
 
     function onStart(event: TouchEvent) {
-      const touch = event.touches[0];
       // 戻している最中に触れたら、戻し終えたことにして、新しく始める
       if (node.dataset.settling !== undefined) reset();
       touching = true;
-      if (event.touches.length !== 1 || touch === undefined) return reset();
-      startX = touch.clientX;
-      startY = touch.clientY;
-      dx = 0;
-      tracking = true;
-      sideways = false;
+      if (!motion.start(event)) return reset();
     }
 
     function onMove(event: TouchEvent) {
-      const touch = event.touches[0];
-      if (!tracking || touch === undefined) return;
-      const x = touch.clientX - startX;
-      const y = touch.clientY - startY;
-      if (!sideways) {
-        if (Math.abs(x) < 10 && Math.abs(y) < 10) return;
-        if (Math.abs(y) >= Math.abs(x)) return reset();
-        sideways = true;
-        node.dataset.swiping = "";
-      }
-      dx = Math.max(-SWIPE * 1.6, Math.min(SWIPE * 1.6, x));
+      const move = motion.move(event);
+      if (move === null || move.kind === "wait") return;
+      if (move.kind === "vertical") return reset();
+      if (move.began) node.dataset.swiping = "";
+      const { dx } = move;
       const action = swipeAction(dx);
       // その向きに何も割り当てていなければ、行は動かさない
       if (action === "none") return reset();
@@ -508,7 +497,7 @@
             ? "Save"
             : "Unsave";
       node.style.setProperty("--swipe", `${dx}px`);
-      if (Math.abs(dx) >= SWIPE) node.dataset.armed = "";
+      if (move.armed) node.dataset.armed = "";
       else delete node.dataset.armed;
     }
 
@@ -519,10 +508,9 @@
 
     function onEnd() {
       touching = false;
-      const action = swipeAction(dx);
-      if (sideways && Math.abs(dx) >= SWIPE && action !== "none") {
-        toggle(current, action === "read" ? "readAt" : "starredAt");
-      }
+      const dx = motion.end();
+      const action = dx === null ? "none" : swipeAction(dx);
+      if (action !== "none") toggle(current, action === "read" ? "readAt" : "starredAt");
       settle();
     }
 
@@ -663,11 +651,8 @@
     rewatch(true);
   }
 
-  /** 引いた長さ（px）が、これを超えて指を離したら、更新する */
-  const PULL_THRESHOLD = 72;
-  const PULL_MAX = 260;
   /** 同期を待つ上限。届かなくても、手元の一覧は読み直す */
-  const PULL_SYNC_TIMEOUT_MS = 8000;
+  const REFRESH_SYNC_TIMEOUT_MS = 8000;
 
   /** 一覧の先頭で、下に引いている長さ（px）。引いていなければ 0 */
   let pull = $state(0);
@@ -688,7 +673,7 @@
       // 届かない、時間がかかる、のどちらでも、待つのはここまで
       await Promise.race([
         reader.client.syncNow().catch(() => {}),
-        new Promise((resolve) => setTimeout(resolve, PULL_SYNC_TIMEOUT_MS)),
+        new Promise((resolve) => setTimeout(resolve, REFRESH_SYNC_TIMEOUT_MS)),
       ]);
       // 待っている間に、読み進めたり、別の一覧に移ったりしていたら、読み直さない（位置を先頭に
       // 戻さない、移った先の一覧を巻き込まない）。届いた記事は「新しい記事 N 件」で知らせる
@@ -702,46 +687,28 @@
 
   /** 一覧の先頭で、指で下に引いたら更新する（マウスでは、何もしない） */
   function pullToRefresh(node: HTMLElement) {
-    let startX = 0;
-    let startY = 0;
-    /** null はまだ向きが分からない。false は、引く動きではない（横のスワイプ、上への動き） */
-    let pulling: boolean | null = false;
+    const motion = new PullToRefresh();
 
     function onStart(event: TouchEvent) {
-      const touch = event.touches[0];
-      pulling = false;
-      if (event.touches.length !== 1 || touch === undefined) return;
-      if (scrollTopOf(node) > 0 || refreshing) return;
-      startX = touch.clientX;
-      startY = touch.clientY;
-      pulling = null;
+      motion.start(event, () => scrollTopOf(node) <= 0 && !refreshing);
     }
 
     function onMove(event: TouchEvent) {
-      const touch = event.touches[0];
-      if (pulling === false || touch === undefined) return;
-      const dx = touch.clientX - startX;
-      const dy = touch.clientY - startY;
-      if (pulling === null) {
-        if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
-        // 横に動かした（行のスワイプ）、上に動かした、途中で一覧が動いた、なら引く動きではない
-        pulling = dy > 0 && Math.abs(dy) > Math.abs(dx) && scrollTopOf(node) <= 0;
-        if (!pulling) return;
-      }
+      const moved = motion.move(event, () => scrollTopOf(node) <= 0);
+      if (moved === null) return;
       dragging = true;
-      // 指より少し遅れて付いてくる（引いている手ごたえ）
-      pull = Math.max(0, Math.min(PULL_MAX, dy * 0.6));
+      pull = moved;
     }
 
     function onEnd() {
-      const reached = pulling === true && pull >= PULL_THRESHOLD;
+      const reached = motion.end();
       onCancel();
       if (reached) void refresh();
     }
 
     /** ブラウザや OS がタッチを取り消した。引いた分を戻すだけで、更新はしない */
     function onCancel() {
-      pulling = false;
+      motion.cancel();
       dragging = false;
       pull = 0;
     }
@@ -765,71 +732,46 @@
     const listNode = footer.closest<HTMLElement>(".article-list");
     if (listNode === null) return;
 
-    let start: Touch | undefined;
+    const motion = new EndPull();
     let scrollRoot: Element | null = null;
-    let lastY = 0;
-    let remaining = 0;
-    let upward = false;
-    let distance = 0;
-    let canContinue = false;
 
     function release() {
-      start = undefined;
+      motion.reset();
       scrollRoot = null;
-      distance = 0;
-      canContinue = false;
       footer.removeAttribute("data-end-dragging");
       footer.style.removeProperty("--end-pull");
     }
 
     function onStart(event: TouchEvent) {
       release();
-      const touch = event.touches[0];
-      if (event.touches.length !== 1 || touch === undefined) return;
+      const touch = singleTouch(event);
+      if (touch === null) return;
       scrollRoot = layout.pageScroll ? document.scrollingElement : listNode;
       if (scrollRoot === null) return;
-      remaining = scrollRoot.scrollHeight - scrollRoot.clientHeight - scrollRoot.scrollTop;
+      const remaining = scrollRoot.scrollHeight - scrollRoot.clientHeight - scrollRoot.scrollTop;
       // 読み切った指の動きがそのまま続いても開かず、末尾で始めた次のスワイプを待つ
-      canContinue = layout.pageScroll && showNewAtEnd && remaining <= endScrollSpace + 2;
+      const canContinue =
+        layout.pageScroll && showNewAtEnd && reachedEndSpace(remaining, endScrollSpace);
       if (!canContinue && reducedMotion()) return;
-      start = touch;
-      lastY = touch.clientY;
-      upward = false;
+      motion.start(touch, remaining, canContinue);
     }
 
     function onMove(event: TouchEvent) {
-      if (start === undefined || scrollRoot === null) return;
-      const touch = event.touches.length === 1 ? event.touches[0] : undefined;
-      if (touch === undefined || touch.identifier !== start.identifier) return release();
-      const dy = lastY - touch.clientY;
-      lastY = touch.clientY;
-      if (!upward) {
-        const x = Math.abs(touch.clientX - start.clientX);
-        const y = start.clientY - touch.clientY;
-        if (x < 10 && Math.abs(y) < 10) return;
-        if (y <= x) return release();
-        upward = true;
-      }
-
-      const before = remaining;
-      const limit = scrollRoot.scrollHeight - scrollRoot.clientHeight;
-      remaining = limit - scrollRoot.scrollTop;
-      if (limit <= 0 || remaining > 1) {
-        if (distance > 0) release();
-        return;
-      }
-
-      // 末尾へ着いたタッチイベントは、通常のスクロールで使った分を引く
-      const pastEnd = dy > 0 && before > 1 ? Math.max(0, dy - before) : dy;
-      distance = Math.max(0, distance + pastEnd);
-      if (reducedMotion()) return;
-      footer.toggleAttribute("data-end-dragging", distance > 0);
-      // 最初は指に付いていき、引くほど抵抗を強くする。見出しに隠れないように 24px まで
-      footer.style.setProperty("--end-pull", `${(-24 * distance) / (64 + distance)}px`);
+      const root = scrollRoot;
+      if (!motion.active || root === null) return;
+      const move = motion.move(event, () => {
+        const limit = root.scrollHeight - root.clientHeight;
+        return { limit, remaining: limit - root.scrollTop };
+      });
+      if (move.kind === "release") return release();
+      if (move.kind === "wait" || reducedMotion()) return;
+      footer.toggleAttribute("data-end-dragging", move.distance > 0);
+      // 最初は指に付いていき、引くほど抵抗を強くする。見出しに隠れない高さまで
+      footer.style.setProperty("--end-pull", `${endPullOffset(move.distance)}px`);
     }
 
     function onEnd() {
-      const loadNew = canContinue && distance >= END_SWIPE_THRESHOLD && showNewAtEnd;
+      const loadNew = motion.end() && showNewAtEnd;
       release();
       if (loadNew) void reload();
     }
@@ -971,10 +913,10 @@
     {#if pull > 0 || refreshing}
       <svg
         class="spinner"
-        class:ready={pull >= PULL_THRESHOLD}
+        class:ready={pullReady(pull)}
         viewBox="0 0 24 24"
         aria-hidden="true"
-        style:opacity={refreshing ? undefined : String(Math.min(1, pull / PULL_THRESHOLD))}
+        style:opacity={refreshing ? undefined : String(pullProgress(pull))}
         style:transform={refreshing ? undefined : `rotate(${Math.round(pull * 3)}deg)`}
       >
         <path d="M12 3a9 9 0 1 0 9 9" />

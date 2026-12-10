@@ -24,7 +24,15 @@
     TRANSLATION_FAILED,
   } from "../lib/errors";
   import { formatDateTime } from "../lib/format";
-  import { isAppleHomeScreenApp, leavesToSystemBack } from "../lib/home-screen-app";
+  import {
+    ArticleSwipeMotion,
+    articleDragX,
+    articleSwipeArmed,
+    articleSwipeProgress,
+    leavesToSystemBack,
+    singleTouch,
+  } from "../lib/gestures";
+  import { isAppleHomeScreenApp } from "../lib/home-screen-app";
   import { layout, reducedMotion, scrollTopOf, scrollToTop } from "../lib/layout.svelte";
   import type { ArticleListState } from "../lib/list.svelte";
   import { OpenArticle } from "../lib/open-article";
@@ -1084,13 +1092,6 @@
 
   /** 外へ流す・元に戻す時間（ミリ秒）。CSS の transition と揃える */
   const SLIDE = 220;
-  /** これだけ横に動かして離したら、操作する（px） */
-  const SWIPE_DISTANCE = 80;
-  /** これより短くても、これより速く（px/ミリ秒）はじいたら、操作する */
-  const FLICK_DISTANCE = 30;
-  const FLICK_SPEED = 0.5;
-  /** 記事を開いたまま行う操作では、これより先へは動かさない（px） */
-  const SWIPE_HINT_REACH = 112;
   /** iPhone と iPad のホーム画面のアプリでは、左端の帯から始めた指を OS の「戻る」に任せる */
   const homeScreenApp = isAppleHomeScreenApp(navigator);
 
@@ -1100,14 +1101,8 @@
     /** 途中で設定が同期されても、出したヒントと実行する操作をそろえる */
     articleLeft: ArticleSwipe;
     articleRight: ArticleSwipe;
-    startX: number;
-    startY: number;
-    /** 横に動かしている（true）、縦に動かしている（false）、まだ分からない（null） */
-    sideways: boolean | null;
-    lastX: number;
-    lastTime: number;
-    /** 横に動かしている速さ（px/ミリ秒。右が正） */
-    speed: number;
+    /** 指の動き（横か縦か、動かした量、速さ） */
+    motion: ArticleSwipeMotion;
     /** 記事の後ろに一覧を見せている */
     peeking: boolean;
   }
@@ -1137,11 +1132,10 @@
   function onTouchStart(event: TouchEvent) {
     // 2 本目の指が触れた（拡大など）ときは、動かしていた記事を元に戻す
     abandon();
-    const touch = event.touches[0];
+    const touch = singleTouch(event);
     const target = event.target;
     if (
-      event.touches.length !== 1 ||
-      touch === undefined ||
+      touch === null ||
       settling ||
       article === null ||
       !(target instanceof Element) ||
@@ -1158,12 +1152,7 @@
       articleId: article.id,
       articleLeft,
       articleRight,
-      startX: touch.clientX,
-      startY: touch.clientY,
-      sideways: null,
-      lastX: touch.clientX,
-      lastTime: event.timeStamp,
-      speed: 0,
+      motion: new ArticleSwipeMotion(touch, event.timeStamp),
       peeking: false,
     };
     // 全文が届いて要約が外れても、その指のイベントは触れ始めた要素に届く
@@ -1175,36 +1164,25 @@
   /** 横に動かしている間は、ページを縦に動かさない（そのため、受け身でない listener で受ける） */
   function onTouchMove(event: Event) {
     if (!(event instanceof TouchEvent)) return;
-    const touch = event.touches[0];
     const current = gesture;
-    if (current === null || touch === undefined || current.sideways === false) return;
-    const dx = touch.clientX - current.startX;
-    const dy = touch.clientY - current.startY;
-    const action = actionFor(dx, current);
-    if (current.sideways === null) {
-      if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
-      current.sideways =
-        Math.abs(dx) > Math.abs(dy) * 2 &&
-        getSelection()?.isCollapsed !== false &&
-        action !== "none";
-      if (!current.sideways) return;
-      dragging = true;
-    }
+    if (current === null) return;
+    const move = current.motion.move(
+      event,
+      (dx) => !selectingText() && actionFor(dx, current) !== "none",
+    );
+    if (move === null) return;
+    if (move.began) dragging = true;
     event.preventDefault();
-    if (event.timeStamp > current.lastTime) {
-      current.speed = (touch.clientX - current.lastX) / (event.timeStamp - current.lastTime);
-      current.lastX = touch.clientX;
-      current.lastTime = event.timeStamp;
-    }
+    const action = actionFor(move.dx, current);
     if (action === "back") startPeek(current);
     swipeHint = action === "star" || action === "open" ? action : null;
     // 何も割り当てていない向きには、ほとんど動かさない（手ごたえだけ）
-    dragX =
-      action === "none"
-        ? dx * 0.1
-        : swipeHint !== null
-          ? Math.max(-SWIPE_HINT_REACH, Math.min(SWIPE_HINT_REACH, dx))
-          : dx;
+    dragX = articleDragX(move.dx, action !== "none", swipeHint !== null);
+  }
+
+  /** 本文の文字を選んでいる（選ぶ動きを、スワイプと取り違えない） */
+  function selectingText(): boolean {
+    return getSelection()?.isCollapsed === false;
   }
 
   /**
@@ -1226,23 +1204,14 @@
 
   function onTouchEnd(event: Event) {
     if (!(event instanceof TouchEvent)) return;
-    const touch = event.changedTouches[0];
     const current = takeGesture();
-    if (current === null || touch === undefined || current.sideways === false) return;
-    const dx = touch.clientX - current.startX;
-    const dy = touch.clientY - current.startY;
+    if (current === null) return;
     // 動かす途中を受け取らないまま離した（すばやくはじいた）なら、ここで向きを確かめる
-    if (
-      current.sideways === null &&
-      (Math.abs(dx) <= Math.abs(dy) * 2 || getSelection()?.isCollapsed === false)
-    ) {
-      return;
-    }
+    const release = current.motion.end(event, selectingText);
+    if (release === null) return;
+    const { dx } = release;
     const action = actionFor(dx, current);
-    // 指を止めてから離したなら、はじいたことにはしない
-    const speed = event.timeStamp - current.lastTime > 100 ? 0 : current.speed;
-    const flick = Math.abs(dx) >= FLICK_DISTANCE && speed * Math.sign(dx) >= FLICK_SPEED;
-    if (action === "none" || (Math.abs(dx) < SWIPE_DISTANCE && !flick)) {
+    if (action === "none" || !release.reached) {
       void settleBack(current.peeking);
       return;
     }
@@ -1272,7 +1241,7 @@
 
   function abandon() {
     const current = takeGesture();
-    if (current?.sideways === true) void settleBack(current.peeking);
+    if (current?.motion.dragging === true) void settleBack(current.peeking);
   }
 
   /** 記事を x まで、動きを付けて動かす。動き終わったら返る */
@@ -1537,9 +1506,9 @@
     {#if swipeHint !== null}
       <div
         class="swipe-hint"
-        class:armed={Math.abs(dragX) >= SWIPE_DISTANCE}
+        class:armed={articleSwipeArmed(dragX)}
         class:end={dragX < 0}
-        style:opacity={Math.min(1, Math.abs(dragX) / SWIPE_DISTANCE)}
+        style:opacity={articleSwipeProgress(dragX)}
         aria-hidden="true"
       >
         <span>

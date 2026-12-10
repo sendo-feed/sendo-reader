@@ -48,6 +48,7 @@ Sendo の公式リーダー。`packages/core`（同期エンジン）と `apps/w
   - 読み込み直すと消えるものを出す画面を足したら、パスなら `apps/web/src/lib/reload-paths.ts` の `canReloadPage` に、パスで分からないもの（窓など）なら出している間 `reloadGuard.hold()` で印を付ける
   - reader の外へページごと移る操作を足したら、`ReaderState` の `leave` を使う（`apps/web/src/lib/back-forward-cache.ts`）
   - キーボードの操作を足したら、`apps/web/src/lib/shortcuts.ts` の表に 1 行足す（ヘルプにも出る）。操作は `Reader.svelte` の `shortcutActions` に書く
+  - 指の動き（スワイプ、引いて更新）のしきい値と判定は `apps/web/src/lib/gestures.ts` に書く。部品は結果を受けて動きを出すだけ（部品に書くと検査で落ちる）
   - 開いたときや操作したときに読み込むものを足すなら、先に決定を直す（docs/decisions/performance.md の 1）
   - sendo が外に出すパスを足したら `apps/web/sendo-paths.ts` に足す。画面のルートはここと重ねない
   - 色・余白・文字の大きさは `app.css` の変数、アイコンは `Icon.svelte`、sendo が中継した画像は `RemoteImage.svelte`、記事の本文は `ArticleBody.svelte` を使う
