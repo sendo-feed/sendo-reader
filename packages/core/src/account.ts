@@ -1,12 +1,12 @@
-import {
-  ApiError,
-  createSendoApi,
-  errorFromBody,
-  type SendoApi,
-  type SendoApiOptions,
-  toUser,
-} from "./api/client";
+import { ApiError, errorFromBody } from "./api/errors";
 import type { components } from "./api/schema.gen";
+import {
+  createSendoTransport,
+  fetchMe,
+  type SendoApiOptions,
+  type SendoTransport,
+  toUser,
+} from "./api/transport";
 import type { User } from "./models";
 
 /**
@@ -112,12 +112,12 @@ export const MAX_TOKEN_NAME_LENGTH = 100;
 export type AccountApi = ReturnType<typeof createAccountApi>;
 
 export function createAccountApi(options: SendoApiOptions) {
-  const api = createSendoApi(options);
+  const api = createSendoTransport(options);
 
   return {
     /** セッションのユーザー。ログインしていなければ ApiError（unauthorized） */
     me(signal?: AbortSignal): Promise<User> {
-      return api.me(signal);
+      return fetchMe(api, signal);
     },
 
     /**
@@ -273,14 +273,17 @@ export function createAccountApi(options: SendoApiOptions) {
   };
 }
 
-export async function getDiscord(api: SendoApi, signal?: AbortSignal): Promise<DiscordIntegration> {
+export async function getDiscord(
+  api: Pick<SendoTransport, "client">,
+  signal?: AbortSignal,
+): Promise<DiscordIntegration> {
   const { data, error, response } = await api.client(signal).GET("/integrations/discord");
   if (data === undefined) throw errorFromBody(response.status, error);
   return data;
 }
 
 export async function unsubscribeDiscord(
-  api: SendoApi,
+  api: Pick<SendoTransport, "client">,
   id: string,
   signal: AbortSignal,
 ): Promise<void> {
@@ -291,7 +294,10 @@ export async function unsubscribeDiscord(
   if (!response.ok && response.status !== 404) throw errorFromBody(response.status, error);
 }
 
-export async function disconnectDiscord(api: SendoApi, signal: AbortSignal): Promise<void> {
+export async function disconnectDiscord(
+  api: Pick<SendoTransport, "client">,
+  signal: AbortSignal,
+): Promise<void> {
   const { error, response } = await api.client(signal).DELETE("/integrations/discord");
   if (!response.ok) throw errorFromBody(response.status, error);
 }

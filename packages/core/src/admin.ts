@@ -1,6 +1,7 @@
-import { ApiError, createSendoApi, errorFromBody, type SendoApiOptions } from "./api/client";
+import { ApiError, errorFromBody } from "./api/errors";
 import type { components } from "./api/schema.gen";
 import { type GetBody, shapeChecks, type Unchecked, unchecked } from "./api/shape";
+import { createSendoTransport, type SendoApiOptions } from "./api/transport";
 
 /**
  * System の画面（docs/decisions/system.md）が使う、sendo の管理者だけが読める API
@@ -228,7 +229,7 @@ export const RECENT_HEALTH_EVENTS = 20;
 export type AdminApi = ReturnType<typeof createAdminApi>;
 
 export function createAdminApi(options: SendoApiOptions) {
-  const api = createSendoApi(options);
+  const api = createSendoTransport(options);
 
   return {
     /** 今の状態 */

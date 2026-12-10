@@ -1,4 +1,4 @@
-import { createSendoApi, type SendoApiOptions } from "./api/client";
+import { createSendoTransport, fetchArticlePdf, type SendoApiOptions } from "./api/transport";
 
 /**
  * 記事の PDF を sendo から取る、画面のスレッドで使う core の窓口（docs/decisions/pdf.md の 3）。
@@ -10,14 +10,14 @@ import { createSendoApi, type SendoApiOptions } from "./api/client";
  * - PDF は信頼できないデータ。画面は PDF.js で描き、ブラウザーの PDF ビューアーに渡さない
  */
 export function createArticlePdfApi(options: SendoApiOptions) {
-  const api = createSendoApi(options);
+  const transport = createSendoTransport(options);
   return {
     /**
      * 記事の PDF のバイト列。PDF がなければ null。届かなければ ApiError（network など）を投げる。
      * signal で取りやめると、ApiError（network）で終わる
      */
     fetch(articleId: string, signal?: AbortSignal): Promise<Uint8Array<ArrayBuffer> | null> {
-      return api.articlePdf(articleId, signal);
+      return fetchArticlePdf(transport, articleId, signal);
     },
   };
 }
