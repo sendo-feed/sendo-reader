@@ -1,13 +1,15 @@
-import { ApiError, createSendoApi, errorFromBody, type SendoApiOptions } from "./api/client";
+import { ApiError, errorFromBody } from "./api/errors";
 import type { components } from "./api/schema.gen";
 import { type GetBody, shapeChecks, type Unchecked, unchecked } from "./api/shape";
+import { createSendoTransport, type SendoApiOptions } from "./api/transport";
 
 /**
  * System の画面（docs/decisions/system.md）が使う、sendo の管理者だけが読める API
  * （sendo の docs/decisions/system-status.md の 6）。
  *
  * sendo のその時の値なので、ネットワークが要り、結果は手元の DB に置かない（docs/decisions/system.md の 2）。
- * 同期と同じ API の窓口（api/client.ts）を通し、タイムアウト、中断、失敗の分け方を揃える。管理者でなければ
+ * 同期と同じ送る土台（api/transport.ts）を通し、タイムアウト、中断、失敗の分け方を揃える。画面のスレッドで
+ * 使うので、同期の処理を持つ api/client.ts（createSendoApi）は使わない（docs/decisions/performance.md の 1）。管理者でなければ
  * ApiError（invalid、status 403、code admin_required）。
  *
  * 応答は外から来たデータとして、ここで形を確かめる。仕組みの名前、仕事の種類、積み残しの遅れの状態は sendo が
@@ -228,7 +230,7 @@ export const RECENT_HEALTH_EVENTS = 20;
 export type AdminApi = ReturnType<typeof createAdminApi>;
 
 export function createAdminApi(options: SendoApiOptions) {
-  const api = createSendoApi(options);
+  const api = createSendoTransport(options);
 
   return {
     /** 今の状態 */
