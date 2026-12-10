@@ -27,6 +27,7 @@
   import { isAppleHomeScreenApp, leavesToSystemBack } from "../lib/home-screen-app";
   import { layout, reducedMotion, scrollTopOf, scrollToTop } from "../lib/layout.svelte";
   import type { ArticleListState } from "../lib/list.svelte";
+  import { OpenArticle } from "../lib/open-article";
   import { type ArticleSwipe, prefs } from "../lib/prefs.svelte";
   import { reloadGuard } from "../lib/reload-guard.svelte";
   import { handleLink, router, viewHref } from "../lib/router.svelte";
@@ -72,6 +73,11 @@
     layout.pageScroll && (reader.workspacesAvailable || reader.workspaceIds !== undefined),
   );
   let article = $state<Article | null>(null);
+  /** 読み直しと既読・スターの切り替え（古い読み直しの結果で、切り替えた表示を戻さない。#583） */
+  const opened = new OpenArticle(reader.client, () => list, {
+    get: () => article,
+    set: (next) => (article = next),
+  });
   let missing = $state(false);
   /** 記事に付いているタグ（docs/decisions/tags.md の 5）と、それを読んだ記事 */
   let tags = $state<{ articleId: string; items: ArticleTagView[] } | null>(null);
@@ -156,8 +162,8 @@
   });
 
   async function load(id: string) {
-    const found = await reader.client.getArticle(id, reader.workspaceIds);
-    if (id !== articleId) return;
+    const found = await opened.read(id, reader.workspaceIds);
+    if (id !== articleId || found === undefined) return;
     article = found;
     missing = found === null;
     if (found !== null && unmarkedFor === id) {
@@ -467,18 +473,8 @@
       if (id === articleId) unmarkedFor = id;
       return;
     }
-    if (found.readAt !== null) return;
-    const readAt = Date.now();
-    list.patch(id, { readAt });
-    if (article?.id === id) article = { ...article, readAt };
-    try {
-      await reader.client.setRead(id, true);
-    } catch (error) {
-      // 開く前の表示に戻す（そのあとに別の操作で替わっていたら、そちらを残す）
-      list.revert(id, "readAt", readAt, null);
-      if (article?.id === id && article.readAt === readAt) article = { ...article, readAt: null };
-      throw error;
-    }
+    // 書けなかったら、開く前の表示に戻して投げる
+    await opened.markOnOpen(found);
   }
 
   /**
@@ -938,6 +934,7 @@
 
   $effect(() => {
     void reader.articlesVersion;
+    void list.writeFailures;
     untrack(() => {
       if (articleId !== null) void load(articleId);
     });
@@ -1007,32 +1004,19 @@
 
   /**
    * 押したらすぐ画面に出し（楽観的な更新）、手元の DB への書き込みはそのあとに待つ
-   * （docs/decisions/performance.md の操作の反応 100ms）
+   * （docs/decisions/performance.md の操作の反応 100ms。../lib/open-article.ts）
    */
   export async function toggle(field: "readAt" | "starredAt") {
-    const current = article;
-    if (current === null) return;
-    const on = current[field] === null;
-    const value = on ? Date.now() : null;
-    const change = { [field]: value };
-    article = { ...current, ...change };
-    list.patch(current.id, change);
+    const id = article?.id;
+    if (id === undefined) return;
     saveError = null;
     try {
-      if (field === "readAt") await reader.client.setRead(current.id, on);
-      else await reader.client.setStarred(current.id, on);
+      await opened.toggle(field);
     } catch {
-      // 手元に書けなかった（容量不足など）。押す前の表示に戻してから、手元の DB の状態を読み直す
-      // （版の違うタブのために代表とやり取りできないときは、読み直しも失敗するので、戻した表示の
-      // ままにする）
+      // 書けなかった（容量不足など）。戻した表示から読み直す（読み直しも失敗したら、戻した表示のまま）
       saveError = "保存できませんでした。";
-      // 押したあとに別の操作（続けて押した、読み直した）で替わっていたら、そちらを残す
-      list.revert(current.id, field, value, current[field]);
-      if (article?.id === current.id && article[field] === value) {
-        article = { ...article, [field]: current[field] };
-      }
       void list.refreshAfterFailure();
-      if (articleId === current.id) await load(current.id).catch(() => {});
+      if (articleId === id) await load(id).catch(() => {});
     }
   }
 

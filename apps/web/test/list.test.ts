@@ -131,4 +131,110 @@ describe("ArticleListState", () => {
       expect(list.articles.map((a) => a.readAt)).toEqual([null, 20, null]);
     });
   });
+
+  describe("読み直しと切り替えの順番（#583）", () => {
+    /**
+     * 手元の DB を真似る偽の窓口。読み直し（getArticles）は頼んだときの状態を写し、書き込み（setRead、
+     * setStarred）は終わらせたときに DB に当てる。どちらも、テストから好きな順に終わらせる
+     */
+    function localDb() {
+      const rows = new Map<string, Article>([["a", article("a", 1)]]);
+      const reads: (() => void)[] = [];
+      const writes: (() => void)[] = [];
+      const sent: { field: "readAt" | "starredAt"; on: boolean }[] = [];
+      const write = (field: "readAt" | "starredAt") => (id: string, on: boolean) => {
+        sent.push({ field, on });
+        return new Promise<void>((resolve) => {
+          writes.push(() => {
+            const row = rows.get(id);
+            if (row !== undefined) rows.set(id, { ...row, [field]: on ? 50 : null });
+            resolve();
+          });
+        });
+      };
+      const client = {
+        listArticles: async () => [...rows.values()].map((row) => ({ ...row })),
+        getArticles: (ids: string[]) => {
+          const snapshot = ids.flatMap((id) => {
+            const row = rows.get(id);
+            return row === undefined ? [] : [{ ...row }];
+          });
+          return new Promise<Article[]>((resolve) => reads.push(() => resolve(snapshot)));
+        },
+        setRead: write("readAt"),
+        setStarred: write("starredAt"),
+      } as unknown as ReaderClient;
+      return { client, rows, reads, writes, sent };
+    }
+
+    async function opened() {
+      const db = localDb();
+      const list = new ArticleListState(db.client);
+      await list.show({});
+      return { ...db, list };
+    }
+
+    function current(list: ArticleListState): Article {
+      const found = list.find("a");
+      if (found === null) throw new Error("記事がない");
+      return found;
+    }
+
+    test("書き込みの前に頼んだ読み直しが遅れて届いても、表示を戻さず、次の切り替えは逆の操作になる", async () => {
+      const { list, reads, writes, sent } = await opened();
+      // 前の書き込みの知らせで読み直しが始まった（スターのない状態を読んだ）
+      const refreshed = list.refresh();
+      // 読み直しが届く前に、スターを付けた。書き込みは先に終わる
+      const starring = list.toggle(current(list), "starredAt");
+      writes.shift()?.();
+      await starring;
+      reads.shift()?.();
+      await refreshed;
+      expect(current(list).starredAt).not.toBeNull();
+      // 続けて外すと、外す操作になる
+      const unstarring = list.toggle(current(list), "starredAt");
+      expect(sent.at(-1)).toEqual({ field: "starredAt", on: false });
+      writes.shift()?.();
+      await unstarring;
+      expect(current(list).starredAt).toBeNull();
+    });
+
+    test("書き込みの途中に届いた読み直しの結果では、表示を戻さない（既読と未読）", async () => {
+      const { list, reads, writes, sent } = await opened();
+      const marking = list.toggle(current(list), "readAt");
+      // 書き込みが終わる前に、読み直しを頼んで結果が届いた（まだ未読）
+      const refreshed = list.refresh();
+      reads.shift()?.();
+      await refreshed;
+      expect(current(list).readAt).not.toBeNull();
+      writes.shift()?.();
+      await marking;
+      // 書き終えたあとの読み直しは出す（手元の DB の既読日時に揃う）
+      const after = list.refresh();
+      reads.shift()?.();
+      await after;
+      expect(current(list).readAt).toBe(50);
+      const unmarking = list.toggle(current(list), "readAt");
+      expect(sent).toEqual([
+        { field: "readAt", on: true },
+        { field: "readAt", on: false },
+      ]);
+      writes.shift()?.();
+      await unmarking;
+    });
+
+    test("先に頼んだ読み直しの結果が、あとに頼んだ読み直しの結果を上書きしない", async () => {
+      const { list, rows, reads } = await opened();
+      const older = list.refresh();
+      // 同期でスターが付いた（ほかの端末で付けた）。新しい読み直しはそれを読む
+      rows.set("a", { ...article("a", 1), starredAt: 60 });
+      const newer = list.refresh();
+      reads[1]?.();
+      await newer;
+      expect(current(list).starredAt).toBe(60);
+      reads[0]?.();
+      await older;
+      expect(current(list).starredAt).toBe(60);
+    });
+  });
 });
