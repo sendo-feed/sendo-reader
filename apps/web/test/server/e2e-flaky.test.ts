@@ -1,14 +1,15 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 // 画面を通したテストの、やり直しの扱い（playwright.config.ts の retries と failOnFlakyTests）を確かめる。
 // 1 回目だけ落ちるテストを、本番の設定（ふだんの設定と速さの予算の設定）をそのまま使って Playwright で流す。
-// 設定の testDir・project・webServer だけを、ブラウザも preview も使わないものに差し替える（やり直しの
-// 扱いは、本番の設定のものを使う）。CI では、1 回目に落ちてやり直しで通ったら仕事が落ち、手元では
-// やり直さずに落ちる
+// 設定の testDir・project・webServer だけを、ブラウザも preview も使わないものに差し替える（設定の
+// いちばん上の retries と failOnFlakyTests は、本番の設定のものを使う。project ごとの retries は確かめない。
+// 本番の設定の project には retries を書かない）。CI では、1 回目に落ちてやり直しで通ったら仕事が落ち、
+// 手元ではやり直さずに落ちる
 const app = fileURLToPath(new URL("../../", import.meta.url));
 const playwright = join(app, "node_modules/.bin/playwright");
 
@@ -50,12 +51,14 @@ function runFlaky(configFile: string, ci: boolean): { status: number | null; sta
     const result = spawnSync(
       playwright,
       ["test", `--config=${join(directory, "playwright.config.ts")}`],
-      {
-        cwd: app,
-        env,
-        stdio: "ignore",
-      },
+      // 止まったときに vitest ごと塞がないよう、時間を区切る
+      { cwd: app, env, encoding: "utf8", timeout: 50_000 },
     );
+    if (!existsSync(output)) {
+      throw new Error(
+        `Playwright が結果を書かなかった（${result.status}）\n${result.stderr}${result.stdout}`,
+      );
+    }
     const report = JSON.parse(readFileSync(output, "utf8")) as { stats: Stats };
     return { status: result.status, stats: report.stats };
   } finally {

@@ -40,6 +40,8 @@ work/
 # 画面を通したテスト（Playwright）と Lighthouse CI の出力
 test-results/
 playwright-report/
+# やり直しの扱いを確かめるテスト（apps/web/test/server/e2e-flaky.test.ts）の作業用。途中で止まると残る
+.e2e-flaky-*/
 .lighthouseci/
 # WSL で Lighthouse を動かすと、chrome-launcher が Windows の一時フォルダの名前
 # （C:\Users\…）でディレクトリを作る
