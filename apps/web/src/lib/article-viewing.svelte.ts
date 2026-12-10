@@ -22,9 +22,9 @@ export interface ArticleViewingView {
   /** 一覧の範囲を確かめている間（記事の画面を隠している）。閲覧にしない */
   scopeChecking(): boolean;
   /** 本文（見出しと本文）の要素。どこまで読んだかを、この中のかたまりで測る */
-  content(): Element | undefined;
+  content(): Element | null | undefined;
   /** 記事の画面の要素（スクロールする欄）。この中でリンクを開いたことを拾う */
-  scroller(): Element | undefined;
+  scroller(): Element | null | undefined;
   /** 出す本文を確かめている・取っている間（高さが決まらないので、まだ測らない） */
   pending(): boolean;
   /** PDF を出している（1 ページを 1 つのかたまりとして数える） */
@@ -131,7 +131,7 @@ export class ArticleViewing {
     $effect(() => this.#measure());
     $effect(() => {
       const element = this.#view.scroller();
-      if (element === undefined) return;
+      if (element === undefined || element === null) return;
       return this.#watchLinks(element);
     });
   }
@@ -182,7 +182,7 @@ export class ArticleViewing {
     void this.#view.body();
     // 見張るかたまりの記事。記事を替えた直後は、前の記事の見張りが残っていても、その値を新しい記事に使わない
     const measured = this.#view.articleId();
-    if (element === undefined || pending || !this.#hasArticle || measured === null) return;
+    if (element === undefined || element === null || pending || !this.#hasArticle || measured === null) return;
     const pdfShown = this.#view.pdfShown();
     const { blocks, lengths } = untrack(() => depthTargets(element, pdfShown));
     if (blocks.length === 0) return;
