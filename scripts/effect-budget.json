@@ -1,0 +1,8 @@
+{
+  "limit": 8,
+  "files": {
+    "apps/web/src/components/ArticleView.svelte": 23,
+    "apps/web/src/routes/Dashboard.svelte": 11,
+    "apps/web/src/routes/Reader.svelte": 15
+  }
+}

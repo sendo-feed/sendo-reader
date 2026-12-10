@@ -108,6 +108,7 @@ Conventional Commits を土台にする。全文は https://github.com/sendo-fee
 - ログインは sendo のセッションのクッキーで行う（`docs/decisions/local-first.md` の 6）。リクエストに `Authorization` を付けない。アクセストークンなど sendo が返す秘密は、画面に一度出すだけにし、手元の DB、ログ、エラーの表示、URL、Service Worker のキャッシュに入れない
 - 速さの予算（`docs/decisions/performance.md`）を超える依存を足さない。足す前に `pnpm build && pnpm size` で確かめる
 - `packages/core/src`、`apps/web/src`、`apps/web/sw`、`apps/web/server` の `.ts` と `.svelte` のファイルは、決めた行数（`scripts/size-budget.json`）より大きくしない。超えたら分ける。一覧を上げる `size-budget-raise` のラベルは人間だけが付ける（`scripts/check-size-budget.mjs`）
+- `apps/web/src` の部品（`.svelte`）の `$effect` は、決めた数（`scripts/effect-budget.json`）より多くしない。超えたら処理を `lib/` のコントローラーに分ける。一覧を上げるのは同じ `size-budget-raise` のラベル（`scripts/check-effect-budget.mjs`）
 - Svelte の `generics="…"` の中に `{` を書かない（Biome が解析に失敗する）。型に名前を付けてから使う
 
 ## テスト

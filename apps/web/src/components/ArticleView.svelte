@@ -1,6 +1,5 @@
 <script lang="ts">
   import {
-    ApiError,
     type Article,
     type ArticleContent,
     type ArticleTagState,
@@ -9,6 +8,8 @@
     toSafeHttpUrl,
   } from "@sendo-reader/core";
   import { onDestroy, tick, untrack } from "svelte";
+  import { ArticleContentController } from "../lib/article-content.svelte";
+  import { ArticlePdf } from "../lib/article-pdf.svelte";
   import {
     ArticleViewTracker,
     depthBlocks,
@@ -200,216 +201,31 @@
   }
 
   /**
-   * 本文（sendo の docs/decisions/content.md）。
-   * - checking：手元を確かめている（すぐ終わる。本文のある記事では、要約を一瞬出さないよう待つ）
-   * - ready：本文を出す
-   * - loading：手元になく、sendo から取っている（取れるまで、要約を出しておく）
-   * - unavailable：取れなかった（オフラインなど）。要約を出し、つながったら読めると伝える
-   * - none：本文のない記事。要約を出す
-   */
-  let content = $state<ArticleContent | null>(null);
-  let contentState = $state<"checking" | "ready" | "loading" | "unavailable" | "none">("none");
-  let hasPageContent = $state(false);
-  let pageLoading = $state(false);
-  let pageNote = $state<string | null>(null);
-  let preferFullText = $state(true);
-  let pageAttempted = $state(false);
-  let contentRequest = 0;
-
-  async function loadContent(id: string, feedOnly = false) {
-    if (feedOnly) preferFullText = false;
-    const request = ++contentRequest;
-    pageLoading = false;
-    pageNote = null;
-    try {
-      // 一度取得した全文は、hasContent によらず、オフラインでも出す
-      if (!feedOnly) {
-        const page = await reader.client.getArticleContent(id, "page");
-        if (id !== articleId || request !== contentRequest) return;
-        if (page.status === "ready") {
-          hasPageContent = true;
-          content = page.content;
-          contentState = "ready";
-          return;
-        }
-      }
-      // まず手元だけを読む（ネットワークを待たない）
-      const local = await reader.client.getArticleContent(id);
-      if (id !== articleId || request !== contentRequest) return;
-      if (local.status === "ready") {
-        content = local.content;
-        contentState = "ready";
-        return;
-      }
-      if (local.status === "none") {
-        content = null;
-        contentState = "none";
-        return;
-      }
-      content = null;
-      contentState = "loading";
-      const fetched = await reader.client.fetchArticleContent(id);
-      if (id !== articleId || request !== contentRequest) return;
-      content = fetched;
-      contentState = fetched === null ? "none" : "ready";
-    } catch {
-      if (id === articleId && request === contentRequest) {
-        content = null;
-        contentState = "unavailable";
-      }
-    }
-  }
-
-  /**
-   * 自動で取りにいった全文が届かなかった（オフラインなど）。知らせは出さず、つながったら取り直す
-   * （記事を開くたびに、取れなかったと出さないため）
-   */
-  let autoPageFailed = false;
-
-  /**
-   * 元ページの全文を取る。取っている間や失敗したときも、今読んでいる本文・要約を残す。
-   * automatic は、開いたときの自動の取得（届かなくても知らせない）
-   */
-  async function loadFullText(id: string, automatic = false) {
-    autoPageFailed = false;
-    preferFullText = true;
-    pageAttempted = true;
-    const request = ++contentRequest;
-    pageLoading = true;
-    pageNote = null;
-    try {
-      const fetched = await reader.client.fetchArticleContent(id, "page");
-      if (id !== articleId || request !== contentRequest) return;
-      if (fetched === null) {
-        pageNote = "全文を取得できませんでした。元の記事で続きを読めます。";
-      } else {
-        hasPageContent = true;
-        content = fetched;
-        contentState = "ready";
-      }
-    } catch {
-      if (id !== articleId || request !== contentRequest) return;
-      if (automatic) autoPageFailed = true;
-      else pageNote = "全文を取得できませんでした。接続を確かめて、もう一度お試しください。";
-    } finally {
-      if (id === articleId && request === contentRequest) pageLoading = false;
-    }
-  }
-
-  /**
-   * PDF の記事（docs/decisions/pdf.md）。全文が PDF の記事の印を持ち、原文の側を出している（訳文を出して
-   * いない）間は、PDF を sendo から取り、PDF.js で描く（PdfView。PDF.js と一緒に、出すときだけ読み込む）。
-   * 取った PDF は、記事を出している間だけメモリーに持ち、記事を替えたとき、ログアウトなどで手元を
-   * 消したとき（onCleared）に捨てる。取っている途中の PDF も、届いても使わない（決定の 3）。
-   * 出せないとき（オフライン、取れない、PDF.js を読み込めない、描けない）は、抜いた文字の全文に落とす。
-   * 抜いた文字も空なら、フィード本文か要約を出し、元の記事へのリンクを足す（決定の 1）
+   * 原文の本文と全文、PDF の記事の PDF（../lib/article-content.svelte.ts、../lib/article-pdf.svelte.ts）。
+   * PDF は、PDF.js と一緒に、出すときだけ読み込む（PdfView）
    */
   const pdfApi = createArticlePdfApi({ baseUrl: "/api/v1" });
-  /** 抜いた文字の表示に切り替えた（More actions） */
-  let pdfText = $state(false);
-  /** PDF を出せなかった。network は、つながったら取り直す */
-  let pdfFailed = $state<"network" | "other" | null>(null);
-  let pdfBytes = $state.raw<Uint8Array | null>(null);
-  let PdfComponent = $state.raw<typeof PdfView | null>(null);
-  /** ページの枠ができた（読書位置を戻せる、どこまで読んだかを測れる） */
-  let pdfReady = $state(false);
-  let pdfView = $state<ReturnType<typeof PdfView>>();
-  /** 抜いた文字が空の PDF の記事で PDF を出せず、フィード本文か要約に落とした */
-  let pdfLinkNote = $state(false);
-  let pdfRequest = 0;
-  let pdfAbort: AbortController | null = null;
-
-  /** PDF を出す（取っている間と、描く準備をしている間も含む） */
-  const pdfShown = $derived.by(
-    () =>
-      !translatedBody &&
-      contentState === "ready" &&
-      content?.pdf === true &&
-      !pdfText &&
-      pdfFailed === null,
-  );
-
-  $effect(() => {
-    const id = articleId;
-    if (!pdfShown || id === null || pdfBytes !== null) return;
-    untrack(() => {
-      if (pdfAbort === null) void loadPdf(id);
-    });
-  });
-
-  async function loadPdf(id: string) {
-    const request = ++pdfRequest;
-    const controller = new AbortController();
-    pdfAbort = controller;
-    try {
-      const [view, bytes] = await Promise.all([
-        import("./PdfView.svelte").then((module) => module.default),
-        pdfApi.fetch(id, controller.signal),
-      ]);
-      if (request !== pdfRequest) return;
-      if (bytes === null) {
-        pdfFailed = "other";
-        return;
-      }
-      PdfComponent = view;
-      pdfBytes = bytes;
-    } catch (error) {
-      if (request !== pdfRequest) return;
-      // オフラインでは、PdfView を読み込めなかったときも、つながったら取り直す
-      const network = (error instanceof ApiError && error.kind === "network") || !navigator.onLine;
-      pdfFailed = network ? "network" : "other";
-    } finally {
-      if (pdfAbort === controller) pdfAbort = null;
-    }
-  }
-
-  /** 持っている PDF と描いたページを捨てる。取っている途中の PDF は、届いても使わない */
-  function discardPdf() {
-    pdfRequest += 1;
-    pdfAbort?.abort();
-    pdfAbort = null;
-    pdfBytes = null;
-    pdfReady = false;
-    pdfFailed = null;
-    pdfText = false;
-    pdfLinkNote = false;
-  }
-
-  $effect(() =>
-    reader.client.onCleared(() => {
-      discardPdf();
-      // 手元を消したあとは、出している記事の PDF を取り直さない
-      pdfFailed = "other";
+  const original = new ArticleContentController(
+    reader.client,
+    new ArticlePdf<typeof PdfView>({
+      fetch: (id, signal) => pdfApi.fetch(id, signal),
+      loadView: () => import("./PdfView.svelte").then((module) => module.default),
     }),
+    {
+      articleId: () => articleId,
+      hasLink: () => link !== null,
+      translatedBody: () => translatedBody,
+      online: () => online,
+    },
   );
-  onDestroy(discardPdf);
-
-  // PDF を外したら（抜いた文字や訳文に切り替えた）、出し直すときはページの枠ができるのを待ち直す
-  $effect(() => {
-    if (!pdfShown) pdfReady = false;
-  });
-
-  // 抜いた文字が空の PDF の記事で PDF を出せないときは、全文のない記事と同じに出す（決定の 1）
-  $effect(() => {
-    const id = articleId;
-    if (
-      id === null ||
-      translatedBody ||
-      pdfShown ||
-      content?.pdf !== true ||
-      content.nodes.length > 0
-    )
-      return;
-    untrack(() => {
-      pdfLinkNote = true;
-      void loadContent(id, true);
-    });
-  });
+  original.connect();
+  onDestroy(() => original.destroy());
+  let pdfView = $state<ReturnType<typeof PdfView>>();
 
   /** PDF と抜いた文字の表示を切り替える（More actions） */
   function togglePdfText() {
     actionsOpen = false;
-    pdfText = !pdfText;
+    original.pdf.text = !original.pdf.text;
   }
 
   /** 線の y（読書位置を測る、画面の上の位置）。狭い画面はページの上、広い画面は欄の上 */
@@ -417,28 +233,10 @@
 
   /** PDF を出していれば、読書位置（何ページ目かと、その中の割合。決定の 8）。位置と一緒に履歴に覚える */
   export function pdfPosition(): { page: number; offset: number } | null {
-    return pdfShown && pdfReady ? (pdfView?.position(referenceTop()) ?? null) : null;
+    return original.pdfShown && original.pdf.ready
+      ? (pdfView?.position(referenceTop()) ?? null)
+      : null;
   }
-
-  /** 手元の本文・要約を先に出し、そのあと開いた記事の全文を一度だけ自動取得する */
-  $effect(() => {
-    if (
-      articleId === null ||
-      link === null ||
-      // 訳した本文を出している間は、全文を取らない（原文に切り替えたら取る。決定の 9）
-      translatedBody ||
-      !preferFullText ||
-      hasPageContent ||
-      pageAttempted ||
-      contentState === "checking" ||
-      contentState === "loading" ||
-      // フィード本文が届かなくても、オンラインなら別の取得先から全文を取れることがある
-      (contentState === "unavailable" && !online)
-    )
-      return;
-    const id = articleId;
-    untrack(() => void loadFullText(id, true));
-  });
 
   /** つながったら、取れなかった本文・自動で取れなかった全文を取り直す */
   $effect(() => {
@@ -446,25 +244,7 @@
       if (articleId === null) return;
       // 原文を出している間も取り直す（訳文に戻したときに、取れなかったままにしない）
       translated.reconnected();
-      // 届かなくて出せなかった PDF を取り直す（フィード本文か要約に落としていたら、全文から出し直す）
-      if (pdfFailed === "network") {
-        pdfFailed = null;
-        if (pdfLinkNote && !pageLoading) {
-          pdfLinkNote = false;
-          void loadFullText(articleId);
-        }
-      }
-      if (pageLoading) return;
-      if (contentState === "unavailable") {
-        // 要約を残してフィード本文を取り直し、そのあとで全文の自動取得を再開する
-        contentState = "loading";
-        void loadContent(articleId);
-      }
-      if (autoPageFailed) {
-        // もう一度、自動で取らせる
-        autoPageFailed = false;
-        pageAttempted = false;
-      }
+      original.reconnected();
     };
     window.addEventListener("online", retry);
     return () => window.removeEventListener("online", retry);
@@ -505,17 +285,8 @@
       actionsOpen = false;
       choosingFormat = false;
       exportError = null;
-      contentRequest += 1;
-      content = null;
-      contentState = id === null ? "none" : "checking";
-      pageLoading = false;
-      pageNote = null;
-      hasPageContent = false;
-      preferFullText = true;
-      pageAttempted = false;
-      autoPageFailed = false;
+      original.open(id);
       positioned = false;
-      discardPdf();
       xPosts?.reset();
       openedTranslation = null;
       translationFor = null;
@@ -532,8 +303,6 @@
       if (id === null) {
         article = null;
         missing = false;
-        content = null;
-        contentState = "none";
       } else {
         // 一覧にある記事は、手元の DB を待たずにすぐ出す（そのあと読み直す）
         const listed = list.find(id);
@@ -613,21 +382,20 @@
     const element = contentElement;
     const pending = translatedBody
       ? translated.state === "checking" || translated.state === "loading"
-      : contentState === "checking" ||
-        contentState === "loading" ||
-        pageLoading ||
-        (pdfShown && !pdfReady);
+      : original.pending;
     // 出す本文が替わったら、かたまりを選び直す。本文を出している間は、要約（記事の行から作るので、記事を
     // 読み直すたびに替わる）に頼らない。かたまりが多い本文で、既読やスターのたびに見張り直さないため
-    const showingBody = translatedBody ? translated.content !== null : content !== null;
-    void (showingBody ? [content, translated.content] : [paragraphs, translatedParagraphs]);
+    const showingBody = translatedBody ? translated.content !== null : original.content !== null;
+    void (showingBody
+      ? [original.content, translated.content]
+      : [paragraphs, translatedParagraphs]);
     // 見張るかたまりの記事。記事を替えた直後は、前の記事の見張りが残っていても、その値を新しい記事に使わない
     const measured = articleId;
     if (element === undefined || element === null || pending || !hasArticle || measured === null)
       return;
     const body = element.querySelector(":scope > .body");
     // PDF は、1 ページを 1 つのかたまりとして、同じ重みで数える（docs/decisions/pdf.md の 9）
-    const pdfPages = pdfShown ? element.querySelector(":scope > .pdf-pages") : null;
+    const pdfPages = original.pdfShown ? element.querySelector(":scope > .pdf-pages") : null;
     // 本文は、根と入れ物の div の中のかたまり（決定の 3）。要約は段落ごと
     const blocks = pdfPages
       ? [...pdfPages.children]
@@ -728,7 +496,7 @@
     untrack(() => {
       if (originalStarted) return;
       originalStarted = true;
-      void loadContent(id);
+      void original.load(id);
     });
   });
 
@@ -900,16 +668,13 @@
     // PDF は、ページの枠ができるまで待つ（出せなければ、落とした本文で戻す）
     const pending = translatedBody
       ? translated.state === "checking" || translated.state === "loading"
-      : contentState === "checking" ||
-        contentState === "loading" ||
-        pageLoading ||
-        (pdfShown && !pdfReady);
+      : original.pending;
     // 見出しの下のタグも高さに効くので、読み終えるまで待つ
     if (article === null || translationFor !== articleId || tags?.articleId !== articleId) return;
     if (pending) return;
     untrack(() => {
       const top = restoreTop;
-      const pdf = pdfShown ? restorePdf : null;
+      const pdf = original.pdfShown ? restorePdf : null;
       restoreTop = null;
       restorePdf = null;
       if (top === null) {
@@ -1142,7 +907,7 @@
       leavesToSystemBack(touch.clientX, homeScreenApp) ||
       startsInSideScroller(target) ||
       // PDF をピンチで拡大している間は、横のスワイプで記事を移らない（docs/decisions/pdf.md の 5）
-      (pdfShown && (window.visualViewport?.scale ?? 1) > 1)
+      (original.pdfShown && (window.visualViewport?.scale ?? 1) > 1)
     )
       return;
 
@@ -1367,15 +1132,7 @@
 
   function showContent(source: "feed" | "page") {
     actionsOpen = false;
-    if (articleId === null) return;
-    if (source === "feed") void loadContent(articleId, true);
-    else {
-      // 全文に戻したら、PDF をもう一度出してみる
-      pdfFailed = null;
-      pdfText = false;
-      pdfLinkNote = false;
-      void loadFullText(articleId);
-    }
+    original.show(source);
   }
 
   /** 全文をファイルに書き出している（画像を取っている間、ボタンを押せなくする） */
@@ -1387,7 +1144,9 @@
    * 切り替えたときと、本文を訳さなかった記事）、全文が手元にあるとき（docs/decisions/translation.md
    * の 3）
    */
-  const canDownload = $derived(translatedBody ? translated.content !== null : hasPageContent);
+  const canDownload = $derived(
+    translatedBody ? translated.content !== null : original.hasPageContent,
+  );
 
   // 形式を選んでいる途中で書き出せなくなったら（頼んだ訳文が届いて、訳した本文を待っている、など）、
   // 最初の操作に戻す。書き出している最中は、押したときの本文で書き出し終えるまで待つ
@@ -1472,7 +1231,7 @@
    * 出さない（要約が一瞬出て、本文に替わらないように）
    */
   const showSummary = $derived(
-    contentState !== "ready" && !(contentState === "checking" && article?.hasContent === true),
+    original.state !== "ready" && !(original.state === "checking" && article?.hasContent === true),
   );
 
   /** 要約は、空行で段落に分けて出す（HTML としては出さない） */
@@ -1584,7 +1343,10 @@
         </button>
       {/if}
       <!-- リンクや全文がなくても、翻訳の切り替えやサイドバーを開く操作があれば出す -->
-      {#if link !== null || hasPageContent || openedTranslation !== null || workspaceMenuAvailable}
+      {#if link !== null ||
+        original.hasPageContent ||
+        openedTranslation !== null ||
+        workspaceMenuAvailable}
         <button
           type="button"
           class="icon-button"
@@ -1715,14 +1477,14 @@
             {/if}
           {/if}
         {:else}
-          {#if pageLoading}
+          {#if original.pageLoading}
             <p class="content-note" role="status">全文を取得しています…</p>
-          {:else if pageNote !== null}
-            <p class="content-note" role="status">{pageNote}</p>
-          {:else if pdfShown && !pdfReady}
+          {:else if original.pageNote !== null}
+            <p class="content-note" role="status">{original.pageNote}</p>
+          {:else if original.pdfShown && !original.pdf.ready}
             <p class="content-note" role="status">PDF を読み込んでいます…</p>
           {/if}
-          {#if pdfLinkNote && link !== null}
+          {#if original.pdf.linkNote && link !== null}
             <p class="content-note" role="status">
               PDF を表示できませんでした。<a
                 class="original-link"
@@ -1733,25 +1495,24 @@
               >で読めます。
             </p>
           {/if}
-          {#if pdfShown}
-            {#if PdfComponent !== null && pdfBytes !== null}
-              <PdfComponent
+          {#if original.pdfShown}
+            {#if original.pdf.view !== null && original.pdf.bytes !== null}
+              <original.pdf.view
                 bind:this={pdfView}
-                data={pdfBytes}
-                onready={() => (pdfReady = true)}
-                onfail={() => {
-                  pdfReady = false;
-                  pdfFailed = "other";
-                }}
+                data={original.pdf.bytes}
+                onready={() => (original.pdf.ready = true)}
+                onfail={() => original.pdf.viewFailed()}
               />
             {/if}
-          {:else if content !== null}
-            <ArticleBody nodes={content.nodes} />
+          {:else if original.content !== null}
+            <ArticleBody nodes={original.content.nodes} />
           {:else if showSummary}
             {#each paragraphs as text, index (index)}
               <p class="summary">{text}</p>
             {/each}
-            {#if contentState === "unavailable" && !pageLoading && pageNote === null}
+            {#if original.state === "unavailable" &&
+              !original.pageLoading &&
+              original.pageNote === null}
               <p class="content-note" role="status">
                 この記事には本文があります。sendo につながったら読めます。
               </p>
@@ -1799,11 +1560,13 @@
     {/if}
     {#if !translatedBody &&
       !choosingFormat &&
-      content?.pdf === true &&
-      content.nodes.length > 0 &&
-      pdfFailed === null}
+      original.content?.pdf === true &&
+      original.content.nodes.length > 0 &&
+      original.pdf.failed === null}
       <!-- PDF と、sendo が PDF から抜いた文字の切り替え（文字を選んでコピーするとき。docs/decisions/pdf.md の 1） -->
-      <button type="button" onclick={togglePdfText}>{pdfText ? "Show PDF" : "Show text"}</button>
+      <button type="button" onclick={togglePdfText}>
+        {original.pdf.text ? "Show PDF" : "Show text"}
+      </button>
     {/if}
     {#if choosingFormat}
       <!-- Download を押したあと、書き出す形式を選ぶ（やり方の違いは、押したあとに選ぶ。ui.md の 8） -->
@@ -1831,16 +1594,16 @@
       </button>
     {:else if translatedBody}
       <!-- 訳文を出している間は、原文の中のどの本文を出すかを選ばせない（決定の 3） -->
-    {:else if content?.source === "page" || pageLoading}
+    {:else if original.content?.source === "page" || original.pageLoading}
       <button type="button" onclick={() => showContent("feed")}>Show feed content</button>
     {:else if link !== null}
       <!-- 全文は元のページから抜くので、リンクにできる URL のない記事では出さない -->
       <button
         type="button"
-        disabled={contentState === "checking" || contentState === "loading"}
+        disabled={original.state === "checking" || original.state === "loading"}
         onclick={() => showContent("page")}
       >
-        {pageNote === null ? "Show full text" : "Retry full text"}
+        {original.pageNote === null ? "Show full text" : "Retry full text"}
       </button>
     {/if}
     {#if canDownload && !choosingFormat}

@@ -1,6 +1,7 @@
 name: Size budget
 
-# 本番のコードのファイルの行数のラチェット（scripts/check-size-budget.mjs）。一覧（scripts/size-budget.json）を
+# 本番のコードのファイルの行数のラチェット（scripts/check-size-budget.mjs）と、画面の部品の $effect の数の
+# ラチェット（scripts/check-effect-budget.mjs）。一覧（scripts/size-budget.json、scripts/effect-budget.json）を
 # 上げるのは、PR に size-budget-raise のラベルがあるときだけ通す。ラベルを付け外ししたときにも
 # 結果が変わるよう、labeled と unlabeled でも動かす。CI のワークフロー（ci.yml）に混ぜないのは、
 # ラベルの付け外しで、ほかの検査（画面を通したテストなど）まで取り消して動かし直さないため。
@@ -62,4 +63,17 @@ jobs:
             node scripts/check-size-budget.mjs --base HEAD^1 --allow-raise
           else
             node scripts/check-size-budget.mjs --base HEAD^1
+          fi
+
+      # 画面の部品の $effect の数のラチェット（scripts/check-effect-budget.mjs）。一覧を上げるのは、行数と
+      # 同じ size-budget-raise のラベルがあるときだけ通す
+      - name: Check effect budget
+        if: steps.changes.outputs.docs_only != 'true'
+        env:
+          ALLOW_RAISE: ${{ github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'size-budget-raise') }}
+        run: |
+          if [[ "$ALLOW_RAISE" == "true" ]]; then
+            node scripts/check-effect-budget.mjs --base HEAD^1 --allow-raise
+          else
+            node scripts/check-effect-budget.mjs --base HEAD^1
           fi
