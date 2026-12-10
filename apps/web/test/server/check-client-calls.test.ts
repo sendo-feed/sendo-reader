@@ -185,6 +185,26 @@ describe("部品から core の窓口を直に呼ぶ箇所の検査", () => {
     expect(result.status).toBe(0);
   });
 
+  it("// が続く行のコメントが、どこにあっても、すぐ数え終える", () => {
+    const started = Date.now();
+    const slashes = "/".repeat(200);
+    const extra = `  const x = { a: 1 } ${"// ".repeat(100)}\n  function f() {\n    return 1;\n  }\n${slashes}\n  reader${slashes}\n.other;\n`;
+    const result = checkChange((root) => write(root, { [clean]: component(0, extra) }));
+    expect(Date.now() - started).toBeLessThan(5_000);
+    expect(result.stderr).toBe("");
+    expect(result.status).toBe(0);
+  });
+
+  it("const や let で始まるだけの名前（constant = useReader()）は数えない", () => {
+    const result = checkChange((root) =>
+      write(root, {
+        [clean]: component(0, "  constant = useReader();\n  letter = useReader();\n"),
+      }),
+    );
+    expect(result.stderr).toBe("");
+    expect(result.status).toBe(0);
+  });
+
   it("reader の client でないもの（ほかの名前、clientId、CSS のクラス）は数えない", () => {
     const extra = [
       "  const client = view.request.client;",

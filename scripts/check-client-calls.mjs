@@ -11,11 +11,13 @@
 // 部品（.svelte）と TypeScript（.ts、.tsx、.mts、.cts。.svelte.ts も含む）。数えるのは、窓口に届く書き方：
 // `reader.client`、`reader?.client`、`reader!.client`、`(reader as T).client`、`reader["client"]`、
 // `useReader().client`、`{ client } = reader`（型の注釈、`$derived(...)` で包むもの、1 段の入れ子も）、
-// `useReader()` の答えを `reader` 以外の名前に入れること（間の空白とコメントも許す）。窓口をコントローラーに
-// 渡すだけの箇所も数える（部品が窓口を持たないようにする）。コメントの中に書いたものも数える。
-// `view.reader.client` のように、reader という名前のほかのものも数える（落とす向きなので、名前を変える）。
-// 数えないのは、`reader.client` を別の名前に入れてから呼ぶこと（入れた 1 か所だけを数える）と、部品から部品へ
-// `client={reader.client}` で渡して子で呼ぶこと（親の 1 か所だけを数える）。この 2 つはレビューで止める。
+// `const|let|var 名前 (: 型)? = ($derived()? useReader(` の形で `useReader()` の答えを `reader` 以外の名前に
+// 入れること（間の空白とコメントも許す）。窓口をコントローラーに渡すだけの箇所も数える（部品が窓口を
+// 持たないようにする）。コメントの中に書いたものも数える。`view.reader.client` のように、reader という名前の
+// ほかのものも数える（落とす向きなので、名前を変える）。
+// 数えないもの（レビューで止める）：`reader.client` を別の名前に入れてから呼ぶこと（入れた 1 か所だけを
+// 数える）、部品から部品へ `client={reader.client}` で渡して子で呼ぶこと（親の 1 か所だけを数える）、`reader`
+// そのものを別の名前に入れること、上の形でない入れ方（`$derived.by`、あとから代入、import の別名）。
 // 決まりと出し方は、$effect の数のラチェット
 // （scripts/check-effect-budget.mjs）とそろえる。
 //
@@ -43,10 +45,10 @@ import { fileURLToPath } from "node:url";
 const BUDGET = "scripts/client-call-budget.json";
 const TARGET_DIRS = ["apps/web/src/components", "apps/web/src/routes"];
 const TARGET = /\.(?:svelte|[cm]?tsx?)$/;
-// 名前の間には、JS が通す空白とコメントを許す（check-effect-budget.mjs の GAP と同じ。ブロックのコメントは、
-// 区切り方が 1 通りしかない書き方にする。省いてよいものを挟んで GAP を 2 つ続けない。試す組み合わせが
-// 増えないように）
-const GAP = String.raw`(?:\s|\/\*[^*]*\*+(?:[^*/][^*]*\*+)*\/|\/\/[^\n\r\u2028\u2029]*)*`;
+// 名前の間には、JS が通す空白とコメントを許す。コメントは、区切り方が 1 通りしかない書き方にする（ブロックの
+// コメントは check-effect-budget.mjs の GAP と同じ。行のコメントは、行の終わりまで読み切る。`////` を途中で
+// 区切り直せると、試す組み合わせが指数で増えるため）。省いてよいものを挟んで GAP を 2 つ続けない
+const GAP = String.raw`(?:\s|\/\*[^*]*\*+(?:[^*/][^*]*\*+)*\/|\/\/[^\n\r\u2028\u2029]*(?![^\n\r\u2028\u2029]))*`;
 // 窓口を持つもの：useReader() が返す reader と、useReader() そのもの（useReader?.() も）
 const READER = String.raw`(?:(?<![\w$])reader|(?<![\w$])useReader${GAP}(?:\?\.${GAP})?\(${GAP}\))`;
 // 括弧で包んだもの：(reader)、(reader as ReaderState)、(reader!)
@@ -61,7 +63,7 @@ const CLIENT_CALL = new RegExp(
     String.raw`${BASE}${BANG}(?:\?\.${GAP})?\[${GAP}(["'\x60])client\1${GAP}\]`,
     // useReader() の答えを reader 以外の名前に入れる（const state = useReader()）。入れた名前からの
     // 呼び出しは数えられないので、入れたところを数える
-    String.raw`(?<![\w$.])(?:const|let|var)${GAP}(?!reader(?![\w$]))[\w$]+${GAP}(?::[^=;]*)?=${GAP}(?:\$derived${GAP}\(${GAP})?useReader${GAP}(?:\?\.${GAP})?\(`,
+    String.raw`(?<![\w$.])(?:const|let|var)(?![\w$])${GAP}(?!reader(?![\w$]))[\w$]+${GAP}(?::[^=;]*)?=${GAP}(?:\$derived${GAP}\(${GAP})?useReader${GAP}(?:\?\.${GAP})?\(`,
   ].join("|"),
   "g",
 );
