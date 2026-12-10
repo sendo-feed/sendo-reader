@@ -1,0 +1,187 @@
+// 一覧の状態（list.svelte.ts）は $state などのルーンを使う。ルーンの型は svelte が持つ
+/// <reference types="svelte" />
+import type { Article } from "@sendo-reader/core";
+import type { ReaderClient } from "@sendo-reader/core/web";
+import { describe, expect, test } from "vitest";
+import { ArticleListState } from "../src/lib/list.svelte";
+import { OpenArticle } from "../src/lib/open-article";
+
+/**
+ * 開いた記事（ArticleView）の読み直しと、既読・スターの切り替え（#583）。画面の部品を通さず、ArticleView
+ * と同じ順（開く → 読み直す → 押す → 書き終えたら読み直す）で呼び、読み直しと書き込みの終わる順を
+ * テストから決める
+ */
+
+function article(id: string): Article {
+  return {
+    id,
+    feedId: "feed-1",
+    url: null,
+    title: id,
+    summary: null,
+    author: null,
+    thumbnailUrl: null,
+    hasContent: false,
+    publishedAt: 1,
+    receivedAt: 1,
+    readAt: null,
+    starredAt: null,
+    translation: null,
+  };
+}
+
+/**
+ * 手元の DB を真似る偽の窓口。読み直し（getArticle）は頼んだときの状態を写し、書き込み（setRead、
+ * setStarred）は終わらせたときに DB に当てる。どちらも、テストから好きな順に終わらせる
+ */
+function localDb() {
+  const rows = new Map<string, Article>([["a", article("a")]]);
+  const reads: (() => void)[] = [];
+  const writes: { finish: () => void; fail: () => void }[] = [];
+  const sent: { field: "readAt" | "starredAt"; on: boolean }[] = [];
+  const write = (field: "readAt" | "starredAt") => (id: string, on: boolean) => {
+    sent.push({ field, on });
+    return new Promise<void>((resolve, reject) => {
+      writes.push({
+        finish: () => {
+          const row = rows.get(id);
+          if (row !== undefined) rows.set(id, { ...row, [field]: on ? 50 : null });
+          resolve();
+        },
+        fail: () => reject(new Error("書けない")),
+      });
+    });
+  };
+  const client = {
+    listArticles: async () => [...rows.values()].map((row) => ({ ...row })),
+    getArticles: async (ids: string[]) =>
+      ids.flatMap((id) => {
+        const row = rows.get(id);
+        return row === undefined ? [] : [{ ...row }];
+      }),
+    getArticle: (id: string) => {
+      const row = rows.get(id);
+      const snapshot = row === undefined ? null : { ...row };
+      return new Promise<Article | null>((resolve) => reads.push(() => resolve(snapshot)));
+    },
+    setRead: write("readAt"),
+    setStarred: write("starredAt"),
+  } as unknown as ReaderClient;
+  return { client, rows, reads, writes, sent };
+}
+
+/** 記事を開いた状態（一覧から開き、読み直しを終えた） */
+async function openedArticle() {
+  const db = localDb();
+  const list = new ArticleListState(db.client);
+  await list.show({});
+  let shown: Article | null = list.find("a");
+  const view = new OpenArticle(db.client, () => list, {
+    get: () => shown,
+    set: (next) => {
+      shown = next;
+    },
+  });
+  /** ArticleView の load と同じく、古くない結果だけを出す */
+  const load = async () => {
+    const found = await view.read("a");
+    if (found !== undefined) shown = found;
+  };
+  const loading = load();
+  db.reads.shift()?.();
+  await loading;
+  return { ...db, list, view, load, shown: () => shown };
+}
+
+describe("開いた記事の切り替えと読み直しの順番", () => {
+  test("スターを付けてすぐ外す。書き込みの前に頼んだ読み直しが遅れて届いても、外す操作が送られる", async () => {
+    const { view, load, reads, writes, sent, rows, shown, list } = await openedArticle();
+    // 開いた既読などの知らせで、読み直しが始まった（スターのない状態を読んだ）
+    const stale = load();
+    // Save を押す。書き込みは終わる
+    const starring = view.toggle("starredAt");
+    writes.shift()?.finish();
+    await starring;
+    // 古い読み直しが届いても、表示は Unsave のまま
+    reads.shift()?.();
+    await stale;
+    expect(shown()?.starredAt).not.toBeNull();
+    // すぐ Unsave を押す。外す操作を送る
+    const unstarring = view.toggle("starredAt");
+    expect(shown()?.starredAt).toBeNull();
+    writes.shift()?.finish();
+    await unstarring;
+    expect(sent).toEqual([
+      { field: "starredAt", on: true },
+      { field: "starredAt", on: false },
+    ]);
+    // 書き終えたあとの読み直しは出す。表示・一覧・手元の DB が、最後の操作（外した）にそろう
+    const after = load();
+    reads.shift()?.();
+    await after;
+    expect(shown()?.starredAt).toBeNull();
+    expect(list.find("a")?.starredAt).toBeNull();
+    expect(rows.get("a")?.starredAt).toBeNull();
+  });
+
+  test("書き込みの途中に読み直しの結果が届いても、表示を戻さない（m で未読にして既読に戻す）", async () => {
+    const { view, load, reads, writes, sent, rows, shown } = await openedArticle();
+    const opening = view.markOnOpen(shown() ?? article("a"));
+    // 開いた既読を書いている途中に、読み直しの結果が届く
+    expect(shown()?.readAt).not.toBeNull();
+    const reading = load();
+    reads.shift()?.();
+    await reading;
+    expect(shown()?.readAt).not.toBeNull();
+    writes.shift()?.finish();
+    await opening;
+    // m を 2 回。どちらの書き込みも終わる前に、読み直しの結果が届く
+    const unread = view.toggle("readAt");
+    const midway = load();
+    const read = view.toggle("readAt");
+    reads.shift()?.();
+    await midway;
+    expect(shown()?.readAt).not.toBeNull();
+    writes.shift()?.finish();
+    writes.shift()?.finish();
+    await Promise.all([unread, read]);
+    expect(sent).toEqual([
+      { field: "readAt", on: true },
+      { field: "readAt", on: false },
+      { field: "readAt", on: true },
+    ]);
+    const after = load();
+    reads.shift()?.();
+    await after;
+    expect(shown()?.readAt).toBe(50);
+    expect(rows.get("a")?.readAt).toBe(50);
+  });
+
+  test("先に頼んだ読み直しの結果が、あとに頼んだ読み直しの結果を上書きしない", async () => {
+    const { load, reads, rows, shown } = await openedArticle();
+    const older = load();
+    // 同期でスターが付いた（ほかの端末で付けた）。新しい読み直しはそれを読む
+    rows.set("a", { ...article("a"), starredAt: 60 });
+    const newer = load();
+    reads[1]?.();
+    await newer;
+    expect(shown()?.starredAt).toBe(60);
+    reads[0]?.();
+    await older;
+    expect(shown()?.starredAt).toBe(60);
+  });
+
+  test("書けなかったら押す前の表示に戻し、そのあとの読み直しは出す", async () => {
+    const { view, load, reads, writes, shown, list } = await openedArticle();
+    const starring = view.toggle("starredAt");
+    expect(shown()?.starredAt).not.toBeNull();
+    writes.shift()?.fail();
+    await expect(starring).rejects.toThrow("書けない");
+    expect(shown()?.starredAt).toBeNull();
+    expect(list.find("a")?.starredAt).toBeNull();
+    const after = load();
+    reads.shift()?.();
+    await after;
+    expect(shown()?.starredAt).toBeNull();
+  });
+});

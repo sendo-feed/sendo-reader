@@ -196,6 +196,44 @@ describe("既読とスター", () => {
     expect(server.inbox.get(article.id)?.starredAt).toEqual(expect.any(Number));
   });
 
+  test("スターを付けた書き込みを送っている途中に外すと、外したままで sendo にも届く（#583）", async () => {
+    const { server, core, article } = await withArticle();
+    await core.setStarred(article.id, true);
+    let unstarred = false;
+    server.onRequest = async (path) => {
+      if (path.startsWith("PATCH /articles/") && !unstarred) {
+        unstarred = true;
+        await core.setStarred(article.id, false);
+      }
+    };
+    await core.sync();
+    expect(server.requests.filter((r) => r.startsWith("PATCH /articles/"))).toHaveLength(2);
+    expect(server.inbox.get(article.id)?.starredAt).toBeNull();
+    expect((await core.getArticle(article.id))?.starredAt).toBeNull();
+    expect(await core.countPending()).toBe(0);
+  });
+
+  test("付けた書き込みを送り終えたあと、同期の途中に外しても、応答で付いた状態に戻さず、次の同期で届く（#583）", async () => {
+    const { server, core, article } = await withArticle();
+    await core.setStarred(article.id, true);
+    let unstarred = false;
+    server.onRequest = async (path) => {
+      if (path.startsWith("GET /sync") && !unstarred) {
+        unstarred = true;
+        await core.setStarred(article.id, false);
+      }
+    };
+    await core.sync();
+    // 同期の応答は付いた状態だが、送っていない外す操作を重ね直す
+    expect(server.inbox.get(article.id)?.starredAt).toEqual(expect.any(Number));
+    expect((await core.getArticle(article.id))?.starredAt).toBeNull();
+    expect(await core.countPending()).toBe(1);
+    await core.sync();
+    expect(server.inbox.get(article.id)?.starredAt).toBeNull();
+    expect((await core.getArticle(article.id))?.starredAt).toBeNull();
+    expect(await core.countPending()).toBe(0);
+  });
+
   test("sendo になくなった記事への操作は捨て、手元からも消す", async () => {
     const { server, core, article } = await withArticle();
     await core.setStarred(article.id, true);
