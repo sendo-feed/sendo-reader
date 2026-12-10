@@ -154,6 +154,37 @@ describe("部品から core の窓口を直に呼ぶ箇所の検査", () => {
     );
   });
 
+  it("!、as、括弧、useReader?.()、型や $derived や入れ子の分割代入、reader 以外の名前に入れる、も数える", () => {
+    const extra = [
+      "  reader!.client.syncNow();",
+      "  (reader as ReaderState).client.syncNow();",
+      "  (reader).client.syncNow();",
+      "  useReader?.().client.syncNow();",
+      "  const { client: a }: ReaderState = reader;",
+      "  const { client: b, prefs: { value } } = reader;",
+      "  const { client: c } = $derived(reader);",
+      "  const state = useReader();",
+      "  let other: ReaderState = $derived(useReader());",
+      "",
+    ].join("\n");
+    const result = checkChange((root) => write(root, { [clean]: component(0, extra) }));
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(
+      `${clean}: core の窓口（reader.client）を直に呼んでいる（9 か所）`,
+    );
+  });
+
+  it("reader のあとに空白やコメントがいくら続いても、すぐ数え終える", () => {
+    const started = Date.now();
+    const gap = `${" ".repeat(50_000)}${"//x\n".repeat(5_000)}`;
+    const result = checkChange((root) =>
+      write(root, { [clean]: component(0, `  reader${gap}.other; reader${gap}["x"];\n`) }),
+    );
+    expect(Date.now() - started).toBeLessThan(5_000);
+    expect(result.stderr).toBe("");
+    expect(result.status).toBe(0);
+  });
+
   it("reader の client でないもの（ほかの名前、clientId、CSS のクラス）は数えない", () => {
     const extra = [
       "  const client = view.request.client;",
