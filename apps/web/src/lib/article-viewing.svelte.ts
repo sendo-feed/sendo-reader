@@ -182,7 +182,14 @@ export class ArticleViewing {
     void this.#view.body();
     // 見張るかたまりの記事。記事を替えた直後は、前の記事の見張りが残っていても、その値を新しい記事に使わない
     const measured = this.#view.articleId();
-    if (element === undefined || element === null || pending || !this.#hasArticle || measured === null) return;
+    if (
+      element === undefined ||
+      element === null ||
+      pending ||
+      !this.#hasArticle ||
+      measured === null
+    )
+      return;
     const pdfShown = this.#view.pdfShown();
     const { blocks, lengths } = untrack(() => depthTargets(element, pdfShown));
     if (blocks.length === 0) return;
