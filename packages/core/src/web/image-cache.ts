@@ -5,13 +5,16 @@
  *
  * - 日数（30 日）で捨てるのは、Service Worker の中の Workbox が行う
  * - 容量（100MB）で捨てるのは、ここで行う（Workbox は、件数と日数でしか捨てられない）
- * - ログアウトとユーザーの切り替えでは、手元の DB と一緒に、まとめて消す
+ * - ログアウトとユーザーの切り替えでは、手元の DB と一緒に、まとめて消す。Workbox が別に持つ期限の記録
+ *   （使った時刻と中継の URL）も一緒に消す（./image-cache-timestamps.ts）
  * - 消したあとに、消す前に取りにいき始めた画像が遅れて届いても、キャッシュに入れない。
  *   そのために「世代」の印を持つ（下の IMAGE_CACHE_GENERATION）
  * - 画像のキャッシュを開く処理（Workbox の期限切れの掃除、容量で捨てる処理）は、終わりに、キャッシュが
  *   空なら消す（deleteImageCacheIfEmpty）。caches.open は、消したキャッシュを空のまま作り直すので、
  *   まとめて消したあとに開くと残ってしまう
  */
+
+import { deleteCacheTimestamps, deleteCacheTimestampUnlessCached } from "./image-cache-timestamps";
 
 /** キャッシュの名前。Service Worker と、消す側とで同じものを使う */
 export const IMAGE_CACHE_NAME = "sendo-images";
@@ -40,14 +43,24 @@ export const IMAGE_CACHE_GENERATION = {
 
 /**
  * 画像のキャッシュをまとめて消す。先に世代を進めてから消す（この順なら、消す前に取りにいき
- * 始めた画像は、どの時点で届いても残らない）。キャッシュの仕組みがない環境（Node のテスト
- * など）では何もしない
+ * 始めた画像は、どの時点で届いても残らない）。キャッシュを消してから、期限の記録を消す（この順なら、
+ * 消している途中に Service Worker が書いた記録も残らない。imageCacheTimestampWritten）。キャッシュの
+ * 仕組みがない環境（Node のテストなど）では何もしない
  */
 export async function clearImageCache(): Promise<void> {
   if (typeof caches === "undefined") return;
   const marker = await caches.open(IMAGE_CACHE_GENERATION.cacheName);
   await marker.put(IMAGE_CACHE_GENERATION.url, new Response(crypto.randomUUID()));
   await caches.delete(IMAGE_CACHE_NAME);
+  await deleteCacheTimestamps(IMAGE_CACHE_NAME);
+}
+
+/**
+ * Service Worker が画像の期限の記録（使った時刻）を書いたあとに呼ぶ。画像がもうキャッシュになければ
+ * （書くまでの間にまとめて消した）、書いた記録を消す（./image-cache-timestamps.ts）
+ */
+export function imageCacheTimestampWritten(url: string): Promise<void> {
+  return deleteCacheTimestampUnlessCached(IMAGE_CACHE_NAME, url);
 }
 
 /** 画像のキャッシュの世代（なければ空）。読むだけで、印のキャッシュは作らない */

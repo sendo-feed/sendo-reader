@@ -66,6 +66,53 @@ function cachedImages(page: Page): Promise<string[]> {
   }, IMAGE_CACHE);
 }
 
+/**
+ * 画像のキャッシュの期限の記録（Workbox が IndexedDB に書く、使った時刻）にある、もとの URL。DB が
+ * なければ空で、作らない（版 1 の空の DB を作ると、Workbox が表を作れなくなる）
+ */
+function expirationEntries(page: Page): Promise<string[]> {
+  return page.evaluate(
+    (name) =>
+      new Promise<string[]>((resolve, reject) => {
+        const open = indexedDB.open("workbox-expiration");
+        let missing = false;
+        open.onupgradeneeded = () => {
+          missing = true;
+          open.transaction?.abort();
+        };
+        open.onerror = (event) => {
+          if (!missing) {
+            reject(open.error);
+            return;
+          }
+          event.preventDefault();
+          resolve([]);
+        };
+        open.onsuccess = () => {
+          const db = open.result;
+          if (!db.objectStoreNames.contains("cache-entries")) {
+            db.close();
+            resolve([]);
+            return;
+          }
+          const all = db.transaction("cache-entries").objectStore("cache-entries").getAll();
+          all.onerror = () => reject(all.error);
+          all.onsuccess = () => {
+            db.close();
+            const entries = all.result as { cacheName: string; url: string }[];
+            resolve(
+              entries
+                .filter((entry) => entry.cacheName === name)
+                .map((entry) => new URL(entry.url).searchParams.get("url") ?? "")
+                .sort(),
+            );
+          };
+        };
+      }),
+    IMAGE_CACHE,
+  );
+}
+
 /** 読み込めた画像の数（壊れた画像は数えない） */
 function loadedImages(page: Page, selector: string): Promise<number> {
   return page
@@ -171,7 +218,7 @@ test("画像が 401 ／ 403 ／ 502 を返しても、画面は崩れず、キ�
   await expect.poll(() => loadedImages(page, "nav.sidebar .avatar img")).toBe(1);
 });
 
-test("ログアウトすると、画像のキャッシュも消える", async ({ page, context }) => {
+test("ログアウトすると、画像のキャッシュも、その期限の記録も消える", async ({ page, context }) => {
   const { server } = seed();
   await routeFakeSendo(context, server);
   await page.goto("/");
@@ -179,11 +226,66 @@ test("ログアウトすると、画像のキャッシュも消える", async ({
   await expect(page.locator(".article-list .item")).toHaveCount(3);
   await controlledByServiceWorker(page);
   await expect.poll(() => cachedImages(page)).toHaveLength(2);
+  await expect
+    .poll(() => expirationEntries(page))
+    .toEqual(["https://blog.example/a.png", "https://blog.example/favicon.ico"]);
 
   await page.locator("nav.sidebar").getByRole("button", { name: "Sign out" }).click();
   await expect(page.getByRole("button", { name: "Google でログイン" })).toBeVisible();
   await expect.poll(() => cachedImages(page)).toEqual([]);
   await expect.poll(() => page.evaluate((name) => caches.has(name), IMAGE_CACHE)).toBe(false);
+  await expect.poll(() => expirationEntries(page)).toEqual([]);
+});
+
+test("ログインしたままなら、使った画像に期限の記録が付き、30 日を過ぎた画像は記録ごと捨てる", async ({
+  page,
+  context,
+}) => {
+  const { server } = seed();
+  await routeFakeSendo(context, server);
+  await page.goto("/");
+  await signIn(page);
+  await expect(page.locator(".article-list .item")).toHaveCount(3);
+  await controlledByServiceWorker(page);
+  await expect.poll(() => cachedImages(page)).toHaveLength(2);
+  await expect
+    .poll(() => expirationEntries(page))
+    .toEqual(["https://blog.example/a.png", "https://blog.example/favicon.ico"]);
+
+  // サムネイルを最後に使ったのが、31 日前だったことにする（フィードのアイコンは、左のメニューと一覧の
+  // 2 か所から同時に取りにいくので、遅れて入った方が時刻を書き直すことがある。サムネイルは 1 か所だけ）
+  await page.evaluate(
+    (age) =>
+      new Promise<void>((resolve, reject) => {
+        const open = indexedDB.open("workbox-expiration");
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const db = open.result;
+          const transaction = db.transaction("cache-entries", "readwrite");
+          const store = transaction.objectStore("cache-entries");
+          store.openCursor().onsuccess = (event) => {
+            const cursor = (event.target as IDBRequest<IDBCursorWithValue | null>).result;
+            if (cursor === null) return;
+            const entry = cursor.value as { url: string; timestamp: number };
+            if (entry.url.includes("a.png")) {
+              cursor.update({ ...entry, timestamp: Date.now() - age });
+            }
+            cursor.continue();
+          };
+          transaction.oncomplete = () => {
+            db.close();
+            resolve();
+          };
+          transaction.onerror = () => reject(transaction.error);
+        };
+      }),
+    31 * 24 * 60 * 60 * 1000,
+  );
+
+  // キャッシュから画像を出すと、後片付けが、期限の切れたサムネイルを、キャッシュからも記録からも捨てる
+  await readCachedImage(page, server.imageUrl("https://blog.example/favicon.ico"));
+  await expect.poll(() => cachedImages(page)).toEqual(["https://blog.example/favicon.ico"]);
+  await expect.poll(() => expirationEntries(page)).toEqual(["https://blog.example/favicon.ico"]);
 });
 
 /**
@@ -251,7 +353,7 @@ async function readCachedImage(page: Page, url: string): Promise<void> {
   );
 }
 
-test("画像のキャッシュの後片付けが動いている途中でログアウトしても、ログアウトのあとに画像のキャッシュが残らない", async ({
+test("画像のキャッシュの後片付けが動いている途中でログアウトしても、ログアウトのあとに画像のキャッシュも期限の記録も残らない", async ({
   page,
   context,
 }) => {
@@ -267,16 +369,23 @@ test("画像のキャッシュの後片付けが動いている途中でログ�
   const release = await holdImageCacheCleanup(context);
   await readCachedImage(page, server.imageUrl("https://blog.example/a.png"));
 
-  // 後片付けの途中で、ログアウトする。そのあとで、後片付けが続きを終える
+  // 後片付けの途中で、ログアウトする。そのあとで、後片付けが続きを終える。画像のキャッシュを消してから、
+  // 期限の記録を消す。記録を消すのは、止めてある後片付けのあとに並ぶ
   await page.locator("nav.sidebar").getByRole("button", { name: "Sign out" }).click();
-  await expect(page.getByRole("button", { name: "Google でログイン" })).toBeVisible();
   await expect.poll(() => page.evaluate((name) => caches.has(name), IMAGE_CACHE)).toBe(false);
   await release();
+  await expect(page.getByRole("button", { name: "Google でログイン" })).toBeVisible();
   await page.waitForTimeout(500);
   expect(await page.evaluate((name) => caches.has(name), IMAGE_CACHE)).toBe(false);
+  // 後片付けの途中に、キャッシュから出した画像に書いた時刻も、ほかの記録も残らない。ここでは、時刻を書く
+  // トランザクションが、記録をまとめて消すトランザクションより先に並ぶので、まとめて消す側が消す。まとめて
+  // 消し終えたあとに時刻を書く順（Service Worker が書いたあとに、キャッシュになければ消す）は、キャッシュから
+  // 出してから時刻を書くまでの間が短く、ここでは起こせないので、
+  // packages/core/test/web/image-cache-timestamps.browser.test.ts で確かめる
+  await expect.poll(() => expirationEntries(page)).toEqual([]);
 });
 
-test("画像のキャッシュの後片付けが動いている途中でユーザーが替わっても、前のユーザーの画像のキャッシュが残らない", async ({
+test("画像のキャッシュの後片付けが動いている途中でユーザーが替わっても、前のユーザーの画像のキャッシュも期限の記録も残らない", async ({
   page,
   context,
 }) => {
@@ -307,13 +416,17 @@ test("画像のキャッシュの後片付けが動いている途中でユー�
       sameSite: "Lax",
     },
   ]);
-  // 次の同期で、替わったクッキーのユーザーを確かめ（GET /me）、手元をその人に替える
+  // 次の同期で、替わったクッキーのユーザーを確かめ（GET /me）、手元をその人に替える。画像のキャッシュを
+  // 消してから、期限の記録を消す。記録を消すのは、止めてある後片付けのあとに並ぶので、替わったことが画面に
+  // 出るのは、放したあと
   await page.getByRole("button", { name: "Sync now" }).click();
-  await expect(page.locator("nav .account .user")).toHaveText(other.email);
   await expect.poll(() => page.evaluate((name) => caches.has(name), IMAGE_CACHE)).toBe(false);
   await release();
+  await expect(page.locator("nav .account .user")).toHaveText(other.email);
   await page.waitForTimeout(500);
   expect(await page.evaluate((name) => caches.has(name), IMAGE_CACHE)).toBe(false);
+  // 前のユーザーの画像の期限の記録も残らない
+  await expect.poll(() => expirationEntries(page)).toEqual([]);
 });
 
 test("画像を取りにいっている間にキャッシュを消したら、遅れて届いた画像は入れない", async ({
