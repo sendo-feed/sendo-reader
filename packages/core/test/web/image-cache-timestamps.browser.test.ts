@@ -8,7 +8,9 @@ import {
 /**
  * 画像のキャッシュの期限の記録（src/web/image-cache-timestamps.ts）。記録は、Service Worker の Workbox
  * （workbox-expiration 7.4.1 の CacheTimestampsModel）が書く形のまま、ここで書く。Workbox が書いた記録を
- * 消せることは、apps/web/e2e/images.spec.ts で確かめる
+ * 消せることは、apps/web/e2e/images.spec.ts で確かめる。Service Worker がキャッシュから出してから時刻を書く
+ * までの間に、まとめて消し終える順は、e2e では起こせないので、ここで、本番と同じ順（キャッシュにあると
+ * 確かめる → まとめて消す → 時刻を書く → imageCacheTimestampWritten）に呼んで確かめる
  */
 
 const DB_NAME = "workbox-expiration";
@@ -130,6 +132,18 @@ describe("画像のキャッシュの期限の記録", () => {
     expect(await timestamps()).toEqual([]);
     // 確かめるときに、消したキャッシュを作り直さない
     expect(await caches.has(IMAGE_CACHE_NAME)).toBe(false);
+  });
+
+  test("応答に Vary があっても、キャッシュにある画像の記録は残す", async () => {
+    const cache = await caches.open(IMAGE_CACHE_NAME);
+    // Workbox は、画像の要求（Accept 付き）と一緒に入れる
+    await cache.put(
+      new Request(imageUrl("a"), { headers: { accept: "image/avif" } }),
+      new Response("image", { headers: { vary: "Accept" } }),
+    );
+    await writeTimestamp(imageUrl("a"));
+    await imageCacheTimestampWritten(new URL(imageUrl("a"), location.href).href);
+    expect(await timestamps()).toEqual([`${IMAGE_CACHE_NAME} a`]);
   });
 
   test("消したあとに入れた次の人の画像の記録は残す", async () => {

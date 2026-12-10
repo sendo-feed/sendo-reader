@@ -89,13 +89,15 @@ export function deleteCacheTimestamps(cacheName: string): Promise<void> {
  * 記録を書いたのがまとめて消す前でも後でも、前の人の記録は残らない。キャッシュを見るだけで、作らない。
  *
  * キャッシュにないと確かめてから消すまでの間に、同じ URL の画像が入って時刻を書くと、その記録も消える。
- * そのときは次に出すときに時刻を書き直す
+ * そのときは次に出すときに時刻を書き直す。出さないままなら、日数では捨てず、容量の上限か次にまとめて
+ * 消すときまで残る（前の人の記録が残るのではない）
  */
 export async function deleteCacheTimestampUnlessCached(
   cacheName: string,
   url: string,
 ): Promise<void> {
-  if ((await caches.match(url, { cacheName })) !== undefined) return;
+  // 応答に Vary があっても、入れた URL で見る（Workbox は、画像の要求のヘッダーと一緒に入れる）
+  if ((await caches.match(url, { cacheName, ignoreVary: true })) !== undefined) return;
   const normalized = new URL(url, self.location.href);
   normalized.hash = "";
   await writeTimestamps((store) => {

@@ -377,7 +377,11 @@ test("画像のキャッシュの後片付けが動いている途中でログ�
   await expect(page.getByRole("button", { name: "Google でログイン" })).toBeVisible();
   await page.waitForTimeout(500);
   expect(await page.evaluate((name) => caches.has(name), IMAGE_CACHE)).toBe(false);
-  // 後片付けがキャッシュから出した画像に書いた時刻も、ほかの記録も残らない
+  // 後片付けの途中に、キャッシュから出した画像に書いた時刻も、ほかの記録も残らない。ここでは、時刻を書く
+  // トランザクションが、記録をまとめて消すトランザクションより先に並ぶので、まとめて消す側が消す。まとめて
+  // 消し終えたあとに時刻を書く順（Service Worker が書いたあとに、キャッシュになければ消す）は、キャッシュから
+  // 出してから時刻を書くまでの間が短く、ここでは起こせないので、
+  // packages/core/test/web/image-cache-timestamps.browser.test.ts で確かめる
   await expect.poll(() => expirationEntries(page)).toEqual([]);
 });
 
