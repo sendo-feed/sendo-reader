@@ -72,6 +72,11 @@ export class ArticleListState {
    * 書き換えるので同じものを使う
    */
   readonly guard = new WriteGuard();
+  /**
+   * 一覧の側の既読・スターの書き込みが失敗した回数。記事の画面は、これが増えたら読み直す（書き込みの途中に
+   * 重ねた値を出していることがある。失敗した書き込みは、変わったと知らせない）
+   */
+  writeFailures = $state(0);
 
   readonly #client: ReaderClient;
   #query: ArticleQuery = {};
@@ -369,6 +374,7 @@ export class ArticleListState {
           : this.#client.setStarred(article.id, on),
       );
     } catch (error) {
+      this.writeFailures += 1;
       this.revert(article.id, field, value, article[field]);
       await this.refreshAfterFailure();
       throw error;
@@ -409,6 +415,7 @@ export class ArticleListState {
         this.#client.setReadMany([...targets], true),
       );
     } catch (error) {
+      this.writeFailures += 1;
       this.#articles = this.articles.map((article) =>
         targets.has(article.id) && article.readAt === readAt
           ? { ...article, readAt: null }

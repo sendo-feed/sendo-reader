@@ -245,4 +245,45 @@ describe("開いた記事の切り替えと読み直しの順番", () => {
     expect(shown()?.id).toBe("a");
     expect(shown()?.readAt).toBeNull();
   });
+
+  test("スターと既読を続けて押し、先のスターだけが書けなかった。もう一方の書き込みの途中の読み直しでも、スターを重ねない", async () => {
+    const { view, load, reads, writes, shown, list, rows } = await openedArticle();
+    const starring = view.toggle("starredAt");
+    const marking = view.toggle("readAt");
+    writes.shift()?.fail();
+    await expect(starring).rejects.toThrow("書けない");
+    // ArticleView と同じく、書けなかったら読み直す（既読の書き込みはまだ終わっていない）
+    const reloaded = load();
+    const refreshed = list.refresh();
+    reads.shift()?.();
+    await Promise.all([reloaded, refreshed]);
+    expect(shown()?.starredAt).toBeNull();
+    expect(list.find("a")?.starredAt).toBeNull();
+    // 既読は書いている途中なので、重ねて既読のまま
+    expect(shown()?.readAt).not.toBeNull();
+    writes.shift()?.finish();
+    await marking;
+    expect(rows.get("a")).toMatchObject({ starredAt: null, readAt: 50 });
+  });
+
+  test("一覧の側の書き込みが書けなかったら、記事の画面が読み直す印を増やし、読み直すと重ねずに出す", async () => {
+    const { load, reads, writes, shown, list } = await openedArticle();
+    const starring = list.toggle(current(list), "starredAt");
+    // 書き込みの途中に、別の知らせで記事の画面が読み直した（付けた表示を重ねて出す）
+    const midway = load();
+    reads.shift()?.();
+    await midway;
+    expect(shown()?.starredAt).not.toBeNull();
+    const failures = list.writeFailures;
+    writes.shift()?.fail();
+    await expect(starring).rejects.toThrow("書けない");
+    // 一覧は戻して読み直す
+    expect(list.find("a")?.starredAt).toBeNull();
+    expect(list.writeFailures).toBe(failures + 1);
+    // 記事の画面は、その印で読み直す
+    const reloaded = load();
+    reads.shift()?.();
+    await reloaded;
+    expect(shown()?.starredAt).toBeNull();
+  });
 });

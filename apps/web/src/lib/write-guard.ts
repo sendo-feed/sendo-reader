@@ -24,10 +24,13 @@ export class WriteGuard {
   #seq = 0;
   /** 結果を待っている読み直しの番号 */
   readonly #reading = new Set<number>();
-  /** 記事ごとの、終わっていない書き込みの数、最後に書き換えた番号、書き換えた項目 */
+  /**
+   * 記事ごとの、終わっていない書き込みの数、最後に書き換えた番号、書き込みごとの書き換えた項目（始めた
+   * 番号の順。書けなかった書き込みの分は外す）
+   */
   readonly #articles = new Map<
     string,
-    { pending: number; changedAt: number; fields: WrittenFields }
+    { pending: number; changedAt: number; writes: Map<number, WrittenFields> }
   >();
 
   /**
@@ -57,11 +60,12 @@ export class WriteGuard {
   async write<T>(ids: Iterable<string>, fields: WrittenFields, fn: () => Promise<T>): Promise<T> {
     const targets = [...new Set(ids)];
     this.#seq += 1;
+    const started = this.#seq;
     for (const id of targets) {
-      const entry = this.#articles.get(id) ?? { pending: 0, changedAt: 0, fields: {} };
+      const entry = this.#articles.get(id) ?? { pending: 0, changedAt: 0, writes: new Map() };
       entry.pending += 1;
-      entry.changedAt = this.#seq;
-      entry.fields = { ...entry.fields, ...fields };
+      entry.changedAt = started;
+      entry.writes.set(started, fields);
       this.#articles.set(id, entry);
     }
     let failed = false;
@@ -77,8 +81,8 @@ export class WriteGuard {
         if (entry === undefined) continue;
         entry.pending -= 1;
         entry.changedAt = this.#seq;
-        // 書けなかったら、手元の DB は書く前のまま。残った書き込みがなければ、何も重ねない
-        if (failed && entry.pending === 0) entry.fields = {};
+        // 書けなかったら、手元の DB はこの書き込みの前のまま。この書き込みの項目は重ねない
+        if (failed) entry.writes.delete(started);
       }
       this.#prune();
     }
@@ -88,7 +92,7 @@ export class WriteGuard {
   #written(id: string, ticket: number): WrittenFields | null {
     const entry = this.#articles.get(id);
     if (entry === undefined || (entry.pending === 0 && entry.changedAt < ticket)) return null;
-    return entry.fields;
+    return Object.assign({}, ...entry.writes.values()) as WrittenFields;
   }
 
   /** 古い結果を待つ読み直しが残っていない、書き終えた記事の記録を消す */

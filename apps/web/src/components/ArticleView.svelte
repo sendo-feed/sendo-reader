@@ -934,6 +934,7 @@
 
   $effect(() => {
     void reader.articlesVersion;
+    void list.writeFailures;
     untrack(() => {
       if (articleId !== null) void load(articleId);
     });
@@ -1012,8 +1013,7 @@
     try {
       await opened.toggle(field);
     } catch {
-      // 手元に書けなかった（容量不足など）。押す前の表示に戻したので、手元の DB の状態を読み直す
-      // （版の違うタブのために代表とやり取りできないときは、読み直しも失敗するので、戻した表示のままにする）
+      // 書けなかった（容量不足など）。戻した表示から読み直す（読み直しも失敗したら、戻した表示のまま）
       saveError = "保存できませんでした。";
       void list.refreshAfterFailure();
       if (articleId === id) await load(id).catch(() => {});
