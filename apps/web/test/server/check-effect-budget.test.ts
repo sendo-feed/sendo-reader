@@ -127,6 +127,19 @@ describe("部品の $effect の数の検査", () => {
     expect(result.stderr).toContain(`${small}: $effect が 11 個`);
   });
 
+  it("$effect のあとにコメントがいくつ続いても、すぐ数え終える", () => {
+    const comments = `$effect\n${"/* a */\n".repeat(200)}`;
+    const started = Date.now();
+    const result = checkChange((root) =>
+      write(root, {
+        [small]: `<script>${comments}.root(() => {}); ${comments}(() => {}); $effect // x\u2028.pre(() => {});</script>\n`,
+      }),
+    );
+    expect(Date.now() - started).toBeLessThan(5_000);
+    expect(result.stderr).toBe("");
+    expect(result.status).toBe(0);
+  });
+
   it("$effect.root と $effect.tracking は数えない", () => {
     const result = checkChange((root) =>
       write(root, {

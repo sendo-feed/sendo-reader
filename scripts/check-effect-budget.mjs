@@ -36,7 +36,9 @@ const BUDGET = "scripts/effect-budget.json";
 const TARGET_DIRS = ["apps/web/src"];
 const TARGET = /\.svelte$/;
 // `$effect` と `.`、`pre`、`(` の間には、Svelte が通す空白とコメントを許す
-const GAP = String.raw`(?:\s|\/\*[\s\S]*?\*\/|\/\/[^\n]*\n)*`;
+// （ブロックのコメントは、区切り方が 1 通りしかない書き方にする。コメントが続いても、試す組み合わせが
+// 増えないように。行のコメントの終わりは、JS の行の終わりの文字のどれか）
+const GAP = String.raw`(?:\s|\/\*[^*]*\*+(?:[^*/][^*]*\*+)*\/|\/\/[^\n\r\u2028\u2029]*)*`;
 const EFFECT = new RegExp(String.raw`\$effect${GAP}(?:\.${GAP}pre${GAP})?\(`, "g");
 
 function parseArgs(argv) {
