@@ -514,6 +514,31 @@ const rememberedTags = (page: Page) =>
       }),
   );
 
+/**
+ * ベルの通知の push を届け、Service Worker が通知を出し終えるまで待つ（出し終えると tag と時刻を覚える。
+ * sw/sw.ts）。出し終える前に getNotifications() を呼ぶと、Chromium はまだ表示に届いていない通知を
+ * 「もう出ていない」と見て記録から消すことがあり、そのあとは通知が出ていても 0 件のままになる
+ * （Issue #593。Chromium の PlatformNotificationContextImpl は、読み始めた時刻より前に作った通知のうち、
+ * 表示の側が出していると答えないものを消す）。出し終えるまでは、通知の一覧を読まない
+ */
+async function deliverShownPush(
+  context: BrowserContext,
+  page: Page,
+  payload: ReturnType<typeof bellPush>,
+): Promise<void> {
+  const before = Date.now();
+  await deliverPush(context, page, payload);
+  const { tag } = payload.notification;
+  await expect
+    .poll(async () =>
+      (await rememberedTags(page)).some((entry) => {
+        const remembered = entry as { tag: string; at: number };
+        return remembered.tag === tag && remembered.at >= before;
+      }),
+    )
+    .toBe(true);
+}
+
 /** sendo の決定（notifications.md の 14）の形の push */
 function bellPush(articleId: string, title: string, body: string) {
   return {
@@ -957,15 +982,15 @@ test.describe("通知を押したとき", () => {
     context,
   }) => {
     const { shown, choose } = await twoWorkspaces(page, context);
-    await deliverPush(context, page, bellPush(shown.id, "Public feed", "Public article"));
-    await expect.poll(async () => (await shownNotifications(page)).length).toBe(1);
+    await deliverShownPush(context, page, bellPush(shown.id, "Public feed", "Public article"));
+    expect(await shownNotifications(page)).toHaveLength(1);
     await clickNotification(context, `bell:bell-1:${shown.id}`);
     await expect(page.getByRole("heading", { name: "Public article", exact: true })).toBeVisible();
     const length = await page.evaluate(() => history.length);
 
     // Service Worker の知らせと消えた通知の見分けが重なったときと同じく、同じ記事をもう一度開く
-    await deliverPush(context, page, bellPush(shown.id, "Public feed", "Public article"));
-    await expect.poll(async () => (await shownNotifications(page)).length).toBe(1);
+    await deliverShownPush(context, page, bellPush(shown.id, "Public feed", "Public article"));
+    expect(await shownNotifications(page)).toHaveLength(1);
     await clickNotification(context, `bell:bell-1:${shown.id}`);
     await expect.poll(async () => (await shownNotifications(page)).length).toBe(0);
     expect(await page.evaluate(() => history.length)).toBe(length);
