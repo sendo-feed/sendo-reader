@@ -211,6 +211,37 @@ describe("本文の取得", () => {
     expect(controller.content?.source).toBe("feed");
   });
 
+  test("フィード本文に切り替えたら、全文を自動で取り直さない", async () => {
+    const { reader, controller } = open("a");
+    reader.take<LocalArticleContent>("local", "a", "page").resolve({
+      status: "ready",
+      content: body("page"),
+    });
+    await settle();
+    controller.show("feed");
+    await settle();
+    reader.take<LocalArticleContent>("local", "a").resolve({
+      status: "ready",
+      content: body("feed"),
+    });
+    await settle();
+    expect(controller.content?.source).toBe("feed");
+    // 全文は手元にあるまま（書き出せる）で、取りにもいかない
+    expect(controller.hasPageContent).toBe(true);
+    expect(reader.calls).toEqual([]);
+  });
+
+  test("記事を閉じたら、本文のない状態にし、取りにいかない", async () => {
+    const { reader, view, controller } = open("a");
+    reader.take<LocalArticleContent>("local", "a", "page").resolve({ status: "missing" });
+    view.articleId = null;
+    flushSync();
+    await settle();
+    expect(controller.state).toBe("none");
+    expect(controller.content).toBeNull();
+    expect(reader.calls).toEqual([]);
+  });
+
   test("記事を替えたら、前の記事の本文が届いても使わない", async () => {
     const { reader, view, controller } = open("a");
     await untilFetching(reader, "a");
@@ -340,6 +371,38 @@ describe("PDF の記事", () => {
     reader.take<Uint8Array | null>("pdf", "a").resolve(new Uint8Array([1]));
     await settle();
     expect(controller.pdf.bytes).toEqual(new Uint8Array([1]));
+  });
+
+  test("PdfView が描けなければ抜いた文字に落とし、Show full text で PDF を出し直す", async () => {
+    const { reader, controller } = await openPdf();
+    reader.take<Uint8Array | null>("pdf", "a").resolve(new Uint8Array([1]));
+    await settle();
+    controller.pdf.viewFailed();
+    await settle();
+    expect(controller.pdfShown).toBe(false);
+    expect(controller.pdf.linkNote).toBe(false);
+    expect(controller.content?.nodes.length).toBe(1);
+
+    controller.show("page");
+    await settle();
+    reader.take<ArticleContent | null>("fetch", "a", "page").resolve(pdfPage());
+    await settle();
+    // 持っている PDF で出し直す
+    expect(controller.pdfShown).toBe(true);
+    expect(reader.calls).toEqual([]);
+  });
+
+  test("抜いた文字が空で PdfView が描けなければ、フィード本文に落として元の記事へのリンクを出す", async () => {
+    const { reader, controller } = await openPdf("a", false);
+    reader.take<Uint8Array | null>("pdf", "a").resolve(new Uint8Array([1]));
+    await settle();
+    controller.pdf.viewFailed();
+    await settle();
+    expect(controller.pdf.linkNote).toBe(true);
+    reader.take<LocalArticleContent>("local", "a").resolve({ status: "none" });
+    await settle();
+    expect(controller.state).toBe("none");
+    expect(controller.pdfShown).toBe(false);
   });
 
   test("取れない PDF（届いたが無い）は、つながっても取り直さない", async () => {

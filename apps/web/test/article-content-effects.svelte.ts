@@ -58,8 +58,8 @@ export class ArticleViewLike<View> {
 
   /** つながった（ArticleView の online の知らせ） */
   reconnect(): void {
+    // ArticleView では、取り直しの知らせが online の状態の更新より先に届く
+    if (this.articleId !== null) this.controller.reconnected();
     this.online = true;
-    if (this.articleId === null) return;
-    this.controller.reconnected();
   }
 }

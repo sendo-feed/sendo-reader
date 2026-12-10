@@ -218,6 +218,9 @@
       online: () => online,
     },
   );
+  // テスト（test/article-content-effects.svelte.ts）は、この部品と同じ effect の順でつなぐ。ここの
+  // effect（connect、つながったときの取り直し、記事を替える、原文の本文を取り始める）を足すか
+  // 並べ替えたら、そちらも直す
   original.connect();
   onDestroy(() => original.destroy());
   let pdfView = $state<ReturnType<typeof PdfView>>();
