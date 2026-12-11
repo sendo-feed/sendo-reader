@@ -4,6 +4,7 @@ import { createSendoApi } from "../src/api/client";
 import type { Executor, Row, SqlValue } from "../src/db/database";
 import { pull } from "../src/sync/pull";
 import { listPending } from "../src/sync/queue";
+import { SyncScheduler } from "../src/sync/scheduler";
 import { type FakeSendo, USER } from "./fake-sendo";
 import { setup } from "./helpers";
 
@@ -153,6 +154,29 @@ describe("値の列を足す前の版の reader で置いた購読（手元に�
     await db.run("update feeds set auto_tagging = null");
     return { ...context, kept, skipped };
   }
+
+  test("同期のあとの GET /feeds が版で断られたら、同期の失敗にして止め、通ったあとで確かめ直す（docs/decisions/local-first.md の 7）", async () => {
+    const context = await syncedBefore();
+    const { server, skipped } = context;
+    const core = await reopen(context);
+    const scheduler = new SyncScheduler(core);
+    // 差分の同期は通り、そのあとの取り直しで、sendo の版が合わなくなっている
+    server.onRequest = async (path) => {
+      if (path !== "GET /feeds") return;
+      server.onRequest = null;
+      server.apiVersion -= 1;
+    };
+
+    await scheduler.syncNow();
+    expect(scheduler.status).toMatchObject({ error: "api_version", apiVersion: "server_outdated" });
+
+    server.apiVersion += 1;
+    await scheduler.syncNow();
+    expect(scheduler.status).toMatchObject({ error: null, apiVersion: null });
+    const feeds = new Map((await core.listFeeds()).map((feed) => [feed.id, feed]));
+    expect(feeds.get(skipped.id)).toMatchObject({ autoTagging: false });
+    scheduler.stop();
+  });
 
   test("開き直して同期すると、GET /feeds で確かめて、手元の値を sendo にそろえる", async () => {
     const context = await syncedBefore();

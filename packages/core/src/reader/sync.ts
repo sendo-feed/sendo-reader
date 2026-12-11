@@ -6,6 +6,7 @@
  * は入れ物の列（exclusive）に並べ、送ってよい操作は入れ物の区切り（pushLimit、isOnlineOp）で決める。走っている
  * 同期と、セッションに 1 回だけ取り直した印は、ログアウトとユーザーの切り替えで忘れる（onSessionEnd）。
  */
+import { apiVersionRefusal } from "../api/errors";
 import type { Executor } from "../db/database";
 import { getSettingsSeed, hasSyncedSetting, setSettingsSeed } from "../db/synced-settings";
 import type { SettingItem, Table } from "../models";
@@ -120,7 +121,7 @@ export class ReaderSync {
       pushed.remapped.push(...again.remapped);
     }
     // 自動のタグを付けるかの値のない購読（手元に残った行）があれば、sendo から取り直す（セッションに 1 回。
-    // 届かなくても同期は失敗にせず、次の同期でやり直す）
+    // 届かなくても同期は失敗にせず、次の同期でやり直す。版が合わないと断られたときだけ、同期の失敗にする）
     if (!this.#autoTaggingConfirmed) {
       try {
         if (await confirmAutoTagging(this.#ctx.db, this.#ctx.api, signal)) {
@@ -129,7 +130,8 @@ export class ReaderSync {
         // 取り直している間にログインし直していたら、次のログインのために印を残さない
         if (!signal.aborted) this.#autoTaggingConfirmed = true;
       } catch (error) {
-        if (signal.aborted) throw error;
+        // 版が合わないと断られたら、同期と同じく止める（同期の失敗にする。docs/decisions/local-first.md の 7）
+        if (signal.aborted || apiVersionRefusal(error) !== null) throw error;
       }
     }
     // 取得の状態を受け取っていない購読（前の版で置いた購読）があれば、sendo から取り直す（セッションに 1 回。
@@ -141,7 +143,7 @@ export class ReaderSync {
         }
         if (!signal.aborted) this.#fetchStateConfirmed = true;
       } catch (error) {
-        if (signal.aborted) throw error;
+        if (signal.aborted || apiVersionRefusal(error) !== null) throw error;
       }
     }
     // 頼んだあとに始めた同期が終わったら、頼んだ印を外し、訳せなかったかを決める
