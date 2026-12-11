@@ -10,16 +10,19 @@ import type { ReaderClient } from "@sendo-reader/core/web";
  * が終わるまでは読み直した結果で上書きせず（続けて押したとき、前の押下の読み直しで表示が戻らない
  * ように）、最後の書き込みが終わってから読み直す。書けなかったら、読み直した手元の DB の状態に戻る
  */
+/** ベルを読む先（reader.client） */
+export type BellListSource = Pick<ReaderClient, "onChange" | "listBells">;
+
 export class BellList {
   bells = $state.raw<readonly Bell[]>([]);
   /** 出し始めてから、手元の DB を一度読み終えたか（読めなかったときも true） */
   loaded = $state(false);
-  readonly #client: ReaderClient;
+  readonly #client: BellListSource;
   #writing = 0;
   #reads = 0;
   #drafts = 0;
 
-  constructor(client: ReaderClient) {
+  constructor(client: BellListSource) {
     this.#client = client;
   }
 

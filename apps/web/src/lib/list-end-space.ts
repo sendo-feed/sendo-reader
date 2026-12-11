@@ -1,9 +1,9 @@
 /**
- * 一覧の終わりの余白（ArticleList.svelte の `use:endSpace`）。最後の行も見出しを通過できるだけの
+ * 一覧の終わりの余白（ArticleListEnd.svelte の `use:endSpace`）。最後の行も見出しを通過できるだけの
  * 余白を付ける。表示しただけでは既読にせず、いつもと同じ判定を使う。
  *
  * 余白は、設定やワークスペースのデータがそろってから付く（enabled が後から true になる）。余白を
- * 測り直すたびに、余白がないために届かなかった位置に戻し直す（pending。ArticleList.svelte の restore）。
+ * 測り直すたびに、余白がないために届かなかった位置に戻し直す（pending。lib/list-position.ts の restore）。
  * 余白が消えたら（一覧の画面を離れた、続きがある一覧になった）、戻し直すのをやめる。
  */
 export interface EndSpaceOptions {

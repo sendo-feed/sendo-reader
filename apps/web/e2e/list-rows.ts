@@ -7,7 +7,7 @@ import type { Locator, Page } from "@playwright/test";
  * 作ると、0 時（ブラウザーの地域の時刻）を回って間もないときだけ、見出しが行の間に入る。
  * document.elementFromPoint で行を取ると、その位置に見出しが来たときに行が取れず、時刻によって落ちる
  * （Issue #592）。ここでは、見出しを飛ばして、その位置にかかる行（下の端がその位置より下にある最初の行）を
- * 取る。画面が「見出しのすぐ下に出ている行」と見るもの（ArticleList.svelte の anchor）と同じ取り方にする
+ * 取る。画面が「見出しのすぐ下に出ている行」と見るもの（lib/list-position.ts の anchor）と同じ取り方にする
  */
 
 /**
