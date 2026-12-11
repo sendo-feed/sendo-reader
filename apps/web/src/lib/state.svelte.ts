@@ -40,6 +40,9 @@ const ONLINE_METHODS = new Set([
   "requestTranslation",
   "unsubscribeDiscord",
   "disconnectDiscord",
+  // Dashboard と、その入口の印（docs/decisions/dashboard-issues.md の 6・7）
+  "summarizeReading",
+  "checkUserHealth",
 ]);
 
 const emptyUnread = (): UnreadCounts => ({ total: 0, feeds: new Map(), folders: new Map() });
