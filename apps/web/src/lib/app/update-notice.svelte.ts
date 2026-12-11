@@ -15,21 +15,31 @@ class UpdateNotice {
 
 export const updateNotice = new UpdateNotice();
 
-export type Notice = "leaveStalled" | "versionMismatch" | AppUpdateNotice;
+/** 画面の上に出す知らせ（1 つだけ出す） */
+export type TopNotice = "leaveStalled" | "versionMismatch" | "apiVersion";
 
 /**
- * どの知らせを出すか。このタブがいま使えないことを言う知らせを先に出す。
- * 新しい版の知らせは、読み込み直すと消えるものを出している画面では出さない
+ * どの知らせを出すか（docs/decisions/ui.md の 5）。画面の上には、このタブがいま使えないことを言う知らせを
+ * 先に、なければ sendo に送れないことを言う知らせ（apiVersion）を出す。新しい版の知らせ（画面の下）は、
+ * 送れないことを言う知らせとは一緒に出し、このタブが使えないことを言う知らせの間と、読み込み直すと消える
+ * ものを出している画面では出さない
  */
 export function selectNotice(state: {
   leaveStalled: boolean;
   versionMismatch: boolean;
+  apiVersion: boolean;
   update: AppUpdateNotice | null;
   canReload: boolean;
-}): Notice | null {
-  if (state.leaveStalled) return "leaveStalled";
-  if (state.versionMismatch) return "versionMismatch";
-  return state.canReload ? state.update : null;
+}): { top: TopNotice | null; update: AppUpdateNotice | null } {
+  const top = state.leaveStalled
+    ? "leaveStalled"
+    : state.versionMismatch
+      ? "versionMismatch"
+      : state.apiVersion
+        ? "apiVersion"
+        : null;
+  const blocked = top !== null && top !== "apiVersion";
+  return { top, update: blocked || !state.canReload ? null : state.update };
 }
 
 /** ホーム画面のアプリとして開いているか（iOS の Safari は navigator.standalone で分かる） */

@@ -79,11 +79,14 @@ export function updateReadyMessage(standalone: boolean): string {
     : "新しい版があります。Reload を押すか、ページを読み込み直すと切り替わります。";
 }
 
-function sameVersion(a: AppVersion, b: AppVersion): boolean {
+export function sameVersion(a: AppVersion, b: AppVersion): boolean {
   return a.commit === b.commit && a.builtAt === b.builtAt;
 }
 
-async function serverVersion(env: AppUpdateEnvironment): Promise<AppVersion | null> {
+/** サーバーの版（/version.json）。取れなければ null（docs/decisions/ui.md の 5 の、取れないとき） */
+export async function serverVersion(
+  env: Pick<AppUpdateEnvironment, "fetch">,
+): Promise<AppVersion | null> {
   const abort = new AbortController();
   const timer = setTimeout(() => abort.abort(), VERSION_TIMEOUT_MS);
   try {
@@ -146,7 +149,11 @@ type Update =
   | { kind: "ready"; version: AppVersion | null }
   | { kind: "failed"; version: AppVersion };
 
-export function watchAppUpdate(env: AppUpdateEnvironment): void {
+/**
+ * 新しい版を見張る。返した関数を呼ぶと、新しい版を確かめる時と同じ確かめをすぐ行う（sendo に、画面の版が
+ * 古いと断られたとき。docs/decisions/local-first.md の 7）
+ */
+export function watchAppUpdate(env: AppUpdateEnvironment): () => void {
   const controller = () => env.serviceWorker?.controller ?? null;
   let previousController = controller();
   let update: Update | null = null;
@@ -299,4 +306,5 @@ export function watchAppUpdate(env: AppUpdateEnvironment): void {
   });
   env.setInterval(() => void check("interval"), UPDATE_CHECK_INTERVAL_MS);
   void check("startup");
+  return () => void check("interval");
 }

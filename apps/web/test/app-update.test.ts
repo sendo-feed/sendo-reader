@@ -100,9 +100,10 @@ function setup(
     onNotice: (notice) => state.notices.push(notice),
     ...(options.onVisible === undefined ? {} : { onVisible: options.onVisible }),
   };
-  watchAppUpdate(env);
+  const checkNow = watchAppUpdate(env);
   return {
     state,
+    checkNow,
     finishInstall(workerState: "activated" | "redundant") {
       if (installing === null) throw new Error("取り込み中の worker がない");
       const worker = installing;
@@ -143,6 +144,22 @@ describe("アプリの新しい版への切り替え", () => {
     await settle();
     expect(app.state.checks).toBe(2);
     expect(app.state.reloads).toBe(0);
+  });
+
+  test("sendo に画面が古いと断られたら（返した関数）、すぐ確かめ、違えば読み込み直さずに知らせる", async () => {
+    const app = setup();
+    await settle();
+    const requests = app.state.requests.length;
+    app.state.server = B;
+    app.checkNow();
+    await settle();
+    await settle();
+    expect(app.state.requests.length).toBe(requests + 1);
+    expect(app.state.notices.at(-1)).toBe("ready");
+    expect(app.state.reloads).toBe(0);
+    // 裏に回れば、今までどおり読み込み直す
+    app.hide();
+    expect(app.state.reloads).toBe(1);
   });
 
   test("読んでいる最中には読み込み直さず、裏に回ったときに読み込み直す", async () => {
