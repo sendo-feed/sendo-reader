@@ -1,6 +1,5 @@
 {
   "files": {
-    "apps/web/src/components/ArticleList.svelte": 3,
     "apps/web/src/components/ArticleView.svelte": 8,
     "apps/web/src/components/SavedPages.svelte": 4,
     "apps/web/src/components/Sidebar.svelte": 2,
