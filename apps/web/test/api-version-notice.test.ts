@@ -93,6 +93,11 @@ describe("版が合わないと断られたときの見分け（docs/decisions/l
     expect(await notice.refused("client_outdated")).toBe(true);
     expect(notice.visible).toBe("reader");
     expect(fetch).toHaveBeenCalledTimes(2);
+    // 前に見分けた知らせがあっても、取れなければ消す（今の断りに当たるかが分からない）
+    await notice.refused("server_outdated");
+    server = null;
+    expect(await notice.refused("client_outdated")).toBe(false);
+    expect(notice.visible).toBeNull();
   });
 
   test("ほかのタブが古い版なら（代表のタブだけが古い）、ほかのタブを読み込み直すか閉じるよう知らせる", async () => {

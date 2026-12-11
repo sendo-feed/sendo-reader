@@ -102,7 +102,11 @@ export class ApiVersionNotice {
     if (env === null) return false;
     const server = await serverVersion(env);
     if (round !== this.#round) return true;
-    if (server === null) return false;
+    if (server === null) {
+      // 見分けられないので、前に見分けた知らせも出さない（今の断りに当たるかが分からない）
+      this.#set(null);
+      return false;
+    }
     if (!sameVersion(server, env.version)) {
       // 画面が古い。新しい版の知らせと読み込み直しに任せる
       this.#set(null);
