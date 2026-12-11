@@ -2,7 +2,7 @@
 /// <reference types="svelte" />
 import type { ContentStorage } from "@sendo-reader/core";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { ContentStorageState, formatBytes } from "../src/lib/content-storage.svelte";
+import { ContentStorageState, formatBytes } from "../src/lib/settings/content-storage.svelte";
 
 /** Settings の Offline の欄の状態。画面の部品を通さず、偽の窓口で確かめる */
 

@@ -1,18 +1,18 @@
 import type { Article, ArticleQuery, Feed, MarkReadScope, UnreadCounts } from "@sendo-reader/core";
 import type { ReaderClient } from "@sendo-reader/core/web";
 import { flushSync } from "svelte";
-import { ArticleListState } from "../src/lib/list.svelte";
-import { MarkAll } from "../src/lib/mark-all.svelte";
-import { readerListing } from "../src/lib/reader-listing";
-import { ReaderMoves } from "../src/lib/reader-moves.svelte";
-import type { View } from "../src/lib/router.svelte";
+import { ArticleListState } from "../src/lib/list/list.svelte";
+import { MarkAll } from "../src/lib/reader/mark-all.svelte";
+import { readerListing } from "../src/lib/reader/reader-listing";
+import { ReaderMoves } from "../src/lib/reader/reader-moves.svelte";
 import {
   type ShortcutActions,
   type ShortcutKeyEvent,
   ShortcutKeys,
   type ShortcutPlace,
-} from "../src/lib/shortcuts";
-import { Toast } from "../src/lib/toast.svelte";
+} from "../src/lib/reader/shortcuts";
+import { Toast } from "../src/lib/reader/toast.svelte";
+import type { View } from "../src/lib/router.svelte";
 
 /** 偽の窓口が受けた、まとめて既読の頼み */
 export interface MarkAllCall {

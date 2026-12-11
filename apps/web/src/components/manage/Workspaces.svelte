@@ -2,7 +2,7 @@
   import type { Workspace } from "@sendo-reader/core";
   import { useReader } from "../../lib/context";
   import { describeError } from "../../lib/errors";
-  import { ManageActions } from "../../lib/manage-actions";
+  import { ManageActions } from "../../lib/manage/manage-actions";
   import Icon from "../Icon.svelte";
 
   const reader = useReader();

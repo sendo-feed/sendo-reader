@@ -1,4 +1,4 @@
-import { ListRefresh, type ListRefreshSource } from "../src/lib/list-refresh.svelte";
+import { ListRefresh, type ListRefreshSource } from "../src/lib/list/list-refresh.svelte";
 
 /** 一覧の部品と同じ形で、引いて更新（ListRefresh）をつなぐ。一覧の欄に付けた attach に指の動きを届ける */
 export class ListRefreshLike {

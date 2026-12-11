@@ -6,11 +6,11 @@
   import Notifications from "../components/settings/Notifications.svelte";
   import Reading from "../components/settings/Reading.svelte";
   import Tokens from "../components/settings/Tokens.svelte";
-  import { confirmAccount } from "../lib/account";
   import { useReader } from "../lib/context";
   import { scrollToTop } from "../lib/layout.svelte";
   import { detectDeviceType } from "../lib/prefs.svelte";
   import { router } from "../lib/router.svelte";
+  import { confirmAccount } from "../lib/settings/account";
   import { requestSync } from "../lib/sync";
 
   /**

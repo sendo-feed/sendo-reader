@@ -1,17 +1,20 @@
 import { flushSync, untrack } from "svelte";
-import { ArticleEmbeds } from "../src/lib/article-embeds.svelte";
 import {
   type EnteredPosition,
   type PdfPosition,
   ReadingPosition,
-} from "../src/lib/article-position.svelte";
-import { ArticleSwipeController, type ArticleSwipes } from "../src/lib/article-swipe.svelte";
-import type { ArticleViewClient } from "../src/lib/article-view-tracker";
+} from "../src/lib/article/article-position.svelte";
+import {
+  ArticleSwipeController,
+  type ArticleSwipes,
+} from "../src/lib/article/article-swipe.svelte";
+import type { ArticleViewClient } from "../src/lib/article/article-view-tracker";
 import {
   ArticleViewing,
   type ArticleViewingSource,
   type DepthEntry,
-} from "../src/lib/article-viewing.svelte";
+} from "../src/lib/article/article-viewing.svelte";
+import { ArticleEmbeds } from "../src/lib/embeds/article-embeds.svelte";
 
 /**
  * 記事の画面（ArticleView）の読書位置（#605）。部品と同じく、記事を替える effect で open を呼び、そのあと

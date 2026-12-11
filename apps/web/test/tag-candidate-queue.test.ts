@@ -7,9 +7,9 @@ import {
 } from "@sendo-reader/core";
 import { ProtocolMismatchError, type ReaderClient } from "@sendo-reader/core/web";
 import { describe, expect, test, vi } from "vitest";
+import { reloadGuard } from "../src/lib/app/reload-guard.svelte";
 import { describeError } from "../src/lib/errors";
-import { reloadGuard } from "../src/lib/reload-guard.svelte";
-import { TagCandidateQueue } from "../src/lib/tag-candidate-queue.svelte";
+import { TagCandidateQueue } from "../src/lib/manage/tag-candidate-queue.svelte";
 
 // errors.ts が読み込むアカウントの窓口は、読み込むときに同じオリジンの API の場所を決める
 vi.hoisted(() => {

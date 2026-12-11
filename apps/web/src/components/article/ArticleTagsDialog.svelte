@@ -1,12 +1,12 @@
 <script lang="ts">
-  import type { ArticleTags } from "../../lib/article-tags.svelte";
-  import { reloadGuard } from "../../lib/reload-guard.svelte";
+  import { reloadGuard } from "../../lib/app/reload-guard.svelte";
+  import type { ArticleTags } from "../../lib/article/article-tags.svelte";
   import Dialog from "../Dialog.svelte";
 
   /**
    * 記事の画面のタグの窓（docs/decisions/tags.md の 5）。付いていないタグを付ける、手直しを取り消して
    * 自動に戻す。外すのは見出しの下のタグでする（同じ操作を 2 か所に出さない）。状態と付け外しは、
-   * 記事の画面が持つコントローラー（../../lib/article-tags.svelte.ts）にある
+   * 記事の画面が持つコントローラー（../../lib/article/article-tags.svelte.ts）にある
    */
   let { tags }: { tags: ArticleTags } = $props();
 

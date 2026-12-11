@@ -12,7 +12,7 @@ import {
   depthOf,
   FLUSH_INTERVAL_MS,
   IDLE_END_MS,
-} from "../src/lib/article-view-tracker";
+} from "../src/lib/article/article-view-tracker";
 
 /** 時計とタイマーを手で進める環境と、呼び出しを覚える client */
 function harness() {

@@ -3,7 +3,7 @@
   import { tick } from "svelte";
   import { useReader } from "../../lib/context";
   import { describeError } from "../../lib/errors";
-  import { ManageActions } from "../../lib/manage-actions";
+  import { ManageActions } from "../../lib/manage/manage-actions";
   import Icon from "../Icon.svelte";
 
   let { feed }: { feed: Feed } = $props();

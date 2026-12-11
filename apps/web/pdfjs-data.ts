@@ -2,19 +2,19 @@
  * PDF.js の付属のデータ（CMap、標準フォント、wasm、ICC。docs/decisions/pdf.md の 2）を、画面のビルドに
  * 入れて同じオリジンから配る Vite のプラグイン。
  *
- * - ビルド：pdfjs-dist に付くファイルのうち、配るもの（src/lib/pdf-data.ts の isPdfDataFile）だけを、
+ * - ビルド：pdfjs-dist に付くファイルのうち、配るもの（src/lib/article/pdf-data.ts の isPdfDataFile）だけを、
  *   dist/pdfjs/<PDF.js の版>/ に写す。Service Worker の precache には入れない（vite.config.ts の globIgnores）。
  *   大きさは `pnpm size` が見る（scripts/check-size.mjs）
  * - 手元の dev サーバー：同じパスを pdfjs-dist から返す。ないパスは次（Vite）に回す（本番と同じく
  *   index.html が返る）
  *
- * 画面の PDF.js は、開いた PDF に要るファイルだけを、要るときに取る（src/lib/pdf-document.ts）
+ * 画面の PDF.js は、開いた PDF に要るファイルだけを、要るときに取る（src/lib/article/pdf-document.ts）
  */
 import { readdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import type { Plugin } from "vite";
-import { isPdfDataFile, PDF_DATA_DIRS, pdfDataBase } from "./src/lib/pdf-data.ts";
+import { isPdfDataFile, PDF_DATA_DIRS, pdfDataBase } from "./src/lib/article/pdf-data.ts";
 
 const require = createRequire(import.meta.url);
 const PACKAGE_JSON = require.resolve("pdfjs-dist/package.json");

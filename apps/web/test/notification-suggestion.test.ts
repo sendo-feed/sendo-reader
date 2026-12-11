@@ -2,8 +2,8 @@ import { describe, expect, test, vi } from "vitest";
 import {
   NotificationSuggestion,
   type SuggestionDevice,
-} from "../src/lib/notification-suggestion.svelte";
-import type { DeviceState, TurnOnResult } from "../src/lib/push";
+} from "../src/lib/notifications/notification-suggestion.svelte";
+import type { DeviceState, TurnOnResult } from "../src/lib/notifications/push";
 
 // account.ts のアカウントの窓口は、読み込むときに同じオリジンの API の場所を決める
 vi.hoisted(() => {

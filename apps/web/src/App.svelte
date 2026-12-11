@@ -3,11 +3,11 @@
   import NotificationSuggestion from "./components/NotificationSuggestion.svelte";
   import UpdateReady from "./components/UpdateReady.svelte";
   import VersionMismatch from "./components/VersionMismatch.svelte";
+  import { reloadGuard } from "./lib/app/reload-guard.svelte";
+  import { selectNotice, updateNotice } from "./lib/app/update-notice.svelte";
   import { useReader } from "./lib/context";
-  import { reloadGuard } from "./lib/reload-guard.svelte";
   import { canReloadPage } from "./lib/reload-paths";
   import { router } from "./lib/router.svelte";
-  import { selectNotice, updateNotice } from "./lib/update-notice.svelte";
   import Login from "./routes/Login.svelte";
   import Reader from "./routes/Reader.svelte";
 

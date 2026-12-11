@@ -1,8 +1,8 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import type { ArticleContentController } from "../../lib/article-content.svelte";
-  import type { ArticleExport, ExportFormat } from "../../lib/article-export.svelte";
-  import type { ArticleTranslation } from "../../lib/article-translation.svelte";
+  import type { ArticleContentController } from "../../lib/article/article-content.svelte";
+  import type { ArticleExport, ExportFormat } from "../../lib/article/article-export.svelte";
+  import type { ArticleTranslation } from "../../lib/article/article-translation.svelte";
   import Dialog from "../Dialog.svelte";
 
   /**

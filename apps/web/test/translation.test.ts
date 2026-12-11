@@ -9,7 +9,7 @@ import {
   translationConditions,
   translationFailureText,
   translationLabel,
-} from "../src/lib/translation";
+} from "../src/lib/article/translation";
 
 /** 翻訳のラベルと、一覧に出すタイトル（docs/decisions/translation.md の 1、2） */
 

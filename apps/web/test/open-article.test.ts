@@ -3,8 +3,8 @@
 import type { Article } from "@sendo-reader/core";
 import type { ReaderClient } from "@sendo-reader/core/web";
 import { describe, expect, test } from "vitest";
-import { ArticleListState } from "../src/lib/list.svelte";
-import { OpenArticle } from "../src/lib/open-article";
+import { OpenArticle } from "../src/lib/article/open-article";
+import { ArticleListState } from "../src/lib/list/list.svelte";
 
 function current(list: ArticleListState): Article {
   const found = list.find("a");

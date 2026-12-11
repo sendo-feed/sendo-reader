@@ -1,6 +1,6 @@
 import type { Folder, Workspace } from "@sendo-reader/core";
 import { describe, expect, test } from "vitest";
-import { ManageActions, type ManageActionsReader } from "../src/lib/manage-actions";
+import { ManageActions, type ManageActionsReader } from "../src/lib/manage/manage-actions";
 
 /**
  * 購読の管理のフォルダ・ワークスペース・表示名・OPML の操作（#621 で components/manage/ の部品から分けた）。

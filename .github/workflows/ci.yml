@@ -80,6 +80,11 @@ jobs:
       - name: Check browser deps
         run: node scripts/check-browser-deps.mjs
 
+      # 画面の lib/ の直下に、決めた土台のほかのファイルを置いていないか。関心ごとのディレクトリが
+      # AGENTS.md の地図に載っているか（AGENTS.md だけを変える PR も確かめるので、いつも動くジョブで）
+      - name: Check lib layout
+        run: node scripts/check-lib-layout.mjs
+
   static:
     name: Lint and unit tests
     needs: changes

@@ -4,7 +4,7 @@
 
   /**
    * 記事を開いたまま行う操作（保存の切り替え、元のサイトを開く）を、スワイプで空いたところに出す印
-   * （../ArticleView.svelte。動きは ../../lib/article-swipe.svelte.ts）。ずらした量は、記事の画面の --drag
+   * （../ArticleView.svelte。動きは ../../lib/article/article-swipe.svelte.ts）。ずらした量は、記事の画面の --drag
    */
   let {
     hint,

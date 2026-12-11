@@ -3,7 +3,7 @@ import {
   EMBED_READY_TIMEOUT_MS,
   type EmbedPlayer,
   EmbedPlayers,
-} from "../src/lib/embed-players.svelte";
+} from "../src/lib/embeds/embed-players.svelte";
 
 /**
  * 押してから隔離フレームで出す動画とスライドの、同時に 1 つ、10 秒の待ち、受けるメッセージの確かめ

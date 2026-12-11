@@ -2,19 +2,19 @@
   import type { TagCandidate } from "@sendo-reader/core";
   import Dialog from "../components/Dialog.svelte";
   import { useReader } from "../lib/context";
-  import { ManageTagLists } from "../lib/manage-tags.svelte";
-  import { tagCandidateQueue } from "../lib/tag-candidate-queue.svelte";
-  import { TagCreateForm } from "../lib/tag-create-form.svelte";
-  import { returnConfirmText, returnedTags, TagReturn } from "../lib/tag-return.svelte";
+  import { ManageTagLists } from "../lib/manage/manage-tags.svelte";
+  import { tagCandidateQueue } from "../lib/manage/tag-candidate-queue.svelte";
+  import { TagCreateForm } from "../lib/manage/tag-create-form.svelte";
+  import { returnConfirmText, returnedTags, TagReturn } from "../lib/manage/tag-return.svelte";
 
   /**
    * Manage semantic tags（docs/decisions/tags.md の 4・8）。sendo の候補を記事の数の多い順に出し、
    * タグにする・除外するを選ぶ。候補は sendo にしかないので、開くたびに sendo に聞き、待っている間と
    * 失敗したとき（オフラインを含む）の表示を出す。押した候補は答えを待たずに一覧から消し、タブの
-   * メモリーの並びから裏で送る（lib/tag-candidate-queue.svelte.ts）。今あるタグは手元から出す。
-   * Tags の一覧の上の欄で、名前と説明を打ってタグを作る（答えを待つ。lib/tag-create-form.svelte.ts）。
+   * メモリーの並びから裏で送る（lib/manage/tag-candidate-queue.svelte.ts）。今あるタグは手元から出す。
+   * Tags の一覧の上の欄で、名前と説明を打ってタグを作る（答えを待つ。lib/manage/tag-create-form.svelte.ts）。
    * Tags の一覧のタグごとの Return to candidates で、確かめてからタグを消して候補に戻す（答えを待つ。
-   * lib/tag-return.svelte.ts）。候補と手元のタグの読み込みは lib/manage-tags.svelte.ts
+   * lib/manage/tag-return.svelte.ts）。候補と手元のタグの読み込みは lib/manage/manage-tags.svelte.ts
    */
   const reader = useReader();
   const queue = tagCandidateQueue(reader);

@@ -22,14 +22,14 @@ import { toSameOriginUrl } from "./url";
  *   カードがないサイトのサイトマップの区切りの候補
  * - 選んだ区切りを付けて購読すると、サイトマップの方式のフィードになる
  * - 候補の却下と候補からタグを作る操作は、画面が押したら候補の一覧から消してタブのメモリーに並べ
- *   （apps/web/src/lib/tag-candidate-queue.svelte.ts）、まとめて core に渡す（ReaderCore の
+ *   （apps/web/src/lib/manage/tag-candidate-queue.svelte.ts）、まとめて core に渡す（ReaderCore の
  *   applyTagCandidates）。core は 1 件ごとに同じ人かを確かめてから順に送り、1 件ごとの結果を返す
  *   （docs/decisions/tags.md の 4）
  * - 名前と説明を打ってタグを作る操作は、並びとは別に答えを待って 1 件ずつ送る（ReaderCore の
- *   createNamedTag。画面は apps/web/src/lib/tag-create-form.svelte.ts）。名前と説明の決まりは
+ *   createNamedTag。画面は apps/web/src/lib/manage/tag-create-form.svelte.ts）。名前と説明の決まりは
  *   tag-input.ts で、送る前に画面と core の両方が確かめる
  * - タグを消して候補に戻す操作も、確かめの窓のあとに答えを待って送る（ReaderCore の
- *   returnTagToCandidates。画面は apps/web/src/lib/tag-return.svelte.ts）。戻したタグは、同期で手元から
+ *   returnTagToCandidates。画面は apps/web/src/lib/manage/tag-return.svelte.ts）。戻したタグは、同期で手元から
  *   消えるまで Tags の一覧で隠す
  */
 

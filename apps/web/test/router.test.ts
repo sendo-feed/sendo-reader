@@ -93,7 +93,7 @@ async function boot(history: FakeHistory, listeners: (() => void)[]) {
   vi.resetModules();
   const { router, positionOf } = await import("../src/lib/router.svelte");
   // ルーターと同じモジュールの覚え（読み込み直したので、ルーターのあとに読む）
-  const notified = await import("../src/lib/notification-open");
+  const notified = await import("../src/lib/notifications/notification-open");
   /** bfcache から戻った（文書は読み込み直さず、pageshow だけが届く） */
   const restore = () => {
     for (const listener of pageshow) listener({ persisted: true });

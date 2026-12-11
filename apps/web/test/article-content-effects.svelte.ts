@@ -3,8 +3,8 @@ import {
   type ArticleContentController,
   type ArticleContentSource,
   ArticleContentController as Controller,
-} from "../src/lib/article-content.svelte";
-import { ArticlePdf, type ArticlePdfSource } from "../src/lib/article-pdf.svelte";
+} from "../src/lib/article/article-content.svelte";
+import { ArticlePdf, type ArticlePdfSource } from "../src/lib/article/article-pdf.svelte";
 
 /**
  * 記事の画面（components/ArticleView.svelte）と同じ順と同じ effect で、原文の本文と PDF をつなぐ。

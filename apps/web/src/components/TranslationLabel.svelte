@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { TranslationChip } from "../lib/translation";
+  import type { TranslationChip } from "../lib/article/translation";
 
   /**
    * 翻訳のラベル（docs/decisions/translation.md の 1）。項目ごとに角丸の枠で囲んで並べる。言語の枠

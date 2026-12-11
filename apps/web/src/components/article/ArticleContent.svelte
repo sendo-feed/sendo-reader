@@ -1,13 +1,13 @@
 <script lang="ts">
-  import type { ArticleContentController } from "../../lib/article-content.svelte";
-  import type { ArticleTranslation } from "../../lib/article-translation.svelte";
+  import type { ArticleContentController } from "../../lib/article/article-content.svelte";
+  import type { ArticleTranslation } from "../../lib/article/article-translation.svelte";
   import ArticleBody from "../ArticleBody.svelte";
   import type PdfView from "../PdfView.svelte";
 
   /**
    * 記事の画面（../ArticleView.svelte）の本文：訳した本文、原文の本文と全文、PDF、要約と、取っている間の
    * 知らせ。見出しと同じ入れ物（.content）の直下に出す（どこまで読んだかは、入れ物の直下の本文のかたまり、
-   * 要約の段落、PDF のページで測る。../../lib/article-viewing.svelte.ts）
+   * 要約の段落、PDF のページで測る。../../lib/article/article-viewing.svelte.ts）
    */
   let {
     translation,

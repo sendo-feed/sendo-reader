@@ -9,8 +9,8 @@
  * - 画像のキャッシュ（docs/decisions/images.md の 3・4）と、新しい版への切り替えもここ。画像を日数で捨てる
  *   プラグインは ./image-expiration.ts
  * - push を受けて通知を出す（docs/decisions/push-receive.md の 2）。通知の中身と tag の読み方は画面と分け合う
- *   （src/lib/notification.ts）。押された通知の記事を開かせる画面を選び、選べなければ新しい窓で開く処理は
- *   src/lib/notification-click.ts。出した通知の tag と時刻だけを IndexedDB に覚える（src/lib/notification-store.ts）。
+ *   （src/lib/notifications/notification.ts）。押された通知の記事を開かせる画面を選び、選べなければ新しい窓で開く処理は
+ *   src/lib/notifications/notification-click.ts。出した通知の tag と時刻だけを IndexedDB に覚える（src/lib/notifications/notification-store.ts）。
  *   push の中で setAppBadge を呼ばない
  * - Service Worker の型（webworker）は画面の型（dom）と混ぜられないので、sw/tsconfig.json で別に調べる
  */
@@ -31,18 +31,22 @@ import {
 import { NavigationRoute, registerRoute } from "workbox-routing";
 import { CacheFirst } from "workbox-strategies";
 import { SENDO_NAVIGATION_DENYLIST } from "../sendo-paths";
-import { notificationPath, type PushEventLike, readPush } from "../src/lib/notification";
+import {
+  notificationPath,
+  type PushEventLike,
+  readPush,
+} from "../src/lib/notifications/notification";
 import {
   type NotificationClickEnvironment,
   openFromNotification,
-} from "../src/lib/notification-click";
-import { forgetTag, rememberTag } from "../src/lib/notification-store";
+} from "../src/lib/notifications/notification-click";
+import { forgetTag, rememberTag } from "../src/lib/notifications/notification-store";
 import { imageExpirationPlugin } from "./image-expiration";
 
 declare const self: ServiceWorkerGlobalScope;
 
 // 新しい版は、取り込んだらすぐ使い始め、開いている画面を受け持つ（docs/decisions/ui.md の 5）。
-// 待機させると、開いているタブをすべて閉じるまで使われず、src/lib/app-update.ts の読み込み直しも
+// 待機させると、開いているタブをすべて閉じるまで使われず、src/lib/app/app-update.ts の読み込み直しも
 // 起きない。読み込み直す時期は、app-update.ts が決める（画面が裏にある間か、次に前に出たとき）
 self.skipWaiting();
 clientsClaim();
@@ -143,7 +147,7 @@ async function showPush(event: PushEvent): Promise<void> {
   await rememberTag(payload.tag, Date.now()).catch(() => {});
 }
 
-/** 押された通知の記事を開く画面を選び、開かせる（src/lib/notification-click.ts） */
+/** 押された通知の記事を開く画面を選び、開かせる（src/lib/notifications/notification-click.ts） */
 const clickEnvironment: NotificationClickEnvironment = {
   // 最後に前に出ていたものから並ぶ。まだ受け持っていない窓も選ぶ
   windows: () => self.clients.matchAll({ type: "window", includeUncontrolled: true }),

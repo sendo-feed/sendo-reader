@@ -1,12 +1,12 @@
 <script lang="ts">
-  import { endPull } from "../lib/list-end-pull";
-  import { type EndSpaceOptions, endSpace } from "../lib/list-end-space";
+  import { endPull } from "../lib/list/list-end-pull";
+  import { type EndSpaceOptions, endSpace } from "../lib/list/list-end-space";
   import Icon from "./Icon.svelte";
 
   /**
-   * 一覧の終わり（ArticleList.svelte）。最後の行も見出しを通過できるだけの余白（lib/list-end-space.ts）と、
+   * 一覧の終わり（ArticleList.svelte）。最後の行も見出しを通過できるだけの余白（lib/list/list-end-space.ts）と、
    * 読み切ったことの表示、次へ進むボタンを出す。読み切ったあと末尾で指を上に動かすと、新しい記事を
-   * 読み込む（lib/list-end-pull.ts）
+   * 読み込む（lib/list/list-end-pull.ts）
    */
   let {
     completed,

@@ -5,7 +5,7 @@ import {
   type ReadingSummaryQuery,
 } from "@sendo-reader/core";
 import { describe, expect, test } from "vitest";
-import { ReadingLoader, type ReadingRequest } from "../src/lib/reading-summary.svelte";
+import { ReadingLoader, type ReadingRequest } from "../src/lib/dashboard/reading-summary.svelte";
 
 /** Reading の区画の読み込み（docs/decisions/dashboard.md の 3・5） */
 

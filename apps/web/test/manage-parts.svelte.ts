@@ -1,8 +1,8 @@
 import type { Bell, Feed, FeedFetchTimes, SyncStatus, Table } from "@sendo-reader/core";
 import { flushSync } from "svelte";
-import type { IssuesMarkRequest } from "../src/lib/issues-mark.svelte";
-import { ManageFeeds } from "../src/lib/manage-feeds.svelte";
-import { SidebarMark } from "../src/lib/sidebar-mark.svelte";
+import type { IssuesMarkRequest } from "../src/lib/dashboard/issues-mark.svelte";
+import { SidebarMark } from "../src/lib/dashboard/sidebar-mark.svelte";
+import { ManageFeeds } from "../src/lib/manage/manage-feeds.svelte";
 
 /** テストが答えを決めるまで待たせる頼み */
 export interface Pending<T, A = unknown> {

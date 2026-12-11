@@ -1,17 +1,17 @@
 <script lang="ts">
   import type { Article } from "@sendo-reader/core";
+  import { listTitle, translationLabel } from "../lib/article/translation";
   import { useReader } from "../lib/context";
   import { compactCount, dayLabel, shortTime } from "../lib/format";
   import { layout, scrollToTop as scrollPage, scrollTopOf } from "../lib/layout.svelte";
-  import type { ArticleListState, ListProgress } from "../lib/list.svelte";
-  import { ListPass } from "../lib/list-pass.svelte";
-  import { ListPosition } from "../lib/list-position";
-  import { ListRefresh } from "../lib/list-refresh.svelte";
-  import type { RowField } from "../lib/list-row-swipe";
-  import { ListSearch } from "../lib/list-search.svelte";
+  import type { ArticleListState, ListProgress } from "../lib/list/list.svelte";
+  import { ListPass } from "../lib/list/list-pass.svelte";
+  import { ListPosition } from "../lib/list/list-position";
+  import { ListRefresh } from "../lib/list/list-refresh.svelte";
+  import type { RowField } from "../lib/list/list-row-swipe";
+  import { ListSearch } from "../lib/list/list-search.svelte";
   import { prefs, type ViewOptions } from "../lib/prefs.svelte";
   import { handleLink, isPlainClick, type ListAnchor, router } from "../lib/router.svelte";
-  import { listTitle, translationLabel } from "../lib/translation";
   import ArticleListEnd from "./ArticleListEnd.svelte";
   import ArticleListRow from "./ArticleListRow.svelte";
   import Icon from "./Icon.svelte";
@@ -166,7 +166,7 @@
     return position.anchor();
   }
 
-  /** anchor で覚えた位置に戻す（lib/list-position.ts） */
+  /** anchor で覚えた位置に戻す（lib/list/list-position.ts） */
   export function restore(anchor: ListAnchor): Promise<void> {
     return position.restore(anchor);
   }

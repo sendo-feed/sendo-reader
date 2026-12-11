@@ -7,14 +7,14 @@
     formatReadingTime,
     WEEKDAYS,
     whenGrid,
-  } from "../../lib/dashboard";
-  import type { WhenCursor } from "../../lib/dashboard-page.svelte";
+  } from "../../lib/dashboard/dashboard";
+  import type { WhenCursor } from "../../lib/dashboard/dashboard-page.svelte";
   import { isPlainClick, router } from "../../lib/router.svelte";
   import Icon from "../Icon.svelte";
 
   /**
    * Dashboard の Reading のタブの集計（docs/decisions/dashboard.md の 4・6・7）。Totals、Articles、Feeds、When を
-   * 出す。読み込みと失敗の出し分けは routes/Dashboard.svelte（と lib/dashboard-page.svelte.ts）。
+   * 出す。読み込みと失敗の出し分けは routes/Dashboard.svelte（と lib/dashboard/dashboard-page.svelte.ts）。
    *
    * 記事のタイトルと URL、フィードの名前は、sendo から来た信頼できないデータなので、プレーンテキストのまま出す。
    * URL は toSafeHttpUrl を通したものだけをリンクにする。手元にあって今の範囲に入る記事（openable）は、一覧を

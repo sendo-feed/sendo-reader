@@ -9,9 +9,9 @@
   import { useReader } from "../../lib/context";
   import { describeError } from "../../lib/errors";
   import { formatArticleAge, formatDate, formatDateTime } from "../../lib/format";
-  import { ManageFeeds } from "../../lib/manage-feeds.svelte";
-  import { sitemapBaselineText } from "../../lib/sitemap-baseline";
-  import { unsubscribeConfirmText } from "../../lib/unsubscribe";
+  import { ManageFeeds } from "../../lib/manage/manage-feeds.svelte";
+  import { sitemapBaselineText } from "../../lib/manage/sitemap-baseline";
+  import { unsubscribeConfirmText } from "../../lib/manage/unsubscribe";
   import Dialog from "../Dialog.svelte";
   import Icon from "../Icon.svelte";
   import RemoteImage from "../RemoteImage.svelte";
@@ -39,7 +39,7 @@
   let selectedId = $state<string | null>(null);
   let menuOpen = $state(false);
   let confirming = $state(false);
-  /** 最新記事の日付、ベル、取得時刻の読み込みと、購読ごとの操作（lib/manage-feeds.svelte.ts） */
+  /** 最新記事の日付、ベル、取得時刻の読み込みと、購読ごとの操作（lib/manage/manage-feeds.svelte.ts） */
   const manage = new ManageFeeds(reader);
   manage.connect(() => (menuOpen ? selectedId : null));
   const latestArticleDates = $derived(manage.latestArticleDates);

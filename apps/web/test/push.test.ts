@@ -1,6 +1,5 @@
 import { ApiError, type PushRegistration, type PushStatus } from "@sendo-reader/core";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { AccountChangedError } from "../src/lib/account";
 import {
   browserSupport,
   checkDevice,
@@ -14,7 +13,8 @@ import {
   turnOff,
   turnOn,
   waitForServiceWorker,
-} from "../src/lib/push";
+} from "../src/lib/notifications/push";
+import { AccountChangedError } from "../src/lib/settings/account";
 
 // account.ts のアカウントの窓口は、読み込むときに同じオリジンの API の場所を決める
 vi.hoisted(() => {

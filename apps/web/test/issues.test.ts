@@ -25,8 +25,8 @@ import {
   scopeLine,
   tabParam,
   withoutHiddenBells,
-} from "../src/lib/issues";
-import { IssuesLoader, type IssuesRequest } from "../src/lib/issues-loader.svelte";
+} from "../src/lib/dashboard/issues";
+import { IssuesLoader, type IssuesRequest } from "../src/lib/dashboard/issues-loader.svelte";
 
 /** Dashboard の Issues のタブ（docs/decisions/dashboard-issues.md） */
 

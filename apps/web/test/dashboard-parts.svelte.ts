@@ -10,10 +10,10 @@ import type {
   UserHealthQuery,
 } from "@sendo-reader/core";
 import { flushSync } from "svelte";
-import type { DashboardPeriod } from "../src/lib/dashboard";
-import { DashboardPage } from "../src/lib/dashboard-page.svelte";
-import { IssuesLoader } from "../src/lib/issues-loader.svelte";
-import { IssuesRows } from "../src/lib/issues-rows.svelte";
+import type { DashboardPeriod } from "../src/lib/dashboard/dashboard";
+import { DashboardPage } from "../src/lib/dashboard/dashboard-page.svelte";
+import { IssuesLoader } from "../src/lib/dashboard/issues-loader.svelte";
+import { IssuesRows } from "../src/lib/dashboard/issues-rows.svelte";
 
 /** テストが答えを決めるまで待たせる頼み */
 export interface Pending<T, A = unknown> {

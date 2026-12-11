@@ -2,7 +2,7 @@
   import { ApiError } from "@sendo-reader/core";
   import { useReader } from "../../lib/context";
   import { describeError } from "../../lib/errors";
-  import { startSignIn } from "../../lib/login";
+  import { startSignIn } from "../../lib/settings/login";
 
   /** sendo に聞けなかったときの表示。届かなければ読み込み直し、セッションが切れていればログインし直す */
   let {

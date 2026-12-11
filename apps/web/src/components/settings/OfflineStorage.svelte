@@ -1,8 +1,8 @@
 <script lang="ts">
   import { CONTENT_STORAGE_LIMITS } from "@sendo-reader/core";
   import { onDestroy, onMount } from "svelte";
-  import { ContentStorageState, formatBytes } from "../../lib/content-storage.svelte";
   import { useReader } from "../../lib/context";
+  import { ContentStorageState, formatBytes } from "../../lib/settings/content-storage.svelte";
 
   /**
    * 記事の全文を先に取って手元に置く量の上限。この端末だけの設定で、sendo には預けない

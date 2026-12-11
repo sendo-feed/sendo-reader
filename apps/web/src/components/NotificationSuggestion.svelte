@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { notificationSuggestion } from "../lib/notification-suggestion.svelte";
-  import { IOS_HOME_SCREEN_GUIDE } from "../lib/push";
+  import { notificationSuggestion } from "../lib/notifications/notification-suggestion.svelte";
+  import { IOS_HOME_SCREEN_GUIDE } from "../lib/notifications/push";
 
   /**
    * ベルを付けたときの、この端末で通知を受ける勧め（docs/decisions/notifications.md の 1）。画面の下の

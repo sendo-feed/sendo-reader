@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { ListProgress } from "../lib/list.svelte";
+  import type { ListProgress } from "../lib/list/list.svelte";
   import Icon from "./Icon.svelte";
 
   /**

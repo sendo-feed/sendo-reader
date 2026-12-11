@@ -1,10 +1,10 @@
 import type { Article } from "@sendo-reader/core";
 import { untrack } from "svelte";
-import { ArticleTags, type ArticleTagsSource } from "../src/lib/article-tags.svelte";
+import { ArticleTags, type ArticleTagsSource } from "../src/lib/article/article-tags.svelte";
 import {
   ArticleTranslation,
   type ArticleTranslationSource,
-} from "../src/lib/article-translation.svelte";
+} from "../src/lib/article/article-translation.svelte";
 
 /**
  * 記事の画面（components/ArticleView.svelte）と同じ順と同じ effect で、翻訳とタグのコントローラーを

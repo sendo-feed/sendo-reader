@@ -490,7 +490,7 @@ const shownNotifications = (page: Page) =>
 
 /**
  * Service Worker が IndexedDB に覚えた通知（docs/decisions/push-receive.md の 4・6）。まだなければ、
- * src/lib/notification-store.ts と同じ版と形で作る（版を付けずに開くと、表のない版 1 ができ、
+ * src/lib/notifications/notification-store.ts と同じ版と形で作る（版を付けずに開くと、表のない版 1 ができ、
  * Service Worker が表を作れなくなる）
  */
 const rememberedTags = (page: Page) =>

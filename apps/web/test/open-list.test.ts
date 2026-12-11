@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { openListScope } from "../src/lib/open-list";
+import { openListScope } from "../src/lib/list/open-list";
 
 /** 先読みの順のために core に知らせる、開いている一覧の範囲 */
 describe("openListScope", () => {

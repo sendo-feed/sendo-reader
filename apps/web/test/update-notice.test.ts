@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { reloadGuard } from "../src/lib/reload-guard.svelte";
-import { selectNotice, updateNotice } from "../src/lib/update-notice.svelte";
+import { reloadGuard } from "../src/lib/app/reload-guard.svelte";
+import { selectNotice, updateNotice } from "../src/lib/app/update-notice.svelte";
 
 const base = { leaveStalled: false, versionMismatch: false, update: null, canReload: true };
 

@@ -9,7 +9,7 @@ import {
   splitAtEmbeds,
   textLength,
   type YouTubeLink,
-} from "../src/lib/embed-split";
+} from "../src/lib/embeds/embed-split";
 
 /**
  * 段落の文の中の埋め込みの印のリンク（YouTube の動画と Speaker Deck のスライド）で、段落を分ける

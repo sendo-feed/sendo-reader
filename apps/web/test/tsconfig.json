@@ -1,7 +1,7 @@
 {
   "extends": "../../../tsconfig.base.json",
   "compilerOptions": {
-    // 画面のコード（src/lib/app-update.ts など）を、ブラウザの型で調べる
+    // 画面のコード（src/lib/app/app-update.ts など）を、ブラウザの型で調べる
     "lib": ["es2024", "dom"]
   },
   "include": ["."],

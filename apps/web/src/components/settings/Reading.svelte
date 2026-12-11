@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { embedOriginFromPage } from "../../lib/embed-origin";
+  import { embedOriginFromPage } from "../../lib/embeds/embed-origin";
   import { prefs } from "../../lib/prefs.svelte";
   import OfflineStorage from "./OfflineStorage.svelte";
   import Swipes from "./Swipes.svelte";

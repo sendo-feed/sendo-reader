@@ -1,10 +1,10 @@
 <script lang="ts">
-  import type { ListSearch } from "../lib/list-search.svelte";
+  import type { ListSearch } from "../lib/list/list-search.svelte";
   import Icon from "./Icon.svelte";
 
   /**
    * 一覧の見出しに出す、検索の入力と、探す言葉のベルのボタン（ArticleList.svelte の検索の画面）。
-   * 探すのを待つことと、ベルの付け外しは lib/list-search.svelte.ts
+   * 探すのを待つことと、ベルの付け外しは lib/list/list-search.svelte.ts
    */
   let { search, controller }: { search: string; controller: ListSearch } = $props();
 

@@ -1,6 +1,6 @@
 import type { Table, UnreadCounts } from "@sendo-reader/core";
 import { expect, test } from "vitest";
-import { showUnreadBadge } from "../src/lib/app-badge";
+import { showUnreadBadge } from "../src/lib/app/app-badge";
 
 /**
  * にせものの窓口とバッジとページ。手元の DB の読み出し（countUnread）は、テストが答えるまで待たせる。

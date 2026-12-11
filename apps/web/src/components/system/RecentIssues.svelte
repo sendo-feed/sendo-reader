@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { AdminHealthEvent } from "@sendo-reader/core";
   import { formatDateTime, formatDuration, fromNow, truncate } from "../../lib/format";
-  import { formatWorst, metricLabel } from "../../lib/health-events";
+  import { formatWorst, metricLabel } from "../../lib/system/health-events";
   import type { StatusPoller } from "../../lib/system-status.svelte";
   import Problem from "../settings/Problem.svelte";
 
@@ -31,7 +31,7 @@
     return Object.hasOwn(STATES, state) ? (STATES[state] as { tone: string }).tone : "plain";
   }
 
-  /** いちばん悪かった値（書き方は lib/health-events.ts） */
+  /** いちばん悪かった値（書き方は lib/system/health-events.ts） */
   function worst(event: AdminHealthEvent): string {
     return formatWorst(event.worstValue, event.unit);
   }

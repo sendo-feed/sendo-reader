@@ -1,7 +1,13 @@
 <script lang="ts">
   import type { AdminRange } from "@sendo-reader/core";
   import { formatDateTime } from "../../lib/format";
-  import { axisMax, nearestTime, type Series, sampleTimes, valueAt } from "../../lib/system-charts";
+  import {
+    axisMax,
+    nearestTime,
+    type Series,
+    sampleTimes,
+    valueAt,
+  } from "../../lib/system/system-charts";
 
   /**
    * 時刻を横の軸にした折れ線（docs/decisions/system.md の 4）。依存を足さずに SVG で描く。

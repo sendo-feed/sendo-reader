@@ -11,7 +11,7 @@ import {
   periodRange,
   sampleTimes,
   valueAt,
-} from "../src/lib/system-charts";
+} from "../src/lib/system/system-charts";
 
 const MINUTE = 60_000;
 /** 区切りにそろった時刻（UNIX 時間の 0 から 10 分の倍数） */

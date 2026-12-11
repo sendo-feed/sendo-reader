@@ -2,7 +2,7 @@
   import { type Bell, type Feed, feedName } from "@sendo-reader/core";
   import { useReader } from "../../lib/context";
   import { describeError } from "../../lib/errors";
-  import { RemovableBellList } from "../../lib/settings-bells";
+  import { RemovableBellList } from "../../lib/notifications/settings-bells";
   import Icon from "../Icon.svelte";
   import RemoteImage from "../RemoteImage.svelte";
 

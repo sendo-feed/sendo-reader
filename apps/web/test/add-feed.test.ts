@@ -5,7 +5,11 @@ import {
   type SubscriptionPreview,
 } from "@sendo-reader/core";
 import { describe, expect, test } from "vitest";
-import { AddFeedActions, type AddFeedReader, type SubscribeRequest } from "../src/lib/add-feed";
+import {
+  AddFeedActions,
+  type AddFeedReader,
+  type SubscribeRequest,
+} from "../src/lib/manage/add-feed";
 
 /**
  * 購読を足す操作（#621 で components/manage/AddFeed.svelte から分けた）。部品と同じく、reader を渡して作り、

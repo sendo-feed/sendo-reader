@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MAX_X_POST_SIZES, parseXPostSizes } from "../src/lib/x-post-size";
+import { MAX_X_POST_SIZES, parseXPostSizes } from "../src/lib/embeds/x-post-size";
 
 /** 履歴の項目から読み戻した X の投稿の大きさ（docs/decisions/embeds.md の 5） */
 describe("parseXPostSizes", () => {

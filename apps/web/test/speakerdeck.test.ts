@@ -4,7 +4,7 @@ import {
   MAX_SLIDE_ASPECT_RATIO,
   MIN_SLIDE_ASPECT_RATIO,
   slideAspectRatio,
-} from "../src/lib/speakerdeck";
+} from "../src/lib/embeds/speakerdeck";
 
 /** Speaker Deck のスライドの枠の縦横比（docs/decisions/embeds.md の 13） */
 describe("slideAspectRatio", () => {

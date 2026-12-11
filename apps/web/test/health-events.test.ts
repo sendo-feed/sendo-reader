@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { formatWorst, metricLabel } from "../src/lib/health-events";
+import { formatWorst, metricLabel } from "../src/lib/system/health-events";
 
 /*
  * Recent issues の Metric と Worst の書き方（docs/decisions/system.md の 7）。数の区切りはブラウザーの言語の

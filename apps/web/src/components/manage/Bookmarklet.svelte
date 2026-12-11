@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { bookmarkletFor } from "../../lib/bookmarklet";
+  import { bookmarkletFor } from "../../lib/manage/bookmarklet";
   import Icon from "../Icon.svelte";
 
   /**

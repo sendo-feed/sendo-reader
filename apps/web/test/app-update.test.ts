@@ -5,7 +5,7 @@ import {
   UPDATE_CHECK_INTERVAL_MS,
   updateReadyMessage,
   watchAppUpdate,
-} from "../src/lib/app-update";
+} from "../src/lib/app/app-update";
 import { canReloadPage } from "../src/lib/reload-paths";
 
 const A = { commit: "aaaaaaa", builtAt: "2026-11-24T00:00:00.000Z" };

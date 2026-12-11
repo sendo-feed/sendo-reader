@@ -5,7 +5,7 @@ import {
   notificationPath,
   readPush,
   takeNotificationMark,
-} from "../src/lib/notification";
+} from "../src/lib/notifications/notification";
 
 /** 宣言型の push を読まないブラウザーの event（中身は event.data の JSON） */
 function dataEvent(body: unknown) {

@@ -13,7 +13,7 @@ import {
   scopeMessage,
   slotLevel,
   whenGrid,
-} from "../src/lib/dashboard";
+} from "../src/lib/dashboard/dashboard";
 
 /** Dashboard の画面の、期間・範囲・書き方・When の濃さ（docs/decisions/dashboard.md の 3・4・6・7） */
 

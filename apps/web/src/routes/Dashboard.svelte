@@ -11,9 +11,9 @@
     parsePeriod,
     periodParam,
     scopeMessage,
-  } from "../lib/dashboard";
-  import { DashboardPage, SIGNED_OUT } from "../lib/dashboard-page.svelte";
-  import { type DashboardTab, parseTab, scopeLine, tabParam } from "../lib/issues";
+  } from "../lib/dashboard/dashboard";
+  import { DashboardPage, SIGNED_OUT } from "../lib/dashboard/dashboard-page.svelte";
+  import { type DashboardTab, parseTab, scopeLine, tabParam } from "../lib/dashboard/issues";
   import { router } from "../lib/router.svelte";
 
   /**
@@ -27,14 +27,14 @@
    * lib/router.svelte.ts の setDashboardPeriod）に持つ。
    *
    * - 範囲、読むきっかけ（範囲・期間・送られていない操作・前に戻った・つながった・手元のデータを消した）、
-   *   Retry、サイドバーの入口の印とのつなぎ、手元で開ける記事は lib/dashboard-page.svelte.ts（DashboardPage）
+   *   Retry、サイドバーの入口の印とのつなぎ、手元で開ける記事は lib/dashboard/dashboard-page.svelte.ts（DashboardPage）
    * - 期間の端（端末のタイムゾーンの暦の日）、範囲（タブの選択を手元のワークスペースの一覧で絞る）、数と時間の
-   *   書き方、When のマスの濃さは lib/dashboard.ts
-   * - Reading の読む時機、前の表示を消すか残すか、失敗の出し分けは lib/reading-summary.svelte.ts（ReadingLoader）。
+   *   書き方、When のマスの濃さは lib/dashboard/dashboard.ts
+   * - Reading の読む時機、前の表示を消すか残すか、失敗の出し分けは lib/dashboard/reading-summary.svelte.ts（ReadingLoader）。
    *   集計の中身（Totals、Articles、Feeds、When）は components/dashboard/ReadingContent.svelte
    * - Issues のタブの中身は components/dashboard/IssuesContent.svelte、呼び名・数・行の書き方とタブの上の範囲の
-   *   表示は lib/issues.ts、読む時機と失敗の出し分けは lib/issues-loader.svelte.ts
-   *   （IssuesLoader）。結論の行と状態のバッジは System の Health と同じ lib/health-summary.ts を使う
+   *   表示は lib/dashboard/issues.ts、読む時機と失敗の出し分けは lib/dashboard/issues-loader.svelte.ts
+   *   （IssuesLoader）。結論の行と状態のバッジは System の Health と同じ lib/system/health-summary.ts を使う
    * - Articles から開く手元の記事は、一覧を持たない記事の画面（/dashboard?article=<id>）。routes/Reader.svelte が
    *   ArticleView を standalone で出し、前後の記事への移動はない
    */

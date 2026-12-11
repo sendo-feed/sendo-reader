@@ -2,7 +2,7 @@
 /// <reference types="svelte" />
 import { ApiError } from "@sendo-reader/core";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { UNDO_LIMIT } from "../src/lib/mark-all.svelte";
+import { UNDO_LIMIT } from "../src/lib/reader/mark-all.svelte";
 import { article, FakeElement, feed, ReaderLike } from "./reader-parts.svelte";
 
 /**

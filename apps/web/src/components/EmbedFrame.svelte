@@ -1,5 +1,5 @@
 <script lang="ts" module>
-  import type { EmbedPage } from "../lib/embed-players.svelte";
+  import type { EmbedPage } from "../lib/embeds/embed-players.svelte";
 
   /** サービスごとの出し方（docs/decisions/embeds.md の 8〜11、13〜16） */
   export type EmbedService = {
@@ -45,9 +45,9 @@
 <script lang="ts">
   import { toSafeHttpUrl } from "@sendo-reader/core";
   import { tick } from "svelte";
-  import { type EmbedPlayer, useEmbedPlayers } from "../lib/embed-players.svelte";
-  import { type EmbedLink, firstImage, textLength } from "../lib/embed-split";
-  import { DEFAULT_SLIDE_ASPECT_RATIO, slideAspectRatio } from "../lib/speakerdeck";
+  import { type EmbedPlayer, useEmbedPlayers } from "../lib/embeds/embed-players.svelte";
+  import { type EmbedLink, firstImage, textLength } from "../lib/embeds/embed-split";
+  import { DEFAULT_SLIDE_ASPECT_RATIO, slideAspectRatio } from "../lib/embeds/speakerdeck";
   import Icon from "./Icon.svelte";
   import RemoteImage from "./RemoteImage.svelte";
 
@@ -59,10 +59,10 @@
    * - 枠には、リンクの中の先頭の画像（sendo の中継のサムネイルか表紙）を枠いっぱいに出し、その上に押す
    *   ボタン（再生 ／「開く」）を重ねる。押せるのはボタンだけ。画像がなければ、同じ枠にボタンだけ
    * - 枠の縦横比は、YouTube は 16:9。Speaker Deck は表紙の画像の縦横比（表紙がない、読めない、まだ
-   *   読めていない、範囲の外なら 16:9。lib/speakerdeck.ts）で、押したあとは変えない
+   *   読めていない、範囲の外なら 16:9。lib/embeds/speakerdeck.ts）で、押したあとは変えない
    * - 隔離フレームのオリジンが未設定のときと、オフラインのときは、押すボタンを出さない。画像も
    *   なければ（Speaker Deck は、読めないときも）、枠を出さずに「Open on …」だけ
-   * - 押したら、同じ枠に隔離フレームの iframe を出す（いつ外すかは lib/embed-players.svelte.ts が
+   * - 押したら、同じ枠に隔離フレームの iframe を出す（いつ外すかは lib/embeds/embed-players.svelte.ts が
    *   決める）。押す前と後で枠の大きさは変わらないので、その下の本文は動かない
    * - 押したら、フォーカスを「Open on …」に移す（ボタンが消えて、フォーカスを見失わないように）。
    *   プレイヤーの iframe は Tab キーの順に入れない
@@ -131,7 +131,7 @@
   }
 </script>
 
-<!-- data-depth-length は、lib/article-view-tracker.ts の DEPTH_LENGTH_ATTRIBUTE -->
+<!-- data-depth-length は、lib/article/article-view-tracker.ts の DEPTH_LENGTH_ATTRIBUTE -->
 <div class={service.page} data-depth-length={length} bind:this={element}>
   {#if framed}
     <div class="frame" style:aspect-ratio={aspectRatio}>
