@@ -80,6 +80,7 @@ export class SyncScheduler {
   readonly #clearTimeout: (handle: unknown) => void;
   readonly #onStatus: (status: SyncStatus) => void;
   readonly #offReject: () => void;
+  readonly #offRefusal: () => void;
 
   /** 次の同期の予定。write は、書き込みのあとの送信（requestSoon）だけのための予定か */
   #timer: { handle: unknown; at: number; write: boolean } | null = null;
@@ -111,6 +112,13 @@ export class SyncScheduler {
       logoutPending: false,
       savedPageError: null,
     };
+    // 同期の外で送ったもの（タグの補い、本文の先読み、記事を開いたときの本文）が版で断られたら、同期と同じく
+    // 止める（docs/decisions/local-first.md の 7）
+    this.#offRefusal = core.onApiVersionRefusal((refusal) => {
+      if (!core.isSignedIn()) return;
+      this.#update({ error: "api_version", apiVersion: refusal });
+      this.#waitAfterRefusal();
+    });
     this.#offReject = core.onReject(({ op, error }) => {
       if (isWorkspaceOperation(op)) {
         let workspaceError: SyncStatus["workspaceError"] = "rejected";
@@ -169,22 +177,11 @@ export class SyncScheduler {
     await this.#run();
   }
 
-  /**
-   * 同期のほかに代表のワーカーが送ったもの（記事を開いたときの本文など）が、版が合わないと断られたら、同期と
-   * 同じく止める（docs/decisions/local-first.md の 7）。版の断りでなければ何もしない。通信が要る操作
-   * （購読など）の断りでは呼ばない（その操作の失敗として返すだけで、同期と操作キューは止めない）
-   */
-  noteApiVersionRefusal(error: unknown): void {
-    const refusal = apiVersionRefusal(error);
-    if (refusal === null || !this.#core.isSignedIn()) return;
-    this.#update({ error: "api_version", apiVersion: refusal });
-    this.#waitAfterRefusal();
-  }
-
   stop(): void {
     this.#stopped = true;
     this.#cancelTimer();
     this.#offReject();
+    this.#offRefusal();
   }
 
   #schedule(delayMs: number, write = false): void {

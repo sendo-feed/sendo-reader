@@ -21,8 +21,8 @@ const VERSION = Number(spec.info.version);
 
 const patches = (requests: string[]) => requests.filter((r) => r.startsWith("PATCH /articles/"));
 
-async function scheduled() {
-  const context = await setup();
+async function scheduled(options: Parameters<typeof setup>[0] = {}) {
+  const context = await setup(options);
   const statuses: SyncStatus[] = [];
   const scheduler = new SyncScheduler(context.core, {
     onStatus: (status) => statuses.push(status),
@@ -302,11 +302,13 @@ describe("版が合わないと断られたら、止めて残す", () => {
     server.pageContents.set(article.id, "<p>全文</p>");
     await scheduler.syncNow();
     const shown = await core.getArticleContent(article.id, "page");
+    // 届かないだけなら止めない
+    server.failNext("network");
+    await core.fetchArticleContent(article.id, "page").catch(() => undefined);
+    expect(scheduler.status.apiVersion).toBeNull();
     server.apiVersion = VERSION - 1;
 
-    // ワーカーは、開いたときの本文の失敗を同期の予定に渡す（src/web/worker.ts の dispatch）
     const error = await core.fetchArticleContent(article.id, "page").catch((e: unknown) => e);
-    scheduler.noteApiVersionRefusal(error);
 
     expect(apiVersionRefusal(error)).toBe("server_outdated");
     expect(scheduler.status).toMatchObject({ error: "api_version", apiVersion: "server_outdated" });
@@ -317,9 +319,29 @@ describe("版が合わないと断られたら、止めて残す", () => {
     scheduler.requestSoon();
     await vi.advanceTimersByTimeAsync(WRITE_DEBOUNCE_MS * 4);
     expect(server.requests).toEqual([]);
-    // 版の断りでない失敗では止めない
-    scheduler.noteApiVersionRefusal(new ApiError("network", "x"));
-    expect(scheduler.status.apiVersion).toBe("server_outdated");
+    scheduler.stop();
+  });
+
+  test("同期のあとの本文の先読みが断られたら、同期と同じく止める", async () => {
+    const { server, scheduler } = await scheduled({ prefetchContents: 3 });
+    const feed = server.subscribe({ url: "https://example.com/feed.xml" });
+    for (let i = 0; i < 3; i += 1) {
+      server.pageContents.set(server.deliver(feed.id).id, "<p>全文</p>");
+    }
+    // 同期は通り、そのあと裏で全文を先に取るときに、sendo の版が合わなくなっている
+    server.onRequest = async (path) => {
+      if (!/^GET \/articles\/[^/]+\/content$/.test(path)) return;
+      server.onRequest = null;
+      server.oldestClientVersion = VERSION + 1;
+    };
+
+    await scheduler.syncNow();
+    expect(scheduler.status.lastSyncedAt).not.toBeNull();
+    // 先読みは同期の結果を待たせずに裏で動く
+    await vi.advanceTimersByTimeAsync(100);
+    expect(scheduler.status.apiVersion).toBe("client_outdated");
+    expect(scheduler.status.error).toBe("api_version");
+    expect(server.requests.filter((r) => r.includes("/content"))).toHaveLength(1);
     scheduler.stop();
   });
 

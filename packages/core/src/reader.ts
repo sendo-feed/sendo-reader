@@ -24,6 +24,7 @@
  */
 import type { ReadingSummary, ReadingSummaryQuery } from "./activity-summary";
 import { createSendoApi } from "./api/client";
+import type { ApiVersionRefusal } from "./api/errors";
 import type { ContentStorage } from "./content/storage";
 import type { ContentSource } from "./db/content";
 import type { Database } from "./db/database";
@@ -551,5 +552,9 @@ export class ReaderCore {
 
   onReject(listener: (rejection: RejectedOperation) => void): () => void {
     return this.#ctx.onReject(listener);
+  }
+
+  onApiVersionRefusal(listener: (refusal: ApiVersionRefusal) => void): () => void {
+    return this.#ctx.onApiVersionRefusal(listener);
   }
 }

@@ -75,7 +75,11 @@ export class ReaderSync {
     this.#syncing = running;
     // 同期を終えたら、裏で、古い記事の記事のタグを補う（補う印があるときだけ。tags.md の 2）
     running.then(
-      () => void this.#parts.tagBackfill.backfillArticleTags().catch(() => undefined),
+      () =>
+        void this.#parts.tagBackfill
+          .backfillArticleTags()
+          // 版が合わないと断られたら、同期と同じく止める（docs/decisions/local-first.md の 7）
+          .catch((error: unknown) => this.#ctx.noteApiVersionRefusal(error)),
       () => undefined,
     );
     // 同期を終えたら、裏で、未読の記事の全文を取っておく（同期の結果は待たせない）

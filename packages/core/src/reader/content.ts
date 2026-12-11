@@ -181,7 +181,14 @@ export class ArticleContents {
     const session = this.#ctx.session;
     const found = await getStoredContent(this.#ctx.db, articleId, source);
     if (found === null || !found.hasContent) return null;
-    const stored = found.stored ?? (await this.#fetchContent(articleId, session, false, source));
+    let stored: StoredContent | null;
+    try {
+      stored = found.stored ?? (await this.#fetchContent(articleId, session, false, source));
+    } catch (error) {
+      // 版が合わないと断られたら、同期と同じく止める（docs/decisions/local-first.md の 7）
+      this.#ctx.noteApiVersionRefusal(error);
+      throw error;
+    }
     return stored === null ? null : toArticleContent(stored);
   }
 
@@ -213,11 +220,18 @@ export class ArticleContents {
     const found = await getStoredTranslatedContent(this.#ctx.db, articleId);
     if (found === null) return { status: "stale" };
     if (found.stored?.translatedAt === translatedAt) return toTranslatedContent(found.stored);
-    let fetched = await this.#fetchTranslatedContent(articleId, session);
-    // 前の時刻を頼んだ取得に合流して、頼んだ時刻より古い訳文が返った（取っている間に、同期で
-    // 新しい時刻が届いた）。その取得は終わったので、一度だけ取り直す
-    if (fetched !== null && fetched.translatedAt < translatedAt) {
+    let fetched: StoredTranslatedContent | null;
+    try {
       fetched = await this.#fetchTranslatedContent(articleId, session);
+      // 前の時刻を頼んだ取得に合流して、頼んだ時刻より古い訳文が返った（取っている間に、同期で
+      // 新しい時刻が届いた）。その取得は終わったので、一度だけ取り直す
+      if (fetched !== null && fetched.translatedAt < translatedAt) {
+        fetched = await this.#fetchTranslatedContent(articleId, session);
+      }
+    } catch (error) {
+      // 版が合わないと断られたら、同期と同じく止める（docs/decisions/local-first.md の 7）
+      this.#ctx.noteApiVersionRefusal(error);
+      throw error;
     }
     if (fetched === null || fetched.translatedAt !== translatedAt) return { status: "stale" };
     return toTranslatedContent(fetched);
@@ -306,6 +320,8 @@ export class ArticleContents {
     })()
       .catch((error: unknown) => {
         failed = true;
+        // 版が合わないと断られたら、同期と同じく止める（docs/decisions/local-first.md の 7）
+        this.#ctx.noteApiVersionRefusal(error);
         throw error;
       })
       .finally(() => {

@@ -39,7 +39,8 @@ const CLASS_NAME = "ReaderCore";
 /** 入れ物のフィールド */
 const CONTEXT_FIELD = "#ctx";
 /** 窓口のメソッドが、入れ物に任せてよいメソッド（変更の通知） */
-const CONTEXT_METHODS = new Set(["onChange", "onReject"]);
+// 変更の通知、操作を断られた知らせ、版が合わないと断られた知らせ（docs/decisions/local-first.md の 7）
+const CONTEXT_METHODS = new Set(["onChange", "onReject", "onApiVersionRefusal"]);
 /** コンストラクターが、入れ物に呼んでよいメソッド（開いたときに読んだ状態を入れる） */
 const CONSTRUCTOR_CONTEXT_METHODS = new Set(["setUser", "resumeOperations"]);
 
