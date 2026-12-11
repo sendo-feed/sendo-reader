@@ -28,6 +28,20 @@ describe("sendo の実際のルートと中継先の検査", () => {
     expect(problems.join("\n")).toContain("GET /.well-known/new-protocol: Service Worker");
   });
 
+  test('どのパスにも掛かるミドルウェア（app.use("*")）は比べず、どのパスにも答えるルートは落とす', () => {
+    const middleware = async (_c: unknown, next: () => Promise<void>) => next();
+    const handler = (_c: unknown) => undefined;
+    expect(
+      pathProblems([
+        { method: "ALL", path: "/*", handler: middleware },
+        { method: "GET", path: "/healthz" },
+      ]),
+    ).toEqual([]);
+    expect(pathProblems([{ method: "ALL", path: "/*", handler }]).join("\n")).toContain(
+      "ALL /*: コンテナが sendo に中継しません。",
+    );
+  });
+
   test("ルートの取り出しに失敗しても、空の成功にしない", () => {
     expect(pathProblems([])).toEqual([
       "sendo のルートが 0 件です。ルートの取り出し方を確認してください。",

@@ -6,6 +6,18 @@ import { isSendoPath, SENDO_NAVIGATION_DENYLIST } from "../apps/web/sendo-paths"
 interface Route {
   method: string;
   path: string;
+  /** Hono のルートの処理。ミドルウェアは (c, next) の 2 つを受ける */
+  handler?: (...args: never[]) => unknown;
+}
+
+/**
+ * どのパスにも掛かるミドルウェア（app.use("*")。Hono のルートの一覧には ALL /* で並ぶ）か。sendo の API の版の
+ * 確かめ（sendo の docs/decisions/api-version.md の 3）のように、ほかのルートより前に動くだけで、外向けの
+ * パスを足さないので、中継先と比べない。2 つ目の引数（next）を受けない ALL /* は、本当にどのパスにも
+ * 答えるルートなので比べる（中継できずに落ちる）
+ */
+function isGlobalMiddleware(route: Route): boolean {
+  return route.method === "ALL" && route.path === "/*" && (route.handler?.length ?? 0) >= 2;
 }
 
 /** 画面のルートの代表。動的な部分には具体的な値を入れ、広すぎる中継指定も検出する。 */
@@ -26,6 +38,7 @@ export function pathProblems(routes: readonly Route[]): string[] {
     problems.add("sendo のルートが 0 件です。ルートの取り出し方を確認してください。");
   const denied = (url: string) => SENDO_NAVIGATION_DENYLIST.some((pattern) => pattern.test(url));
   for (const route of routes) {
+    if (isGlobalMiddleware(route)) continue;
     if (!isSendoPath(route.path)) {
       problems.add(`${route.method} ${route.path}: コンテナが sendo に中継しません。`);
     }
