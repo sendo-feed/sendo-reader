@@ -196,7 +196,7 @@
    * （m）、そのままにする（記事が替わるまで、もう呼ばない）
    */
   async function markOnOpen(id: string) {
-    const found = await opened.find(id, reader.workspaceIds);
+    const found = list.find(id) ?? (await opened.lookup(id, reader.workspaceIds));
     if (found === null) {
       if (id === articleId) unmarkedFor = id;
       return;

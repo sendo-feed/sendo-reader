@@ -13,7 +13,7 @@ import type { ArticleListState } from "./list.svelte";
  *   （楽観的な表示を戻さない。ほかの項目は読んだものを出すので、書き込みを待たずに記事を出せる）
  * - あとに頼んだ読み直しの結果をもう出していたら、先に頼んだ結果は出さない
  *
- * 開いたときに既読にする記事を探すのもここを通す。窓口
+ * 開いたときに既読にする、一覧にない記事を読むのもここを通す。窓口
  * （reader.client）は、部品が直に持たないように reader ごと受け取る（scripts/check-client-calls.mjs）
  */
 
@@ -66,11 +66,11 @@ export class OpenArticle {
   }
 
   /**
-   * 開いたときに既読にするために、記事の今の状態を探す。一覧にあれば一覧のものを、なければ手元の DB の
-   * ものを返す。手元になければ null
+   * 一覧にない記事を、開いたときに既読にするために手元の DB から読む（一覧にある記事は、部品が一覧から
+   * 待たずに取る）。読み直しの見張りは通さない。手元になければ null
    */
-  async find(id: string, workspaceIds?: readonly string[]): Promise<Article | null> {
-    return this.#list.find(id) ?? (await this.#client.getArticle(id, workspaceIds));
+  lookup(id: string, workspaceIds?: readonly string[]): Promise<Article | null> {
+    return this.#client.getArticle(id, workspaceIds);
   }
 
   /**
