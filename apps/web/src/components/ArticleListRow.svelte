@@ -1,14 +1,14 @@
 <script lang="ts">
   import type { Article } from "@sendo-reader/core";
-  import { type RowField, rowSwipe } from "../lib/list-row-swipe";
-  import type { TranslationChip } from "../lib/translation";
+  import type { TranslationChip } from "../lib/article/translation";
+  import { type RowField, rowSwipe } from "../lib/list/list-row-swipe";
   import ArticleListItem from "./ArticleListItem.svelte";
   import Icon from "./Icon.svelte";
 
   /**
    * 一覧（ArticleList.svelte）の 1 行。記事の見出しと、行の操作（既読、保存）、指で横にスワイプする動き
-   * （lib/list-row-swipe.ts）を出す。行の上の端の印（.pass-mark）は、通り過ぎた行を既読にするために
-   * 一覧が見る（lib/list-pass.svelte.ts）。一覧は .row[data-article] で行を探すので、形を変えたら直す
+   * （lib/list/list-row-swipe.ts）を出す。行の上の端の印（.pass-mark）は、通り過ぎた行を既読にするために
+   * 一覧が見る（lib/list/list-pass.svelte.ts）。一覧は .row[data-article] で行を探すので、形を変えたら直す
    */
   let {
     article,

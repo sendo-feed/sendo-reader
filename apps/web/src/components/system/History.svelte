@@ -1,8 +1,8 @@
 <script lang="ts">
   import type { AdminRange, AdminSamples } from "@sendo-reader/core";
-  import { admin } from "../../lib/admin";
-  import { formatBytes } from "../../lib/content-storage.svelte";
   import { truncate } from "../../lib/format";
+  import { formatBytes } from "../../lib/settings/content-storage.svelte";
+  import { admin } from "../../lib/system/admin";
   import {
     backlogNames,
     backlogSeries,
@@ -10,7 +10,7 @@
     jobTypes,
     memorySeries,
     storageSeries,
-  } from "../../lib/system-charts";
+  } from "../../lib/system/system-charts";
   import { type AdminFatal, adminFatal } from "../../lib/system-status.svelte";
   import Problem from "../settings/Problem.svelte";
   import LineChart from "./LineChart.svelte";
@@ -18,7 +18,7 @@
   /**
    * 時間の変化のグラフ（docs/decisions/system.md の 4）。選んだ期間の端（range）で sendo の標本を読み、
    * 積み残しとジョブの表は仕組み・種類ごとの小さなグラフ、保存容量とメモリは 1 つずつのグラフで出す。期間の端は
-   * routes/System.svelte で 1 回だけ決める。標本から線を作るのは lib/system-charts.ts（区切りで欠けを見分けて線を
+   * routes/System.svelte で 1 回だけ決める。標本から線を作るのは lib/system/system-charts.ts（区切りで欠けを見分けて線を
    * 切る）、描くのは LineChart.svelte。
    *
    * 開いたときと、期間（range）が変わったときに読む。自動では読み直さない。期間が変わったら、読みかけの

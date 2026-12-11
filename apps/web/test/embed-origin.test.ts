@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { EMBED_ORIGIN_META, isEmbedHost, toEmbedOrigin } from "../embed-origin";
 import { contentSecurityPolicy, securityHeaders } from "../security-headers";
-import { embedOriginFromPage } from "../src/lib/embed-origin";
+import { embedOriginFromPage } from "../src/lib/embeds/embed-origin";
 
 /** 記事の中の埋め込みの隔離フレームのオリジン（docs/decisions/embeds.md の 3） */
 

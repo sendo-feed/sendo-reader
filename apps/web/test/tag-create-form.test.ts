@@ -1,8 +1,8 @@
 import { ACCOUNT_CHANGED, ApiError, type CreatedTag, type Tag } from "@sendo-reader/core";
 import type { ReaderClient } from "@sendo-reader/core/web";
 import { describe, expect, test, vi } from "vitest";
-import { reloadGuard } from "../src/lib/reload-guard.svelte";
-import { TagCreateForm } from "../src/lib/tag-create-form.svelte";
+import { reloadGuard } from "../src/lib/app/reload-guard.svelte";
+import { TagCreateForm } from "../src/lib/manage/tag-create-form.svelte";
 
 // errors.ts が読み込むアカウントの窓口は、読み込むときに同じオリジンの API の場所を決める
 vi.hoisted(() => {

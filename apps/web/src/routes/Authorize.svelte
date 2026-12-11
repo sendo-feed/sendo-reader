@@ -6,12 +6,12 @@
     type User,
   } from "@sendo-reader/core";
   import { onMount } from "svelte";
-  import { account } from "../lib/account";
-  import { saveAuthorizeQuery, takeAuthorizeQuery } from "../lib/authorize";
   import { describeError } from "../lib/errors";
   import { truncate } from "../lib/format";
-  import { goToSignIn } from "../lib/login";
   import { AUTHORIZE_PATH } from "../lib/reload-paths";
+  import { account } from "../lib/settings/account";
+  import { saveAuthorizeQuery, takeAuthorizeQuery } from "../lib/settings/authorize";
+  import { goToSignIn } from "../lib/settings/login";
 
   /**
    * OAuth の許可の画面（docs/decisions/account.md の 5、sendo の docs/decisions/mcp.md の 4）。

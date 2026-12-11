@@ -7,7 +7,7 @@ import {
   healthStateBadge,
   healthTargets,
   showJudgedAt,
-} from "../src/lib/health-summary";
+} from "../src/lib/system/health-summary";
 
 /* System の画面の Health の書き方（docs/decisions/system.md の 8） */
 

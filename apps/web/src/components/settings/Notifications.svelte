@@ -6,8 +6,8 @@
     IOS_HOME_SCREEN_GUIDE,
     type TurnOffResult,
     type TurnOnResult,
-  } from "../../lib/push";
-  import { pushDevice } from "../../lib/push-device";
+  } from "../../lib/notifications/push";
+  import { pushDevice } from "../../lib/notifications/push-device";
   import Problem from "./Problem.svelte";
 
   /**

@@ -6,9 +6,9 @@
     type TokenPurpose,
   } from "@sendo-reader/core";
   import { onDestroy } from "svelte";
-  import { account, PURPOSE_LABELS } from "../../lib/account";
   import { describeError } from "../../lib/errors";
   import { truncate } from "../../lib/format";
+  import { account, PURPOSE_LABELS } from "../../lib/settings/account";
   import Dialog from "../Dialog.svelte";
 
   let {

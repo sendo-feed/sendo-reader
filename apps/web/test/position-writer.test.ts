@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { createPositionWriter } from "../src/lib/position-writer";
+import { createPositionWriter } from "../src/lib/list/position-writer";
 
 /** にせものの window。beforeunload を聞いているリスナーを持つ */
 function setup() {

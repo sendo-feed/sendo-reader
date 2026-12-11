@@ -9,7 +9,7 @@ import { bell, feed, flush, ManageFeedsLike, settle } from "./manage-parts.svelt
  */
 
 const offers = vi.hoisted(() => [] as (() => boolean)[]);
-vi.mock("../src/lib/notification-suggestion.svelte", () => ({
+vi.mock("../src/lib/notifications/notification-suggestion.svelte", () => ({
   notificationSuggestion: {
     offer: async (wanted: () => boolean) => {
       offers.push(wanted);

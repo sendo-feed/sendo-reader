@@ -1,27 +1,27 @@
 <script lang="ts">
   import { type Article, createArticlePdfApi, toSafeHttpUrl } from "@sendo-reader/core";
   import { onDestroy, untrack } from "svelte";
-  import { ArticleContentController } from "../lib/article-content.svelte";
-  import { ArticleEmbeds } from "../lib/article-embeds.svelte";
-  import { ArticleExport, type ExportFormat } from "../lib/article-export.svelte";
-  import { ArticlePdf } from "../lib/article-pdf.svelte";
-  import { ReadingPosition } from "../lib/article-position.svelte";
-  import { ArticleSwipeController } from "../lib/article-swipe.svelte";
-  import { ArticleTags } from "../lib/article-tags.svelte";
-  import { ArticleTranslation } from "../lib/article-translation.svelte";
-  import { ArticleViewing } from "../lib/article-viewing.svelte";
+  import { isAppleHomeScreenApp } from "../lib/app/home-screen-app";
+  import { ArticleContentController } from "../lib/article/article-content.svelte";
+  import { ArticleExport, type ExportFormat } from "../lib/article/article-export.svelte";
+  import { ArticlePdf } from "../lib/article/article-pdf.svelte";
+  import { ReadingPosition } from "../lib/article/article-position.svelte";
+  import { ArticleSwipeController } from "../lib/article/article-swipe.svelte";
+  import { ArticleTags } from "../lib/article/article-tags.svelte";
+  import { ArticleTranslation } from "../lib/article/article-translation.svelte";
+  import { ArticleViewing } from "../lib/article/article-viewing.svelte";
+  import { OpenArticle } from "../lib/article/open-article";
   import { useReader } from "../lib/context";
-  import { embedOriginFromPage } from "../lib/embed-origin";
-  import { EmbedPlayers, setEmbedPlayers } from "../lib/embed-players.svelte";
-  import { isAppleHomeScreenApp } from "../lib/home-screen-app";
+  import { ArticleEmbeds } from "../lib/embeds/article-embeds.svelte";
+  import { embedOriginFromPage } from "../lib/embeds/embed-origin";
+  import { EmbedPlayers, setEmbedPlayers } from "../lib/embeds/embed-players.svelte";
+  import { setXPostLoader, XPostLoader } from "../lib/embeds/x-post.svelte";
+  import type { XPostSize } from "../lib/embeds/x-post-size";
   import { layout, reducedMotion, scrollTopOf, scrollToTop } from "../lib/layout.svelte";
-  import type { ArticleListState } from "../lib/list.svelte";
-  import { OpenArticle } from "../lib/open-article";
+  import type { ArticleListState } from "../lib/list/list.svelte";
   import { prefs } from "../lib/prefs.svelte";
   import { router } from "../lib/router.svelte";
   import { syncNow } from "../lib/sync";
-  import { setXPostLoader, XPostLoader } from "../lib/x-post.svelte";
-  import type { XPostSize } from "../lib/x-post-size";
   import ArticleActions from "./article/ArticleActions.svelte";
   import ArticleContent from "./article/ArticleContent.svelte";
   import ArticleHeader from "./article/ArticleHeader.svelte";
@@ -98,7 +98,7 @@
    */
   const embeds = new EmbedPlayers(embedOrigin);
   setEmbedPlayers(embeds);
-  // 表示範囲、読者の設定、読書位置を渡し、ウィジェットからフォーカスを戻す（../lib/article-embeds.svelte.ts）
+  // 表示範囲、読者の設定、読書位置を渡し、ウィジェットからフォーカスを戻す（../lib/embeds/article-embeds.svelte.ts）
   new ArticleEmbeds(xPosts, embeds, {
     pageScroll: () => layout.pageScroll,
     scroller: () => scroller,
@@ -139,7 +139,7 @@
   }
 
   /**
-   * 原文の本文と全文、PDF の記事の PDF（../lib/article-content.svelte.ts、../lib/article-pdf.svelte.ts）。
+   * 原文の本文と全文、PDF の記事の PDF（../lib/article/article-content.svelte.ts、../lib/article/article-pdf.svelte.ts）。
    * PDF は、PDF.js と一緒に、出すときだけ読み込む（PdfView）
    */
   const pdfApi = createArticlePdfApi({ baseUrl: "/api/v1" });
@@ -242,7 +242,7 @@
           missing = false;
         }
         // 記事は先頭から出す。読み込み直したときや、戻る・進むで来たときは、本文が出てから、前に見ていた
-        // 位置に戻す（../lib/article-position.svelte.ts）
+        // 位置に戻す（../lib/article/article-position.svelte.ts）
         const entered = router.takeArticle(id);
         position.open(id, entered);
         // 読み込み直したときや、戻る・進むで来たときは、前に出していた方（訳文か原文）に戻す
@@ -264,7 +264,7 @@
       : original.pending;
 
   /**
-   * 記事の閲覧（docs/decisions/activity.md。../lib/article-viewing.svelte.ts）。見えている記事の画面に記事を
+   * 記事の閲覧（docs/decisions/activity.md。../lib/article/article-viewing.svelte.ts）。見えている記事の画面に記事を
    * 出している間を閲覧にし、どこまで読んだかと、開いたリンクを積む
    */
   const viewing = new ArticleViewing(reader, {
@@ -285,7 +285,7 @@
   viewing.connect();
 
   /**
-   * 翻訳（../lib/article-translation.svelte.ts。docs/decisions/translation.md）。開いたときの訳文と訳した
+   * 翻訳（../lib/article/article-translation.svelte.ts。docs/decisions/translation.md）。開いたときの訳文と訳した
    * 本文、その場の翻訳と訳し直し、訳文と原文の切り替え
    */
   const translation = new ArticleTranslation(reader, {
@@ -314,7 +314,7 @@
   }
 
   /**
-   * 読書位置（../lib/article-position.svelte.ts）。本文の高さが決まったら、前に見ていた位置に戻す。
+   * 読書位置（../lib/article/article-position.svelte.ts）。本文の高さが決まったら、前に見ていた位置に戻す。
    * 本文を確かめている間・取っている間は、高さが決まらないので待つ（取れなかったら、要約で戻す）。
    * PDF は、ページの枠ができるまで待つ（出せなければ、落とした本文で戻す）。見出しの下のタグも高さに
    * 効くので、読み終えるまで待つ
@@ -356,7 +356,7 @@
   });
 
   /**
-   * 記事のタグ（../lib/article-tags.svelte.ts。docs/decisions/tags.md の 3・5）。記事を替えたときと、
+   * 記事のタグ（../lib/article/article-tags.svelte.ts。docs/decisions/tags.md の 3・5）。記事を替えたときと、
    * 手元のタグか記事のタグが変わったときに読み直す
    */
   const tags = new ArticleTags(reader, {
@@ -368,7 +368,7 @@
 
   /**
    * 押したらすぐ画面に出し（楽観的な更新）、手元の DB への書き込みはそのあとに待つ
-   * （docs/decisions/performance.md の操作の反応 100ms。../lib/open-article.ts）
+   * （docs/decisions/performance.md の操作の反応 100ms。../lib/article/open-article.ts）
    */
   export async function toggle(field: "readAt" | "starredAt") {
     const id = article?.id;
@@ -395,7 +395,7 @@
   const SLIDE = 220;
 
   /**
-   * 指で記事を横にスワイプする（../lib/article-swipe.svelte.ts。しきい値と判定は ../lib/gestures.ts）。
+   * 指で記事を横にスワイプする（../lib/article/article-swipe.svelte.ts。しきい値と判定は ../lib/gestures.ts）。
    * ここは、記事をずらした量と、空いたところに出す操作を出すだけ
    */
   const swipe = new ArticleSwipeController({
@@ -500,7 +500,7 @@
     onmenu();
   }
 
-  /** 書き出し（Download。../lib/article-export.svelte.ts） */
+  /** 書き出し（Download。../lib/article/article-export.svelte.ts） */
   const exporter = new ArticleExport(reader, () => articleId);
 
   /**

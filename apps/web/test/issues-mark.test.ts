@@ -5,7 +5,7 @@ import {
   type IssuesMarkRequest,
   issuesMarkLabel,
   MARK_REFRESH_MS,
-} from "../src/lib/issues-mark.svelte";
+} from "../src/lib/dashboard/issues-mark.svelte";
 
 function health(...states: string[]): UserHealth {
   return {

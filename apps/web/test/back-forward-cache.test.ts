@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { watchBackForwardCache } from "../src/lib/back-forward-cache";
+import { watchBackForwardCache } from "../src/lib/app/back-forward-cache";
 
 const LOCK = "sendo-reader:leader";
 

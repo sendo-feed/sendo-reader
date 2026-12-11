@@ -4,7 +4,7 @@ import {
   forgetLastWorkspaceSelections,
   loadWorkspaceSelection,
   settleWorkspaceSelection,
-} from "../src/lib/workspace-selection";
+} from "../src/lib/app/workspace-selection";
 
 /** タブごとの sessionStorage と、端末で共有する localStorage の代わり */
 class MemoryStorage {

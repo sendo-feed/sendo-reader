@@ -3,10 +3,10 @@
 import type { SavedPage } from "@sendo-reader/core";
 import type { ReaderClient } from "@sendo-reader/core/web";
 import { describe, expect, test } from "vitest";
-import { SavedPageList, savePage } from "../src/lib/saved-pages.svelte";
+import { SavedPageList, savePage } from "../src/lib/manage/saved-pages.svelte";
 
 /**
- * 保存したページの一覧（lib/saved-pages.svelte.ts）。画面の部品（components/SavedPages.svelte）と同じく、
+ * 保存したページの一覧（lib/manage/saved-pages.svelte.ts）。画面の部品（components/SavedPages.svelte）と同じく、
  * 出したら watch し、知らせで読み直し、保存・外すを呼ぶ。読み直しの答えの順はテストから決める
  */
 

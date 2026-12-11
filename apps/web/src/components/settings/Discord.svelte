@@ -6,10 +6,10 @@
     toSafeHttpUrl,
   } from "@sendo-reader/core";
   import { onDestroy, onMount } from "svelte";
-  import { account } from "../../lib/account";
   import { useReader } from "../../lib/context";
-  import { DiscordActions } from "../../lib/discord";
   import { DISCORD_UNAVAILABLE, describeDiscordError } from "../../lib/errors";
+  import { account } from "../../lib/settings/account";
+  import { DiscordActions } from "../../lib/settings/discord";
   import { requestSync } from "../../lib/sync";
   import Dialog from "../Dialog.svelte";
   import Problem from "./Problem.svelte";
@@ -105,7 +105,7 @@
       signal.throwIfAborted();
       if (url === null) throw new ApiError("server", "Discord の認可 URL の形式が違います");
       redirecting = true;
-      // DB のワーカーを止めてから移る（lib/back-forward-cache.ts）
+      // DB のワーカーを止めてから移る（lib/app/back-forward-cache.ts）
       await reader.leave(url);
     });
   }

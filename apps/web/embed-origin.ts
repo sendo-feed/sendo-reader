@@ -4,7 +4,7 @@
  * 設定（環境変数 EMBED_ORIGIN）で受け取り、reader のコンテナのサーバー（server/）が起動するときに、
  * reader の index.html に <meta> で埋め、CSP の frame-src に入れ、sw.js の中の index.html の版の印を
  * 書き換える。手元の Vite の dev サーバーと preview も、同じ関数を通す（vite.config.ts）。画面は
- * <meta> から読む（src/lib/embed-origin.ts）。
+ * <meta> から読む（src/lib/embeds/embed-origin.ts）。
  *
  * ブラウザでも Node でも動く（node:* を使わない）。
  */

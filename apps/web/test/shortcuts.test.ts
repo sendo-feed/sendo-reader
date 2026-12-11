@@ -12,11 +12,11 @@ import {
   type ShortcutPlace,
   shortcutHelp,
   usableIn,
-} from "../src/lib/shortcuts";
+} from "../src/lib/reader/shortcuts";
 import readerSource from "../src/routes/Reader.svelte?raw";
 
 /**
- * キーボードの操作の表（lib/shortcuts.ts）。Reader.svelte の onKeydown と同じく、ShortcutKeys.handle に
+ * キーボードの操作の表（lib/reader/shortcuts.ts）。Reader.svelte の onKeydown と同じく、ShortcutKeys.handle に
  * キーの知らせを順に渡して、呼ばれた操作を見る
  */
 

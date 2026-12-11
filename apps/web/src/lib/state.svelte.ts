@@ -12,13 +12,13 @@ import {
 } from "@sendo-reader/core";
 import { ProtocolMismatchError, type ReaderClient } from "@sendo-reader/core/web";
 import { untrack } from "svelte";
-import { IssuesMark } from "./issues-mark.svelte";
-import { takeLoginError } from "./login";
 import {
   chooseWorkspaceSelection,
   loadWorkspaceSelection,
   settleWorkspaceSelection,
-} from "./workspace-selection";
+} from "./app/workspace-selection";
+import { IssuesMark } from "./dashboard/issues-mark.svelte";
+import { takeLoginError } from "./settings/login";
 
 const emptyUnread = (): UnreadCounts => ({ total: 0, feeds: new Map(), folders: new Map() });
 
@@ -109,7 +109,7 @@ export class ReaderState {
   readonly client: ReaderClient;
   /**
    * reader の外へページごと移る（Google のログイン、Discord の連携）。DB のワーカーを止めてから移る
-   * （lib/back-forward-cache.ts）。移ったあとは client が答えない
+   * （lib/app/back-forward-cache.ts）。移ったあとは client が答えない
    */
   readonly leave: (url: string) => Promise<void>;
   /**

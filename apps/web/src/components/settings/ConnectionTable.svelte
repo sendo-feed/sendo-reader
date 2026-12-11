@@ -1,9 +1,9 @@
 <script lang="ts">
   import { ApiError } from "@sendo-reader/core";
   import { onDestroy, type Snippet, tick } from "svelte";
-  import { AccountChangedError } from "../../lib/account";
   import { describeError } from "../../lib/errors";
   import { formatDateTime, truncate } from "../../lib/format";
+  import { AccountChangedError } from "../../lib/settings/account";
   import Dialog from "../Dialog.svelte";
   import type { ConnectionRow } from "./connection";
   import Problem from "./Problem.svelte";

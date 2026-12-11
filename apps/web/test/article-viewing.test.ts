@@ -3,7 +3,7 @@
 import type { ArticleViewStart, ArticleViewValues, LinkOpenInput } from "@sendo-reader/core";
 import { flushSync } from "svelte";
 import { afterEach, describe, expect, test } from "vitest";
-import { depthOf } from "../src/lib/article-view-tracker";
+import { depthOf } from "../src/lib/article/article-view-tracker";
 import { contentWith, ViewingViewLike } from "./article-view-parts.svelte";
 
 /**

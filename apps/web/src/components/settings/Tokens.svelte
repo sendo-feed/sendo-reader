@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { AccessToken } from "@sendo-reader/core";
   import { onDestroy, onMount } from "svelte";
-  import { account, PURPOSE_LABELS } from "../../lib/account";
+  import { account, PURPOSE_LABELS } from "../../lib/settings/account";
   import ConnectionTable from "./ConnectionTable.svelte";
   import CreateTokenDialog from "./CreateTokenDialog.svelte";
 

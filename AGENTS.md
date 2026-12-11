@@ -33,26 +33,35 @@ Sendo の公式リーダー。`packages/core`（同期エンジン）と `apps/w
 
 ## ディレクトリ
 
-- `packages/core/`：同期エンジンとローカル DB（UI に依存しない）。窓口は `packages/core/src/reader.ts` の `ReaderCore`（分けた先に任せる 1 行の窓口だけ）、テストは `packages/core/test/`（偽の sendo が相手）
-  - `packages/core/src/api/`：sendo の API。`/sync` の応答の形を扱うのは `sync-contract.ts` だけ。応答の形を確かめる関数と `ShapeError` は `shape.ts` の外で定義しない
+- `packages/core/`：同期エンジンとローカル DB（UI に依存しない）。窓口は `packages/core/src/reader.ts` の `ReaderCore`（分けた先に 1 行で任せるだけ）、テストは `packages/core/test/`（偽の sendo が相手）
+  - `packages/core/src/api/`：sendo の API。`/sync` の応答の形を扱うのは `sync-contract.ts` だけ。応答の形を確かめる関数と `ShapeError` は `shape.ts` にだけ置く
   - `packages/core/src/db/`：手元の DB（スキーマは足すだけ）。`packages/core/src/sync/`：差分同期と操作キュー
   - `packages/core/src/web/`：Web の実装（ワーカー、タブの間のやり取り）。頼める処理・引数・答え・知らせの形か意味を変えたら `PROTOCOL_VERSION` を上げる（docs/decisions/local-first.md の 5）
-  - `packages/core/src/reader/`：`ReaderCore` から関心ごとに分けた処理。共有するもの（ユーザー、セッション、書き込みの列、変更の通知）は `context.ts` の入れ物にだけ置く
+  - `packages/core/src/reader/`：`ReaderCore` から関心ごとに分けた処理。共有するもの（ユーザー、セッションなど）は `context.ts` の入れ物にだけ置く
   - `packages/core/src/content/`：記事の本文（信頼できない HTML を木にする、手元に置く量、書き出し）
   - `packages/core/src/online.ts`：sendo に届かないとできない操作（購読、タグの候補など）
-  - `packages/core/src/bell-words.ts` と `packages/core/src/tag-input.ts` は sendo と同じ決まりにする。sendo が変えたら、ここと同じ値のテストを直す
-- `apps/web/`：PWA（Svelte 5 ＋ Vite の SPA）。画面は `apps/web/src/`（`@sendo-reader/core/web` の窓口だけを使う）、Service Worker は `apps/web/sw/`、コンテナのサーバーは `apps/web/server/`、画面を通したテストは `apps/web/e2e/`
-  - `apps/web/src/routes/`：画面、`apps/web/src/components/`：部品、`apps/web/src/lib/`：画面の状態と処理
-  - `apps/web/x-embed/`：記事の中の埋め込みの隔離フレームのページ（docs/decisions/embeds.md）
-  - `apps/web/security-headers.ts`：CSP などのヘッダー（dev・preview と本番の両方）
-  - 読み込み直すと消えるものを出す画面を足したら、パスなら `apps/web/src/lib/reload-paths.ts` の `canReloadPage` に、パスで分からないもの（窓など）なら出している間 `reloadGuard.hold()` で印を付ける
-  - reader の外へページごと移る操作を足したら、`ReaderState` の `leave` を使う（`apps/web/src/lib/back-forward-cache.ts`）
-  - キーボードの操作を足したら、`apps/web/src/lib/shortcuts.ts` の表に 1 行足す（ヘルプにも出る）。操作は `Reader.svelte` の `shortcutActions` に書く
-  - 指の動き（スワイプ、引いて更新）のしきい値と判定は `apps/web/src/lib/gestures.ts` に書く。部品は結果を受けて動きを出すだけ（部品に書くと検査で落ちる）
-  - 開いたときや操作したときに読み込むものを足すなら、先に決定を直す（docs/decisions/performance.md の 1）
+  - `packages/core/src/bell-words.ts` と `packages/core/src/tag-input.ts` は sendo と同じ決まり。sendo が変えたら、こことテストを直す
+- `apps/web/`：PWA（Svelte 5 ＋ Vite の SPA）。画面は `apps/web/src/`（core は `@sendo-reader/core/web` だけを使う）、Service Worker は `apps/web/sw/`、コンテナのサーバーは `apps/web/server/`、画面を通したテストは `apps/web/e2e/`
+  - `apps/web/src/routes/`：画面、`apps/web/src/components/`：部品
+  - `apps/web/src/lib/`：画面の状態と処理。直下は土台だけ（`scripts/check-lib-layout.mjs`）
+    - `apps/web/src/lib/app/`：起動、版の切り替え、読み込み直し。reader の外へページごと移るときは `ReaderState` の `leave` を使う
+    - `apps/web/src/lib/reader/`：`Reader.svelte` のつなぎ。キー操作は `shortcuts.ts` の表に 1 行足す（ヘルプにも出る。動きは `shortcutActions`）
+    - `apps/web/src/lib/list/`：記事の一覧
+    - `apps/web/src/lib/article/`：記事の画面
+    - `apps/web/src/lib/embeds/`：記事の埋め込み
+    - `apps/web/src/lib/notifications/`：通知、push、ベル
+    - `apps/web/src/lib/manage/`：購読とタグの管理、URL の保存
+    - `apps/web/src/lib/settings/`：設定とアカウント
+    - `apps/web/src/lib/dashboard/`：Dashboard
+    - `apps/web/src/lib/system/`：System
+  - `apps/web/x-embed/`：埋め込みの隔離フレームのページ（docs/decisions/embeds.md）
+  - `apps/web/security-headers.ts`：CSP などのヘッダー（dev・preview と本番）
+  - 読み込み直すと消えるものを出す画面は、パスなら `apps/web/src/lib/reload-paths.ts` の `canReloadPage` に足し、窓などは出している間 `reloadGuard.hold()` で印を付ける
+  - 指の動き（スワイプなど）のしきい値と判定は `apps/web/src/lib/gestures.ts` に書く（部品に書くと検査で落ちる）
+  - 開いたときや操作したときに読むものを足すなら、先に docs/decisions/performance.md の 1 を直す
   - sendo が外に出すパスを足したら `apps/web/sendo-paths.ts` に足す。画面のルートはここと重ねない
   - 色・余白・文字の大きさは `app.css` の変数、アイコンは `Icon.svelte`、sendo が中継した画像は `RemoteImage.svelte`、記事の本文は `ArticleBody.svelte` を使う
-- `scripts/`：手元と CI で動かす道具（Node で動く。`node:*` を使ってよい）
+- `scripts/`：手元と CI で動かす道具（Node で動き、`node:*` を使ってよい）
 - apps/mobile：Capacitor（あとで作る）
 
 ## 言語

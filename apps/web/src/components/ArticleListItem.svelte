@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { TranslationChip } from "../lib/translation";
+  import type { TranslationChip } from "../lib/article/translation";
   import Icon from "./Icon.svelte";
   import RemoteImage from "./RemoteImage.svelte";
   import TranslationLabel from "./TranslationLabel.svelte";
@@ -26,7 +26,7 @@
     thumbnailUrl?: string | null;
     href?: string;
     current?: boolean;
-    /** 元の言語と翻訳の状態の枠（lib/translation.ts）。翻訳のない記事は null */
+    /** 元の言語と翻訳の状態の枠（lib/article/translation.ts）。翻訳のない記事は null */
     translationLabel?: TranslationChip[] | null;
     onopen?: (event: MouseEvent) => void;
   } = $props();

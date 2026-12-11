@@ -3,7 +3,7 @@
 import { ApiError, type Tag, type TagCandidate } from "@sendo-reader/core";
 import { describe, expect, test, vi } from "vitest";
 import { describeError } from "../src/lib/errors";
-import { ManageTagLists } from "../src/lib/manage-tags.svelte";
+import { ManageTagLists } from "../src/lib/manage/manage-tags.svelte";
 
 // errors.ts が読み込むアカウントの窓口は、読み込むときに同じオリジンの API の場所を決める
 vi.hoisted(() => {
@@ -11,7 +11,7 @@ vi.hoisted(() => {
 });
 
 /**
- * Manage semantic tags の候補と手元のタグの読み込み（lib/manage-tags.svelte.ts）。画面
+ * Manage semantic tags の候補と手元のタグの読み込み（lib/manage/manage-tags.svelte.ts）。画面
  * （routes/ManageTags.svelte）と同じく、開いたときに両方を読み、Reload やタグの変化で読み直す。答えの順は
  * テストから決める
  */

@@ -1,10 +1,10 @@
 <script lang="ts">
   import { type SavedPage, toSafeHttpUrl } from "@sendo-reader/core";
+  import { reloadGuard } from "../lib/app/reload-guard.svelte";
   import { useReader } from "../lib/context";
   import { describeError, describeSavedPageError } from "../lib/errors";
   import { formatDateTime, shortTime } from "../lib/format";
-  import { reloadGuard } from "../lib/reload-guard.svelte";
-  import { SavedPageList } from "../lib/saved-pages.svelte";
+  import { SavedPageList } from "../lib/manage/saved-pages.svelte";
   import Dialog from "./Dialog.svelte";
   import Icon from "./Icon.svelte";
 
@@ -14,7 +14,7 @@
   let shown = $state(PAGE_SIZE);
   let addOpen = $state(false);
   // 開いている間は、入力中の URL が読み込み直すと消えるので、新しい版への切り替えを待たせる
-  // （lib/reload-guard.svelte.ts）
+  // （lib/app/reload-guard.svelte.ts）
   $effect(() => (addOpen ? reloadGuard.hold() : undefined));
   let url = $state("");
   let error = $state<string | null>(null);

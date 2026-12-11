@@ -1,11 +1,11 @@
 <script lang="ts">
   import { pullProgress, pullReady } from "../lib/gestures";
-  import type { ListRefresh } from "../lib/list-refresh.svelte";
+  import type { ListRefresh } from "../lib/list/list-refresh.svelte";
 
   /**
    * 一覧の先頭で下に引いたときの、すき間（ArticleList.svelte）。引いた分だけ一覧を下に押し、まんなかに、
    * 回る印だけを出す（文字は出さない）。離すと、更新している間は小さなすき間を残し、終わったら閉じる。
-   * 引いた長さと更新している間は lib/list-refresh.svelte.ts
+   * 引いた長さと更新している間は lib/list/list-refresh.svelte.ts
    */
   let { refresh }: { refresh: ListRefresh } = $props();
 </script>

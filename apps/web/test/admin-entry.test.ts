@@ -1,6 +1,6 @@
 import { ApiError } from "@sendo-reader/core";
 import { describe, expect, test } from "vitest";
-import { AdminEntry, showsAdminEntry, type WakeEvents } from "../src/lib/admin-entry.svelte";
+import { AdminEntry, showsAdminEntry, type WakeEvents } from "../src/lib/system/admin-entry.svelte";
 
 class FakeWake {
   #handlers: { online: () => void; visible: () => void } | null = null;

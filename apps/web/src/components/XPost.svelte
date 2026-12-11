@@ -1,7 +1,7 @@
 <script lang="ts">
   import { xPostUrl } from "@sendo-reader/core";
   import { type Snippet, tick } from "svelte";
-  import { useXPostLoader, type XPostFrame } from "../lib/x-post.svelte";
+  import { useXPostLoader, type XPostFrame } from "../lib/embeds/x-post.svelte";
   import Icon from "./Icon.svelte";
 
   /**
@@ -10,7 +10,7 @@
    * （出典のリンクだけ、など）からも、投稿を開けるようにする。
    *
    * 隔離フレームのオリジンが設定してあれば、表示範囲に入ったときに、隔離フレームの iframe で公式
-   * ウィジェットを読み込む（いつ始めるかは lib/x-post.svelte.ts が決める）。出るまでは元の引用を出し、
+   * ウィジェットを読み込む（いつ始めるかは lib/embeds/x-post.svelte.ts が決める）。出るまでは元の引用を出し、
    * iframe は場所を取らない。出たら、元の引用を隠す。失敗したら、元の引用のまま。読み込み直し・戻る・
    * 進むで開いたときに、前に出した高さを覚えていれば、元の引用の代わりに、その高さの枠を取る
    * （embeds.md の 5）。

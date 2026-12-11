@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { PendingRestore } from "../src/lib/list-end-space";
+import { PendingRestore } from "../src/lib/list/list-end-space";
 
 /**
  * 一覧の終わりの余白が付く前に戻して、端で止まった位置を、余白が付いてから戻し直す

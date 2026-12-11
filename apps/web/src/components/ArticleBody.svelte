@@ -6,7 +6,7 @@
     isEmbedLink,
     needsEmbedSplit,
     splitAtEmbeds,
-  } from "../lib/embed-split";
+  } from "../lib/embeds/embed-split";
   import EmbedFrame, { SPEAKERDECK, YOUTUBE } from "./EmbedFrame.svelte";
   import RemoteImage from "./RemoteImage.svelte";
   import XPost from "./XPost.svelte";
@@ -24,7 +24,7 @@
    * - X の投稿の印のある引用は、XPost で出す（docs/decisions/embeds.md）
    * - YouTube の動画と Speaker Deck のスライドの印のあるリンクは、EmbedFrame で出す（embeds.md の 8、
    *   13）。段落など、文だけを持てる要素の中にあれば、そこで要素を分けて、リンクの前の文、動画か
-   *   スライド、あとの文の順に出す（lib/embed-split.ts。core の木は変えない）。分けたものは 1 つの div に
+   *   スライド、あとの文の順に出す（lib/embeds/embed-split.ts。core の木は変えない）。分けたものは 1 つの div に
    *   入れ、閲覧の記録の 1 つのかたまりにする（activity.md の 3）
    * - 見た目は、ここの CSS だけで決まる（本文は class も style も持たない）。表とコードは、
    *   横にあふれたら、その中で動かす

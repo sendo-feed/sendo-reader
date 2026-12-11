@@ -5,12 +5,12 @@ import {
   OPEN_SYSTEM,
   type OpenArticleMessage,
   type OpenSystemMessage,
-} from "../src/lib/notification";
+} from "../src/lib/notifications/notification";
 import {
   type NotificationClickEnvironment,
   openFromNotification,
   type WindowLike,
-} from "../src/lib/notification-click";
+} from "../src/lib/notifications/notification-click";
 
 const TAG = "bell:bell-1:article-1";
 /** 新しい窓で開く記事の URL（通知から開いたことの印を付ける。docs/decisions/push-receive.md の 3） */

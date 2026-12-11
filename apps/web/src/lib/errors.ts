@@ -3,7 +3,7 @@
  */
 import { ApiError, type SyncStatus } from "@sendo-reader/core";
 import { ProtocolMismatchError } from "@sendo-reader/core/web";
-import { AccountChangedError } from "./account";
+import { AccountChangedError } from "./settings/account";
 
 export const DISCORD_UNAVAILABLE =
   "Sendo サーバーに Discord 連携の設定がないため、利用できません。";
@@ -115,8 +115,8 @@ export function describeError(error: unknown): string {
   return "うまくいきませんでした。";
 }
 
-// その場の翻訳が sendo で訳せずに戻ったときの文。理由の文（translation.ts）と同じものを使う
-export { TRANSLATION_FAILED } from "./translation";
+// その場の翻訳が sendo で訳せずに戻ったときの文。理由の文（lib/article/translation.ts）と同じものを使う
+export { TRANSLATION_FAILED } from "./article/translation";
 
 /** 訳し直しが sendo で訳せずに戻ったときの文（docs/decisions/translation.md の 6） */
 export const RETRANSLATION_FAILED =

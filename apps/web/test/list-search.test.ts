@@ -3,7 +3,7 @@
 import type { Bell } from "@sendo-reader/core";
 import { flushSync } from "svelte";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { SEARCH_DELAY_MS } from "../src/lib/list-search.svelte";
+import { SEARCH_DELAY_MS } from "../src/lib/list/list-search.svelte";
 import { ListSearchLike } from "./list-search-parts.svelte";
 
 // errors.ts が読み込むアカウントの窓口は、読み込むときに同じオリジンの API の場所を決める

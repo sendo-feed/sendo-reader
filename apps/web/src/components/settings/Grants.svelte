@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { OAuthGrant } from "@sendo-reader/core";
   import { onDestroy, onMount } from "svelte";
-  import { account } from "../../lib/account";
+  import { account } from "../../lib/settings/account";
   import ConnectionTable from "./ConnectionTable.svelte";
 
   let { confirm }: { confirm: (signal?: AbortSignal) => Promise<void> } = $props();

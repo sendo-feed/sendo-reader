@@ -1,7 +1,7 @@
 <script lang="ts">
   import { useReader } from "../lib/context";
   import { describeError } from "../lib/errors";
-  import { startSignIn } from "../lib/login";
+  import { startSignIn } from "../lib/settings/login";
 
   const reader = useReader();
   let busy = $state(false);

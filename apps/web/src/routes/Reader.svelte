@@ -7,17 +7,17 @@
   import LazyPage from "../components/LazyPage.svelte";
   import ShortcutHelp from "../components/ShortcutHelp.svelte";
   import Sidebar from "../components/Sidebar.svelte";
-  import { ArticleScope } from "../lib/article-scope.svelte";
   import { useReader } from "../lib/context";
   import { reducedMotion } from "../lib/layout.svelte";
-  import { MarkAll, UNDO_LIMIT } from "../lib/mark-all.svelte";
   import { prefs } from "../lib/prefs.svelte";
-  import { ReaderList } from "../lib/reader-list.svelte";
-  import { readerPageTitle } from "../lib/reader-listing";
-  import { ReaderMoves } from "../lib/reader-moves.svelte";
+  import { ArticleScope } from "../lib/reader/article-scope.svelte";
+  import { MarkAll, UNDO_LIMIT } from "../lib/reader/mark-all.svelte";
+  import { ReaderList } from "../lib/reader/reader-list.svelte";
+  import { readerPageTitle } from "../lib/reader/reader-listing";
+  import { ReaderMoves } from "../lib/reader/reader-moves.svelte";
+  import { type ShortcutActions, ShortcutKeys } from "../lib/reader/shortcuts";
+  import { Toast } from "../lib/reader/toast.svelte";
   import { handleLink, isPlainClick, router, type View, viewHref } from "../lib/router.svelte";
-  import { type ShortcutActions, ShortcutKeys } from "../lib/shortcuts";
-  import { Toast } from "../lib/toast.svelte";
   import Add from "./Add.svelte";
 
   const reader = useReader();
@@ -37,7 +37,7 @@
   let listView = $state<ArticleList>();
 
   const toast = new Toast(reducedMotion);
-  // 開いた記事と一覧が、選んでいるワークスペースの範囲に入っているか（lib/article-scope.svelte.ts）
+  // 開いた記事と一覧が、選んでいるワークスペースの範囲に入っているか（lib/reader/article-scope.svelte.ts）
   const scope = new ArticleScope(reader, router, (message) => toast.show(message));
   scope.connect();
 
@@ -49,7 +49,7 @@
 
   scope.connectTags();
 
-  // 開いている一覧の範囲と位置（覚える、戻す、core に知らせる。lib/reader-list.svelte.ts）
+  // 開いている一覧の範囲と位置（覚える、戻す、core に知らせる。lib/reader/reader-list.svelte.ts）
   const place = new ReaderList(reader, {
     listView: () => listView,
     articleView: () => articleView,
@@ -91,7 +91,7 @@
     document.title = `${count > 0 ? `(${count}) ` : ""}${pageTitle} - Sendo`;
   });
 
-  // まとめて既読と、その取り消し（lib/mark-all.svelte.ts）
+  // まとめて既読と、その取り消し（lib/reader/mark-all.svelte.ts）
   const marks = new MarkAll(
     reader,
     {
@@ -109,7 +109,7 @@
     router.navigate(viewHref(view));
   }
 
-  // 記事とフィードの間の移動（lib/reader-moves.svelte.ts）
+  // 記事とフィードの間の移動（lib/reader/reader-moves.svelte.ts）
   const moves = new ReaderMoves(reader, list, {
     articleId: () => router.articleId,
     view: () => router.view,
@@ -121,7 +121,7 @@
   /** 一覧の終わりに出す、次へ進むボタン */
   const next = $derived(moves.next(listing, (range, reload) => marks.run(range, reload)));
 
-  /** キーボードの操作。キーと、どの画面で使えるかは lib/shortcuts.ts の表 */
+  /** キーボードの操作。キーと、どの画面で使えるかは lib/reader/shortcuts.ts の表 */
   const shortcutKeys = new ShortcutKeys();
   const shortcutActions: ShortcutActions = {
     openNext: () => void moves.step(1),

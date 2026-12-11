@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { ArticleTranslation } from "../../lib/article-translation.svelte";
+  import type { ArticleTranslation } from "../../lib/article/article-translation.svelte";
   import Dialog from "../Dialog.svelte";
 
   /**

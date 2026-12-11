@@ -15,9 +15,9 @@ const KEEP_PATHS: readonly string[] = ["/settings", "/manage", "/add", AUTHORIZE
 
 /**
  * いまの画面を読み込み直してよいか。読み込み直すと消えるものを出している画面（上のパス）と、出している
- * 間（held。lib/reload-guard.svelte.ts の印。開いている Save a URL の窓など）は false。自動の読み込み
+ * 間（held。lib/app/reload-guard.svelte.ts の印。開いている Save a URL の窓など）は false。自動の読み込み
  * 直し（main.ts の canReload）、新しい版の知らせ（App.svelte）、通知から記事を開くか（Service Worker と
- * lib/notification-open.ts）が、これで決める。パスはここに、パスで分からないものは reloadGuard の印で足す
+ * lib/notifications/notification-open.ts）が、これで決める。パスはここに、パスで分からないものは reloadGuard の印で足す
  */
 export function canReloadPage(pathname: string, held: boolean): boolean {
   return !KEEP_PATHS.includes(pathname) && !held;

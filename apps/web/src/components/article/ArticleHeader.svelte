@@ -1,12 +1,12 @@
 <script lang="ts">
   import type { Article } from "@sendo-reader/core";
-  import type { ArticleTags } from "../../lib/article-tags.svelte";
-  import type { ArticleTranslation } from "../../lib/article-translation.svelte";
+  import type { ArticleTags } from "../../lib/article/article-tags.svelte";
+  import type { ArticleTranslation } from "../../lib/article/article-translation.svelte";
+  import { articleTranslationLabel, translationFailureText } from "../../lib/article/translation";
   import { useReader } from "../../lib/context";
   import { RETRANSLATION_FAILED, TRANSLATION_FAILED } from "../../lib/errors";
   import { formatDateTime } from "../../lib/format";
   import { handleLink, viewHref } from "../../lib/router.svelte";
-  import { articleTranslationLabel, translationFailureText } from "../../lib/translation";
   import Icon from "../Icon.svelte";
   import TranslationLabel from "../TranslationLabel.svelte";
 

@@ -1,7 +1,7 @@
-import { CAPTURE_PATH } from "./bookmarklet";
-import { articlePath, SYSTEM_PATH, takeNotificationMark } from "./notification";
-import { noteNotificationOpen } from "./notification-open";
-import { parseXPostSizes, type XPostSize } from "./x-post-size";
+import { parseXPostSizes, type XPostSize } from "./embeds/x-post-size";
+import { CAPTURE_PATH } from "./manage/bookmarklet";
+import { articlePath, SYSTEM_PATH, takeNotificationMark } from "./notifications/notification";
+import { noteNotificationOpen } from "./notifications/notification-open";
 
 /**
  * 小さな自前のルーター（History API。docs/decisions/ui.md）。
@@ -278,7 +278,7 @@ class Router {
 
   /**
    * 通知から記事を開いた回数。その記事をもう URL に持っていて、履歴を足さずに覚えだけを置き直したときも
-   * 増やし、画面（lib/article-scope.svelte.ts の ArticleScope）に範囲の確かめをやり直させる
+   * 増やし、画面（lib/reader/article-scope.svelte.ts の ArticleScope）に範囲の確かめをやり直させる
    */
   notified = $state(0);
 

@@ -8,8 +8,8 @@
     jobAttempts,
   } from "@sendo-reader/core";
   import { untrack } from "svelte";
-  import { admin } from "../../lib/admin";
   import { formatDateTime, fromNow, truncate } from "../../lib/format";
+  import { admin } from "../../lib/system/admin";
   import { type AdminFatal, adminFatal } from "../../lib/system-status.svelte";
   import Icon from "../Icon.svelte";
   import Problem from "../settings/Problem.svelte";

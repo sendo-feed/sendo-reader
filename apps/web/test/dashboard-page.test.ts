@@ -2,7 +2,7 @@
 /// <reference types="svelte" />
 import { ApiError, type Article, type ReadingSummary, type UserHealth } from "@sendo-reader/core";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { WhenCursor } from "../src/lib/dashboard-page.svelte";
+import { WhenCursor } from "../src/lib/dashboard/dashboard-page.svelte";
 import { DashboardLike, flush, settle } from "./dashboard-parts.svelte";
 
 // 行の失敗の文（errors.ts）が読み込むアカウントの窓口は、読み込むときに同じオリジンの API の場所を決める

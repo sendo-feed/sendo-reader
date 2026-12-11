@@ -3,27 +3,27 @@ import { leaderLockName } from "@sendo-reader/core/web";
 import { trimImageCache } from "@sendo-reader/core/web/image-cache";
 import { mount } from "svelte";
 import App from "./App.svelte";
-import { showUnreadBadge } from "./lib/app-badge";
-import { watchAppUpdate } from "./lib/app-update";
-import { watchBackForwardCache } from "./lib/back-forward-cache";
+import { showUnreadBadge } from "./lib/app/app-badge";
+import { watchAppUpdate } from "./lib/app/app-update";
+import { watchBackForwardCache } from "./lib/app/back-forward-cache";
+import { isAppleHomeScreenApp } from "./lib/app/home-screen-app";
+import { reloadGuard } from "./lib/app/reload-guard.svelte";
+import { registerServiceWorker } from "./lib/app/service-worker";
+import { updateNotice } from "./lib/app/update-notice.svelte";
+import { forgetLastWorkspaceSelections } from "./lib/app/workspace-selection";
 import { readerContext } from "./lib/context";
-import { isAppleHomeScreenApp } from "./lib/home-screen-app";
 import {
   markAutoReload,
   takeAutoReloadMark,
   watchNotificationOpens,
-} from "./lib/notification-open";
-import { forgetTag, listTags } from "./lib/notification-store";
-import { notificationSuggestion } from "./lib/notification-suggestion.svelte";
-import { pushDevice } from "./lib/push-device";
+} from "./lib/notifications/notification-open";
+import { forgetTag, listTags } from "./lib/notifications/notification-store";
+import { notificationSuggestion } from "./lib/notifications/notification-suggestion.svelte";
+import { pushDevice } from "./lib/notifications/push-device";
 import { startReader } from "./lib/reader";
-import { reloadGuard } from "./lib/reload-guard.svelte";
 import { AUTHORIZE_PATH, canReloadPage } from "./lib/reload-paths";
 import { router } from "./lib/router.svelte";
-import { registerServiceWorker } from "./lib/service-worker";
 import { ReaderState } from "./lib/state.svelte";
-import { updateNotice } from "./lib/update-notice.svelte";
-import { forgetLastWorkspaceSelections } from "./lib/workspace-selection";
 import Authorize from "./routes/Authorize.svelte";
 import "./app.css";
 // 表示の好み（テーマ、文字の大きさ）を、画面を出す前に当てる
@@ -41,12 +41,12 @@ if (location.pathname === AUTHORIZE_PATH) {
   mount(Authorize, { target });
 } else {
   // 戻る・進むで、ブラウザに位置を戻させない。狭い画面では、一覧と記事が同じページを動かすので、
-  // 一覧の位置は画面の側で戻す（lib/reader-list.svelte.ts。docs/decisions/ui.md の 6）
+  // 一覧の位置は画面の側で戻す（lib/reader/reader-list.svelte.ts。docs/decisions/ui.md の 6）
   history.scrollRestoration = "manual";
   const reader = startReader();
   // reader の外へ移る前と bfcache に入るときにワーカーを止め、bfcache から戻ったら読み込み直す。
   // Safari は、ワーカーごとページを止めて残すので、代表のロックを持ったまま、次に開いたページを
-  // 待たせる（lib/back-forward-cache.ts）
+  // 待たせる（lib/app/back-forward-cache.ts）
   const page = watchBackForwardCache({
     window,
     locks: navigator.locks,

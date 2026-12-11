@@ -1,5 +1,5 @@
 import { flushSync } from "svelte";
-import { ListSearch, type ListSearchSource } from "../src/lib/list-search.svelte";
+import { ListSearch, type ListSearchSource } from "../src/lib/list/list-search.svelte";
 
 /**
  * 一覧の部品（components/ArticleList.svelte）と同じ形で、検索と言葉のベル（ListSearch）をつなぐ。部品と

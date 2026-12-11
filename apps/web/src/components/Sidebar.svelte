@@ -1,13 +1,13 @@
 <script lang="ts">
   import { type Feed, feedName } from "@sendo-reader/core";
-  import { account } from "../lib/account";
-  import { AdminEntry, showsAdminEntry } from "../lib/admin-entry.svelte";
   import { useReader } from "../lib/context";
-  import { issuesMarkLabel } from "../lib/issues-mark.svelte";
-  import type { ListProgress } from "../lib/list.svelte";
+  import { issuesMarkLabel } from "../lib/dashboard/issues-mark.svelte";
+  import { SidebarMark } from "../lib/dashboard/sidebar-mark.svelte";
+  import type { ListProgress } from "../lib/list/list.svelte";
   import { prefs } from "../lib/prefs.svelte";
   import { handleLink, router, type View, viewHref } from "../lib/router.svelte";
-  import { SidebarMark } from "../lib/sidebar-mark.svelte";
+  import { account } from "../lib/settings/account";
+  import { AdminEntry, showsAdminEntry } from "../lib/system/admin-entry.svelte";
   import Icon, { type IconName } from "./Icon.svelte";
   import RemoteImage from "./RemoteImage.svelte";
   import SidebarProgress from "./SidebarProgress.svelte";
@@ -44,7 +44,7 @@
   });
 
   /**
-   * Dashboard の入口の印（docs/decisions/dashboard-issues.md の 7）。読むきっかけは lib/sidebar-mark.svelte.ts
+   * Dashboard の入口の印（docs/decisions/dashboard-issues.md の 7）。読むきっかけは lib/dashboard/sidebar-mark.svelte.ts
    * （SidebarMark）が持ち、印は答えを待たずに足す
    */
   new SidebarMark(reader).connect();

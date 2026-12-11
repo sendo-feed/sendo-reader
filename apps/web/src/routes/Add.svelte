@@ -1,11 +1,11 @@
 <script lang="ts">
   import { type Feed, feedName } from "@sendo-reader/core";
   import AddFeed from "../components/manage/AddFeed.svelte";
-  import { capturedPageUrl, clearCapturedPage } from "../lib/bookmarklet";
   import { useReader } from "../lib/context";
   import { describeError } from "../lib/errors";
+  import { capturedPageUrl, clearCapturedPage } from "../lib/manage/bookmarklet";
+  import { savePage as savePageTo } from "../lib/manage/saved-pages.svelte";
   import { handleLink, router } from "../lib/router.svelte";
-  import { savePage as savePageTo } from "../lib/saved-pages.svelte";
 
   const reader = useReader();
   const url = $derived(capturedPageUrl(router.url));

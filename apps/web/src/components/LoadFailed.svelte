@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { reloadGuard } from "../lib/reload-guard.svelte";
+  import { reloadGuard } from "../lib/app/reload-guard.svelte";
 
   /**
    * 開いたときに読み込む画面を読み込めなかったときの表示（docs/decisions/ui.md の 5）。出している間は、

@@ -2,7 +2,7 @@
   import { useReader } from "../lib/context";
   import { describeError } from "../lib/errors";
   import { fromNow } from "../lib/format";
-  import { startSignIn } from "../lib/login";
+  import { startSignIn } from "../lib/settings/login";
   import { syncNow as requestSyncNow } from "../lib/sync";
   import Icon from "./Icon.svelte";
 

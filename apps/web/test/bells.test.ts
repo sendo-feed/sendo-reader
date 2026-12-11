@@ -1,10 +1,10 @@
 import type { Bell } from "@sendo-reader/core";
 import type { ReaderClient } from "@sendo-reader/core/web";
 import { describe, expect, test } from "vitest";
-import { BellList } from "../src/lib/bells.svelte";
-import { RemovableBellList } from "../src/lib/settings-bells";
+import { BellList } from "../src/lib/notifications/bells.svelte";
+import { RemovableBellList } from "../src/lib/notifications/settings-bells";
 
-/** 手元に見えるベル（lib/bells.svelte.ts）の、読み終えたかの印（Issues のタブが読み終えるまで行を出さないために使う） */
+/** 手元に見えるベル（lib/notifications/bells.svelte.ts）の、読み終えたかの印（Issues のタブが読み終えるまで行を出さないために使う） */
 
 const BELL: Bell = {
   id: "b1",

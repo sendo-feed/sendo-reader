@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { sitemapBaselineText } from "../src/lib/sitemap-baseline";
+import { sitemapBaselineText } from "../src/lib/manage/sitemap-baseline";
 
 describe("サイトマップの基準の文（sendo の page-feed-sitemaps.md の 15）", () => {
   test("基準があれば、区切りと件数を出す", () => {

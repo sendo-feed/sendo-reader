@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isAppleHomeScreenApp } from "../src/lib/home-screen-app";
+import { isAppleHomeScreenApp } from "../src/lib/app/home-screen-app";
 
 describe("isAppleHomeScreenApp", () => {
   it("standalone で、タッチの点が 2 つ以上なら、ホーム画面のアプリ", () => {

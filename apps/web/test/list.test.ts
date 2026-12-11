@@ -3,7 +3,7 @@
 import type { Article, ArticleQuery } from "@sendo-reader/core";
 import type { ReaderClient } from "@sendo-reader/core/web";
 import { describe, expect, test } from "vitest";
-import { ArticleListState } from "../src/lib/list.svelte";
+import { ArticleListState } from "../src/lib/list/list.svelte";
 
 /** 開いている一覧（ArticleListState）。画面の部品を通さず、読み出しの順番を確かめる */
 

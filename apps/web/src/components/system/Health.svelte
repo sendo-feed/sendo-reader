@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { AdminCurrentHealth } from "@sendo-reader/core";
   import { formatDateTime, fromNow } from "../../lib/format";
-  import { formatWorst, metricLabel } from "../../lib/health-events";
+  import { formatWorst, metricLabel } from "../../lib/system/health-events";
   import {
     healthConclusion,
     healthDescriptions,
@@ -9,13 +9,13 @@
     healthStateBadge,
     healthTargets,
     showJudgedAt,
-  } from "../../lib/health-summary";
+  } from "../../lib/system/health-summary";
   import Icon from "../Icon.svelte";
 
   /**
    * 健全性の指標ごとの今の判定（docs/decisions/system.md の 8）。sendo が今の状態の応答に入れて返したものを、
    * sendo の順のまま出す。全体の結論は、指標の状態を数えて書くだけで、判定し直さない。区画のある指標は、押すと
-   * その区画まで画面を送り、焦点を移す（URL は変えない）。結論・対象・移り先の書き方は lib/health-summary.ts
+   * その区画まで画面を送り、焦点を移す（URL は変えない）。結論・対象・移り先の書き方は lib/system/health-summary.ts
    */
   let {
     health,

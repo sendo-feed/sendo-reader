@@ -1,13 +1,17 @@
 import { describe, expect, test } from "vitest";
-import { OPEN_ARTICLE, OPEN_ARTICLE_MAX_AGE_MS, OPEN_SYSTEM } from "../src/lib/notification";
+import {
+  OPEN_ARTICLE,
+  OPEN_ARTICLE_MAX_AGE_MS,
+  OPEN_SYSTEM,
+} from "../src/lib/notifications/notification";
 import {
   leaveNotificationOpen,
   type NotificationOpenEnvironment,
   noteNotificationOpen,
   takeNotificationOpen,
   watchNotificationOpens,
-} from "../src/lib/notification-open";
-import type { ShownTag } from "../src/lib/notification-store";
+} from "../src/lib/notifications/notification-open";
+import type { ShownTag } from "../src/lib/notifications/notification-store";
 
 /**
  * にせものの画面。覚えた tag（remembered）と、通知センターに出ている tag（shown）はテストが決める。

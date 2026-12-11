@@ -2,7 +2,7 @@
   import type { OpmlImportResult } from "@sendo-reader/core";
   import { useReader } from "../../lib/context";
   import { describeError } from "../../lib/errors";
-  import { ManageActions } from "../../lib/manage-actions";
+  import { ManageActions } from "../../lib/manage/manage-actions";
 
   const actions = new ManageActions(useReader());
   let busy = $state(false);

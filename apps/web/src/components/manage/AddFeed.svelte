@@ -6,10 +6,10 @@
     toSafeHttpUrl,
   } from "@sendo-reader/core";
   import { onDestroy, untrack } from "svelte";
-  import { AddFeedActions, type ListPagePreview } from "../../lib/add-feed";
   import { useReader } from "../../lib/context";
   import { describeError } from "../../lib/errors";
   import { formatCardDate } from "../../lib/format";
+  import { AddFeedActions, type ListPagePreview } from "../../lib/manage/add-feed";
 
   let {
     onsubscribed,
@@ -20,7 +20,7 @@
   } = $props();
 
   const reader = useReader();
-  /** 見つける・購読する操作（lib/add-feed.ts） */
+  /** 見つける・購読する操作（lib/manage/add-feed.ts） */
   const actions = new AddFeedActions(reader);
   const DEFAULT_WORKSPACE_OPTION = ":default";
   let active = true;

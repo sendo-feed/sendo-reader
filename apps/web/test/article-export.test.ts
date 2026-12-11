@@ -2,7 +2,7 @@
 /// <reference types="svelte" />
 import type { Article, LocalArticleContent } from "@sendo-reader/core";
 import { describe, expect, test } from "vitest";
-import { ArticleExport, type ExportTools } from "../src/lib/article-export.svelte";
+import { ArticleExport, type ExportTools } from "../src/lib/article/article-export.svelte";
 
 /**
  * 記事の画面（ArticleView）の補助操作の、書き出し（#604）。書き出しの部品（exportArticle と

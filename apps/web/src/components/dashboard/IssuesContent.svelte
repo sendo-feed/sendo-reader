@@ -6,9 +6,8 @@
     type UserHealth,
     type UserHealthMetric,
   } from "@sendo-reader/core";
+  import { reloadGuard } from "../../lib/app/reload-guard.svelte";
   import { useReader } from "../../lib/context";
-  import { formatDateTime, fromNow } from "../../lib/format";
-  import { healthConclusion, healthStateBadge } from "../../lib/health-summary";
   import {
     fetchErrorText,
     formatIssueValue,
@@ -20,11 +19,12 @@
     issuesJudgedAt,
     issueTargets,
     withoutHiddenBells,
-  } from "../../lib/issues";
-  import type { IssuesLoader } from "../../lib/issues-loader.svelte";
-  import { IssuesRows } from "../../lib/issues-rows.svelte";
-  import { reloadGuard } from "../../lib/reload-guard.svelte";
-  import { unsubscribeConfirmText } from "../../lib/unsubscribe";
+  } from "../../lib/dashboard/issues";
+  import type { IssuesLoader } from "../../lib/dashboard/issues-loader.svelte";
+  import { IssuesRows } from "../../lib/dashboard/issues-rows.svelte";
+  import { formatDateTime, fromNow } from "../../lib/format";
+  import { unsubscribeConfirmText } from "../../lib/manage/unsubscribe";
+  import { healthConclusion, healthStateBadge } from "../../lib/system/health-summary";
   import Dialog from "../Dialog.svelte";
   import Icon from "../Icon.svelte";
 
@@ -37,7 +37,7 @@
    * ベルの言葉、sendo の説明の文は、信頼できないデータとしてプレーンテキストで出す。
    *
    * 手元の購読・ベル・記事のあるフィードと、行の操作（6。Subscribe、Unsubscribe、Remove bell）は
-   * lib/issues-rows.svelte.ts（IssuesRows）。外したベルと足せた候補は、画面を出している間 loader（IssuesLoader）が
+   * lib/dashboard/issues-rows.svelte.ts（IssuesRows）。外したベルと足せた候補は、画面を出している間 loader（IssuesLoader）が
    * 覚える
    */
   let { health, loader }: { health: UserHealth; loader: IssuesLoader } = $props();

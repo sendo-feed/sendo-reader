@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { updateReadyMessage } from "../lib/app-update";
-  import { isStandalone, updateNotice } from "../lib/update-notice.svelte";
+  import { updateReadyMessage } from "../lib/app/app-update";
+  import { isStandalone, updateNotice } from "../lib/app/update-notice.svelte";
 
   /**
    * 新しい版に替わったが、まだ読み込み直していないことを知らせる（docs/decisions/ui.md の 5）。

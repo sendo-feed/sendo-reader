@@ -1,10 +1,10 @@
 <script lang="ts">
-  import { shortcutHelp } from "../lib/shortcuts";
+  import { shortcutHelp } from "../lib/reader/shortcuts";
   import Dialog from "./Dialog.svelte";
 
   let { open = $bindable(false) }: { open?: boolean } = $props();
 
-  /** キーボードの操作の一覧。lib/shortcuts.ts の表から作る（キーの割り当ても同じ表） */
+  /** キーボードの操作の一覧。lib/reader/shortcuts.ts の表から作る（キーの割り当ても同じ表） */
   const GROUPS = shortcutHelp();
 </script>
 

@@ -6,7 +6,7 @@
     type PdfLink,
     type PdfPageSize,
     type PdfRendering,
-  } from "../lib/pdf-document";
+  } from "../lib/article/pdf-document";
 
   /**
    * PDF の記事の PDF を、記事の画面に描く（docs/decisions/pdf.md の 5）。記事の画面（ArticleView.svelte）が、

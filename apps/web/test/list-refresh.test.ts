@@ -2,7 +2,7 @@
 /// <reference types="svelte" />
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { PULL_REFRESH } from "../src/lib/gestures";
-import { REFRESH_SYNC_TIMEOUT_MS } from "../src/lib/list-refresh.svelte";
+import { REFRESH_SYNC_TIMEOUT_MS } from "../src/lib/list/list-refresh.svelte";
 import { ListRefreshLike } from "./list-refresh-parts.svelte";
 
 /**

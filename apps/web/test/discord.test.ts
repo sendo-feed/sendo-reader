@@ -1,8 +1,8 @@
 import { describe, expect, test } from "vitest";
-import { DiscordActions } from "../src/lib/discord";
+import { DiscordActions } from "../src/lib/settings/discord";
 import { requestSync, syncNow } from "../src/lib/sync";
 
-/** Settings の Discord の操作（lib/discord.ts）と、部品から同期を頼む口（lib/sync.ts） */
+/** Settings の Discord の操作（lib/settings/discord.ts）と、部品から同期を頼む口（lib/sync.ts） */
 
 describe("DiscordActions", () => {
   test("連携の解除とチャンネルの購読の解除を、そのユーザーで窓口に頼む。失敗はそのまま投げる", async () => {
