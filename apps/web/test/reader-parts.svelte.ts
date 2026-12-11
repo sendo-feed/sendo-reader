@@ -128,7 +128,9 @@ export class ReaderLike {
 
   readonly listing = $derived.by(() => readerListing(this.view, "", false, this));
   readonly queryKey = $derived.by(() =>
-    this.listing === null ? null : JSON.stringify([this.user?.id, this.listing.query]),
+    this.listing === null
+      ? null
+      : JSON.stringify([this.user?.id, this.workspaceIds ?? null, this.listing.query]),
   );
 
   readonly client = new FakeClient();

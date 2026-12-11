@@ -1,5 +1,5 @@
 /**
- * 動かし終えた位置を、少し待ってから履歴の項目に書く（Reader.svelte の rememberPosition。
+ * 動かし終えた位置を、少し待ってから履歴の項目に書く（lib/reader-list.svelte.ts の ReaderList の remember。
  * docs/decisions/ui.md の 1）。待っている間に読み込み直されたら、beforeunload で書く。Chromium は、
  * 読み込み直すときに pagehide や visibilitychange の中で書いた履歴の項目を残さない（別のページへ移って
  * 戻るときは残る）が、beforeunload の中で書いたものは残すため。beforeunload を聞くのは待っている間だけに

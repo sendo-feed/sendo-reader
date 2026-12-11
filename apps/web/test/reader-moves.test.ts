@@ -74,6 +74,12 @@ describe("次の記事（j）", () => {
     reader.press("j");
     await flush();
     expect(reader.opened).toEqual(["a"]);
+
+    // 閉じてから押すと、選んでいる記事（いま閉じた a）の次を開く
+    reader.articleId = null;
+    reader.press("j");
+    await flush();
+    expect(reader.opened).toEqual(["a", "b"]);
   });
 });
 

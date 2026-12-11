@@ -20,7 +20,7 @@ import type {
  * 呼び出し側（article-viewing.svelte.ts。記事の画面の DOM と出来事をつなぐ）が渡す。
  *
  * 元の記事と本文のリンクを開いたこと（linkOpened）も、閲覧と同じ列で、閲覧のイベント ID を付けて core に
- * 頼む。一覧から元の記事を開いたときは、閲覧なしで routes/Reader.svelte が頼む。
+ * 頼む。一覧から元の記事を開いたときは、閲覧なしで lib/reader-moves.svelte.ts（ReaderMoves の openOriginal）が頼む。
  */
 
 /** 最後の操作からこの長さの間だけ、読んでいた時間を数える */
