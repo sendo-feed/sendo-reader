@@ -1,4 +1,9 @@
-import { ApiError, type ApiErrorKind } from "../api/errors";
+import {
+  ApiError,
+  type ApiErrorKind,
+  type ApiVersionRefusal,
+  apiVersionRefusal,
+} from "../api/errors";
 import type { User } from "../models";
 import type { ReaderCore } from "../reader";
 import { isWorkspaceOperation } from "./ops";
@@ -13,6 +18,12 @@ export interface SyncStatus {
   lastSyncedAt: number | null;
   /** 最後の同期の失敗の種類（成功したら null） */
   error: ApiErrorKind | null;
+  /**
+   * sendo に版が合わないと断られて、操作キューと同期を止めている向き（止めていなければ null。
+   * docs/decisions/local-first.md の 7）。次に同期が通るか、ログアウトするまで残す（その間に届かなく
+   * なっても、版がそろったかは分からないので消さない）
+   */
+  apiVersion: ApiVersionRefusal | null;
   /** 同期で確定していない操作の数 */
   pending: number;
   /** ログアウトを sendo に送れていない（送り直している） */
@@ -55,6 +66,9 @@ export const RETRY_DELAYS_MS = [5_000, 15_000, 60_000, PERIODIC_SYNC_MS] as cons
  * - 何もなくても、一定の間隔で同期する
  * - sendo の通知（sync/updates.ts）を受けたら、少し待ってから同期する
  * - 届かなかったら、間隔を延ばしながらやり直す。オンラインに戻ったら、すぐ試す
+ * - 版が合わないと断られたら（docs/decisions/local-first.md の 7）、止めた向きを様子に出し、書き込んだ
+ *   あとには送らない。待っても版は合わないので、短い間隔ではやり直さず、一定の間隔（PERIODIC_SYNC_MS）と、
+ *   ほかの同期の時機（起動、オンラインに戻ったとき、sendo の通知など）に試す。通れば止めた向きを消す
  * - セッションが切れたら止め、ログインし直すまで待つ
  * - ログインしていなければ、送れていないログアウトだけを送る。届かなければ、間隔を延ばしながら
  *   送り直す
@@ -66,11 +80,15 @@ export class SyncScheduler {
   readonly #clearTimeout: (handle: unknown) => void;
   readonly #onStatus: (status: SyncStatus) => void;
   readonly #offReject: () => void;
+  readonly #offRefusal: () => void;
 
-  #timer: { handle: unknown; at: number } | null = null;
+  /** 次の同期の予定。write は、書き込みのあとの送信（requestSoon）だけのための予定か */
+  #timer: { handle: unknown; at: number; write: boolean } | null = null;
   #running: Promise<void> | null = null;
   /** 走っている間に、もう一度同期してほしいと頼まれた */
   #again = false;
+  /** 走っている間に頼まれたのが、書き込みのあとの送信だけか */
+  #againWriteOnly = false;
   #failures = 0;
   #stopped = false;
   #status: SyncStatus;
@@ -89,10 +107,18 @@ export class SyncScheduler {
       syncing: false,
       lastSyncedAt: null,
       error: null,
+      apiVersion: null,
       pending: 0,
       logoutPending: false,
       savedPageError: null,
     };
+    // 同期の外で送ったもの（タグの補い、本文の先読み、記事を開いたときの本文）が版で断られたら、同期と同じく
+    // 止める（docs/decisions/local-first.md の 7）
+    this.#offRefusal = core.onApiVersionRefusal((refusal) => {
+      if (!core.isSignedIn()) return;
+      this.#update({ error: "api_version", apiVersion: refusal });
+      this.#waitAfterRefusal();
+    });
     this.#offReject = core.onReject(({ op, error }) => {
       if (isWorkspaceOperation(op)) {
         let workspaceError: SyncStatus["workspaceError"] = "rejected";
@@ -121,12 +147,15 @@ export class SyncScheduler {
     this.#schedule(0);
   }
 
-  /** 少し待ってから同期する（書き込んだあと） */
+  /**
+   * 少し待ってから同期する（書き込んだあと）。版が合わないと断られて止めている間は送らず、次の同期の時機を
+   * 待つ（積んだ操作の数だけ出し直す）
+   */
   requestSoon(savedPageChanged = false, workspaceChanged = false): void {
     if (savedPageChanged) this.#update({ savedPageError: null });
     if (workspaceChanged && this.#status.workspaceError != null)
       this.#update({ workspaceError: null });
-    this.#schedule(WRITE_DEBOUNCE_MS);
+    if (this.#status.apiVersion === null) this.#schedule(WRITE_DEBOUNCE_MS, true);
     void this.#refreshPending();
   }
 
@@ -152,19 +181,24 @@ export class SyncScheduler {
     this.#stopped = true;
     this.#cancelTimer();
     this.#offReject();
+    this.#offRefusal();
   }
 
-  #schedule(delayMs: number): void {
+  #schedule(delayMs: number, write = false): void {
     if (this.#stopped) return;
     const at = this.#now() + delayMs;
-    // すでに、それより早く予定していれば変えない
-    if (this.#timer !== null && this.#timer.at <= at) return;
+    // すでに、それより早く予定していれば変えない（書き込みのほかにも頼まれたことは覚える）
+    if (this.#timer !== null && this.#timer.at <= at) {
+      if (!write) this.#timer.write = false;
+      return;
+    }
     this.#cancelTimer();
     const handle = this.#setTimeout(() => {
+      const fromWrite = this.#timer?.write ?? false;
       this.#timer = null;
-      void this.#run();
+      void this.#run(fromWrite);
     }, delayMs);
-    this.#timer = { handle, at };
+    this.#timer = { handle, at, write };
   }
 
   #cancelTimer(): void {
@@ -173,9 +207,10 @@ export class SyncScheduler {
     this.#timer = null;
   }
 
-  #run(): Promise<void> {
+  #run(fromWrite = false): Promise<void> {
     if (this.#running !== null) {
       // 走っている同期は、そのあとに積んだ操作を送らないことがある。終わったらもう一度回す
+      this.#againWriteOnly = this.#again ? this.#againWriteOnly && fromWrite : fromWrite;
       this.#again = true;
       return this.#running;
     }
@@ -196,6 +231,8 @@ export class SyncScheduler {
         user: null,
         syncing: false,
         error: null,
+        // ログアウトで手元を消したので、止めた向きも消す（ログアウトの送り直しは、下で続ける）
+        apiVersion: null,
         savedPageError: null,
       });
       // ログアウトを sendo に送れていなければ送る。届かなければ、間隔を延ばしながら送り直す
@@ -220,12 +257,19 @@ export class SyncScheduler {
     try {
       await this.#core.sync();
       this.#failures = 0;
-      this.#update({ syncing: false, lastSyncedAt: this.#now(), error: null });
+      this.#update({ syncing: false, lastSyncedAt: this.#now(), error: null, apiVersion: null });
       this.#schedule(PERIODIC_SYNC_MS);
     } catch (error) {
       const kind = error instanceof ApiError ? error.kind : null;
-      this.#update({ syncing: false, error: kind ?? "server" });
-      if (kind === "unauthorized") {
+      const refusal = apiVersionRefusal(error);
+      this.#update({
+        syncing: false,
+        error: kind ?? "server",
+        ...(refusal !== null && { apiVersion: refusal }),
+      });
+      if (refusal !== null) {
+        this.#waitAfterRefusal();
+      } else if (kind === "unauthorized") {
         // セッションが切れた。ログインし直すまで止める（requestNow で再開する）
         this.#cancelTimer();
       } else {
@@ -235,6 +279,18 @@ export class SyncScheduler {
     } finally {
       await this.#refreshPending();
     }
+  }
+
+  /**
+   * 版が合わないと断られたあと。待っても版は合わないので、間隔を延ばしながらのやり直しはせず、一定の間隔で
+   * 試す。断られる前に入った、書き込みのあとの送信だけのための予定も取り消す。ほかの同期の時機（通知の接続が
+   * つながった、オンラインに戻ったなど）に頼まれた予定は残す（sendo を上げてつなぎ直したら、すぐ続きを送る）
+   */
+  #waitAfterRefusal(): void {
+    this.#failures = 0;
+    if (this.#again && this.#againWriteOnly) this.#again = false;
+    if (this.#timer?.write === true) this.#cancelTimer();
+    this.#schedule(PERIODIC_SYNC_MS);
   }
 
   /** 失敗が続くほど間隔を延ばして、やり直しを予定する */

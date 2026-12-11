@@ -11,6 +11,8 @@
  *   区切りと印は入れ物の中にだけ持ち、分けた先はこの口を通して読み書きする
  * - 操作を手元に反映して積む口（enqueue。すべての書き込みはここを通す）
  * - 変更の通知（onChange、emit）と、操作を断られた知らせ（onReject、emitRejection）
+ * - 同期の外で送ったもの（裏で動く処理、記事を開いたときの本文）が、版が合わないと断られた知らせ
+ *   （onApiVersionRefusal、noteApiVersionRefusal。docs/decisions/local-first.md の 7）
  *
  * 分けた先が守る決まり：
  * - ユーザーやセッションを自分のフィールドに覚えない（User、AbortController、AbortSignal を持つフィールドを
@@ -23,6 +25,7 @@
  *   ./login.ts にあり、ReaderCore が作るときに渡す）
  */
 import { ApiError, type SendoApi } from "../api/client";
+import { type ApiVersionRefusal, apiVersionRefusal } from "../api/errors";
 import type { Database, Executor } from "../db/database";
 import type { Table, User } from "../models";
 import type { Operation } from "../sync/ops";
@@ -59,6 +62,7 @@ export class CoreContext {
   readonly #confirmUser: (signal: AbortSignal) => Promise<AbortSignal>;
   readonly #listeners = new Set<ChangeListener>();
   readonly #rejectionListeners = new Set<(rejection: RejectedOperation) => void>();
+  readonly #refusalListeners = new Set<(refusal: ApiVersionRefusal) => void>();
   readonly #sessionEnds = new Set<() => void>();
   /** 手元に置いた、ログインしたユーザー。毎回 DB を読まずに済むように持っておく */
   #user: User | null = null;
@@ -210,6 +214,29 @@ export class CoreContext {
   onReject(listener: (rejection: RejectedOperation) => void): () => void {
     this.#rejectionListeners.add(listener);
     return () => this.#rejectionListeners.delete(listener);
+  }
+
+  /** 同期の外で送ったものが、版が合わないと断られたときに呼ぶ。やめるときは返した関数を呼ぶ */
+  onApiVersionRefusal(listener: (refusal: ApiVersionRefusal) => void): () => void {
+    this.#refusalListeners.add(listener);
+    return () => this.#refusalListeners.delete(listener);
+  }
+
+  /**
+   * 代表のワーカーが同期の外で送ったもの（タグの補い、本文の先読み、記事を開いたときの本文）の失敗が、版が
+   * 合わない断りなら知らせる（同期と同じく止める。docs/decisions/local-first.md の 7）。ほかの失敗では何も
+   * しない。sendo に届かないとできない操作（1）の失敗では呼ばない（その操作の失敗として返すだけ）
+   */
+  noteApiVersionRefusal(error: unknown): void {
+    const refusal = apiVersionRefusal(error);
+    if (refusal === null) return;
+    for (const listener of this.#refusalListeners) {
+      try {
+        listener(refusal);
+      } catch (failure) {
+        console.error("版が合わない断りの通知で失敗した", failure);
+      }
+    }
   }
 
   emit(tables: ReadonlySet<Table>): void {

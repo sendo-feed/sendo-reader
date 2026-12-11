@@ -122,13 +122,13 @@ jobs:
       - name: Check reader facade
         run: node scripts/check-reader-facade.mjs
 
-      # OpenAPI から生成した型を手で直していないか（写した openapi.json から作り直して比べる）
+      # OpenAPI から生成した型と版を手で直していないか（写した openapi.json から作り直して比べる）
       - name: Check generated API types
         run: |
           pnpm --filter @sendo-reader/core api:generate
           if [ -n "$(git status --porcelain -- packages/core/src/api)" ]; then
             git status --porcelain -- packages/core/src/api
-            echo "::error::packages/core/src/api/schema.gen.ts が openapi.json と合っていない。pnpm --filter @sendo-reader/core api:generate を実行してコミットする"
+            echo "::error::packages/core/src/api/schema.gen.ts か api-version.gen.ts が openapi.json と合っていない。pnpm --filter @sendo-reader/core api:generate を実行してコミットする"
             exit 1
           fi
 

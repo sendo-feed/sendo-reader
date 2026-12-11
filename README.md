@@ -60,7 +60,7 @@ pnpm dev
 | `pnpm --filter @sendo-reader/web start:server` | コンテナのサーバーを手元の Node で動かす（`pnpm build` のあとに。`SENDO_URL=http://localhost:8787` で手元の Sendo に中継する。`PORT` で受けるポートを変える。ほかの設定は `apps/web/server/main.ts` の先頭） |
 | `pnpm --filter @sendo-reader/web lighthouse` | 初回の読み込みを Lighthouse で測り、`apps/web/.lighthouseci/` に残す（上限はまだ決めていない）。手元では `CHROME_PATH` に Chromium の場所を渡す |
 | `pnpm --filter @sendo-reader/core api:fetch` | Sendo の API の定義（OpenAPI）を `packages/core/src/api/openapi.json` に写す。既定は手元の Sendo の `/api/v1/openapi.json`。`SENDO_OPENAPI` で、Sendo の `spec/openapi.json` などの別のファイルか URL を指せる（`packages/core/scripts/fetch-openapi.mjs`） |
-| `pnpm --filter @sendo-reader/core api:generate` | 写した定義から API の型（`schema.gen.ts`）を作る。Sendo の API が変わったら `api:fetch` と続けて実行し、両方をコミットする。生成したファイルは手で直さない（CI で食い違いを検査している） |
+| `pnpm --filter @sendo-reader/core api:generate` | 写した定義から API の型（`schema.gen.ts`）と、画面が名乗る API の版（`api-version.gen.ts`。定義の `info.version`）を作る。Sendo の API が変わったら `api:fetch` と続けて実行し、写した定義と作ったファイルをコミットする。生成したファイルは手で直さない（CI で食い違いを検査している） |
 
 ## 動かす
 

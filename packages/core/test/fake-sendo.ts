@@ -1,4 +1,6 @@
+import { SENDO_API_VERSION } from "../src/api/api-version.gen";
 import type { components, paths } from "../src/api/schema.gen";
+import { API_VERSION_HEADER } from "../src/api/transport";
 import { parseBellWords } from "../src/bell-words";
 
 /**
@@ -55,6 +57,11 @@ import { parseBellWords } from "../src/bell-words";
  *   テストは breakResponses（test/broken-response.ts の道具）で、作った応答をこれに替える
  * 状態（行や設定）も OpenAPI の型で持つ。形の崩れた値は状態に入れず、応答を替えて試す。
  * 通信の失敗の注入（failNext の "network"、"hang"、"hang-body"）は、経路より前で扱う
+ *
+ * API の版（sendo の docs/decisions/api-version.md の 1、3）も本物と同じく、経路より前（認証やログアウトより
+ * 前）に Sendo-Api-Version のヘッダーを比べ、合わなければ 412 で断って何もしない。ヘッダーのないリクエストは
+ * 比べない。既定の版は写した OpenAPI の版で、apiVersion と oldestClientVersion を変えると、版の合わない
+ * sendo になる
  */
 
 type TableName =
@@ -275,7 +282,11 @@ const OFFSET_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d
 /** 短い閲覧として捨てる長さ（sendo の ACTIVITY_MIN_VIEW_SECONDS の既定） */
 const MIN_VIEW_SECONDS = 3;
 
-type Failure = "network" | number | "hang" | "hang-body" | null;
+/** 注入する失敗。{ status, code } は、その状態コードと誤りのコードで答える */
+type Failure = "network" | number | { status: number; code: string } | "hang" | "hang-body" | null;
+
+/** 名乗る版の形（sendo と同じ。先頭に 0 のない 10 進の正の整数、9 桁まで） */
+const API_VERSION_PATTERN = /^[1-9][0-9]{0,8}$/;
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -390,6 +401,12 @@ export class FakeSendo {
   readonly removals = new Map<string, number>();
   /** 受けたリクエスト（"GET /sync?cursor=…" の形） */
   readonly requests: string[] = [];
+  /** 受けたリクエストの Sendo-Api-Version の値（なければ null）。requests と同じ順 */
+  readonly apiVersionHeaders: (string | null)[] = [];
+  /** この sendo の API の版。名乗った版がこれより新しければ server_outdated で断る */
+  apiVersion = Number(SENDO_API_VERSION);
+  /** 受け入れる最も古い画面の版。名乗った版がこれより古ければ client_outdated で断る */
+  oldestClientVersion = Number(SENDO_API_VERSION);
   readonly subscribeRequests: Record<string, unknown>[] = [];
   /** 受けた「まとめて既読」の本文 */
   readonly markReadRequests: Record<string, unknown>[] = [];
@@ -1650,6 +1667,7 @@ export class FakeSendo {
     const url = new URL(request.url);
     const path = url.pathname.replace(/^\/api\/v1/, "");
     this.requests.push(`${request.method} ${path}${url.search}`);
+    this.apiVersionHeaders.push(request.headers.get(API_VERSION_HEADER));
 
     await this.onRequest?.(`${request.method} ${path}`);
     const injected = this.#failures.shift();
@@ -1676,10 +1694,31 @@ export class FakeSendo {
       );
     }
     if (typeof injected === "number") return failure(injected, "injected", "injected failure");
+    if (typeof injected === "object" && injected !== null) {
+      return failure(injected.status, injected.code, "injected failure");
+    }
+    const refused = this.#checkApiVersion(request.headers.get(API_VERSION_HEADER));
+    if (refused !== null) return refused;
     const response = await this.#handle(request, url, path);
     const breaking = this.#breaking.get(`${request.method} ${path}`);
     return breaking === undefined ? response : breaking(response);
   };
+
+  /** 名乗った版を比べ、合わなければ断る応答（sendo の docs/decisions/api-version.md の 3）。合えば null */
+  #checkApiVersion(value: string | null): FakeResponse | null {
+    if (value === null) return null;
+    if (!API_VERSION_PATTERN.test(value)) {
+      return failure(412, "invalid_api_version", "Sendo-Api-Version is not a valid version");
+    }
+    const version = Number(value);
+    if (version < this.oldestClientVersion) {
+      return failure(412, "client_outdated", "the client is older than this sendo accepts");
+    }
+    if (version > this.apiVersion) {
+      return failure(412, "server_outdated", "this sendo is older than the client expects");
+    }
+    return null;
+  }
 
   /**
    * 経路に振り分けて答える。ここから返すのは FakeResponse だけ（respond、failure、

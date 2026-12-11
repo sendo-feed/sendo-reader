@@ -2,6 +2,7 @@ import { describe, expect, test, vi } from "vitest";
 import { ACCOUNT_CHANGED, ApiError, ReaderCore, type Table, type TagCandidateAction } from "../src";
 import { getSetting } from "../src/db/settings";
 import { TAGS_BACKFILL_KEY, TAGS_BACKFILL_PROGRESS_KEY } from "../src/db/tags";
+import { SyncScheduler } from "../src/sync/scheduler";
 import { breakResponseBody } from "./broken-response";
 import { FakeSendo, USER } from "./fake-sendo";
 import { DAY, forgetCursorPositions, openMemoryDb, setup } from "./helpers";
@@ -314,6 +315,29 @@ describe("古い記事の記事のタグを補う", () => {
     release();
     await core.backfillArticleTags();
     expect(await tagNames(core, old[0]?.id ?? "")).toEqual(["AI"]);
+  });
+
+  test("同期のあとの裏の補いが版で断られたら、同期と同じく止める（docs/decisions/local-first.md の 7）", async () => {
+    const { server, core, old } = await oldDevice();
+    const ai = server.addTag("AI");
+    server.setArticleTag(old[0]?.id ?? "", ai.id, { kind: "auto", on: true });
+    const scheduler = new SyncScheduler(core);
+    // 同期は通り、そのあとの補い（GET /articles?tagId）で、sendo の版が合わなくなっている
+    server.onRequest = async (path) => {
+      if (path !== "GET /articles") return;
+      server.onRequest = null;
+      server.apiVersion -= 1;
+    };
+
+    await scheduler.syncNow();
+    expect(scheduler.status.lastSyncedAt).not.toBeNull();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+
+    // 断られた 1 回で、この回の補いはやめる
+    expect(server.requests.filter((r) => r.startsWith("GET /articles?"))).toHaveLength(1);
+    expect(scheduler.status).toMatchObject({ error: "api_version", apiVersion: "server_outdated" });
+    expect(await tagNames(core, old[0]?.id ?? "")).toEqual([]);
+    scheduler.stop();
   });
 
   test("新しい端末（カーソルなしの最初の同期）では補わない", async () => {

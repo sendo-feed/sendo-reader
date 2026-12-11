@@ -41,6 +41,7 @@ function status(patch: Partial<SyncStatus> = {}): SyncStatus {
     syncing: false,
     lastSyncedAt: null,
     error: null,
+    apiVersion: null,
     pending: 0,
     logoutPending: false,
     savedPageError: null,

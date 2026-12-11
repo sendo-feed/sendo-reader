@@ -29,7 +29,7 @@ Sendo の公式リーダー。`packages/core`（同期エンジン）と `apps/w
 - `pnpm size`：ビルドの大きさが予算に収まるか確かめる
 - `pnpm e2e`：画面を通したテスト（`pnpm build` のあとに）。速さの予算のテストは `pnpm e2e:performance`
 - `pnpm --filter @sendo-reader/web lighthouse`：初回の読み込みを測る
-- `pnpm --filter @sendo-reader/core api:fetch` と `api:generate`：sendo の API が変わったら、OpenAPI を写して型を作り、両方をコミットする
+- `pnpm --filter @sendo-reader/core api:fetch` と `api:generate`：sendo の API が変わったら、OpenAPI を写して型と版を作り、コミットする
 
 ## ディレクトリ
 

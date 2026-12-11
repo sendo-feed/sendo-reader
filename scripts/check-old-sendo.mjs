@@ -3,15 +3,24 @@
 //   node scripts/check-old-sendo.mjs [--root <ディレクトリ>]
 //
 // 決まり（docs/decisions/container.md の 10）：
-// - sendo-reader は、同じかそれより新しい sendo とだけ組み合わせる。古い sendo（前の版の sendo）が相手の
-//   ときの分岐を持たない。今の sendo が必ず返す項目がなければ、形の違う応答として失敗にする
-// - 手元の DB に残った、前の版の sendo から受けた行（値が null の列など）は、これからも読む。そのための
-//   処理と説明は残してよい
+// - sendo-reader は、同じかそれより新しい sendo とだけ組み合わせる。古い sendo との互換は持たない。決定にも
+//   コードにも、古い sendo に合わせて動かす決まりと分岐（古い形で送る、古い形の応答を読む）を持たない。今の
+//   sendo が必ず返す項目がなければ、形の違う応答として失敗にする
+// - 持つのは、版が合わないと断られたときに止めて知らせる決まり（docs/decisions/local-first.md の 7）だけで、
+//   これは相手の sendo の版によらず同じに動く。その処理（server_outdated ／ client_outdated の扱いなど）は、
+//   古い sendo に合わせて動かす分岐ではないので、この検査に当たらない。説明は「sendo の版が古い」
+//   「版が合わない」のように書き、下の言い回しを使わない
+// - 次のものは、この決まりに当たらず、残してよい
+//   - 逆の向き：古い版の sendo-reader（ブラウザに残った古い画面、前のイメージに戻した reader のコンテナ）。
+//     「sendo-reader」は sendo と見なさない
+//   - 手元の DB に残った、前の版の sendo から受けた行（値が null の列など）の読み方。そのための処理と説明は
+//     これからも読むので残す
+//   - 設定によって有無が分かれる機能の扱い（sendo の版ではなく、設定の違い）
 //
 // 確かめ方：
 // - 対象のディレクトリ（TARGET_DIRECTORIES）の中の本番のコード（.ts、.svelte、.js、.mjs）の行に、古い sendo を
 //   指す言い回し（PATTERNS。「古い sendo」「前の版の sendo」「対応する前の sendo」など。sendo の大文字と小文字は
-//   問わない）があれば落とす。分岐には、その理由を書いたコメントが付くので、言い回しで見つける
+//   問わない。すぐあとに「-reader」が続く sendo-reader は除く）があれば落とす。分岐には、その理由を書いたコメントが付くので、言い回しで見つける
 // - sendo の OpenAPI から生成したファイル（*.gen.ts）は見ない。手で直さず、中の説明は sendo の決まり（sendo が
 //   前の版で取った標本の値など）なので
 // - 手元に残った行を読むための記述は、その行か、すぐ前の行に、印のコメント「check-old-sendo: 手元に残った行」
@@ -29,18 +38,18 @@ const EXTENSIONS = [".ts", ".svelte", ".js", ".mjs"];
 const GENERATED = ".gen.ts";
 
 const PATTERNS = [
-  /古い(?:版の)?\s*sendo/i,
-  /前の版の\s*sendo/i,
-  /旧(?:版の?)?\s*sendo/i,
-  /未対応の\s*sendo/i,
-  /対応(?:する|した)?前の(?:版の)?\s*sendo/i,
-  /対応していない\s*sendo/i,
-  /(?:配る|返す|付ける|足す|受ける)前の(?:版の)?\s*sendo/i,
-  /\b(?:old|older|legacy|outdated)\s+sendo\b/i,
+  /古い(?:版の)?\s*sendo(?!-reader)/i,
+  /前の版の\s*sendo(?!-reader)/i,
+  /旧(?:版の?)?\s*sendo(?!-reader)/i,
+  /未対応の\s*sendo(?!-reader)/i,
+  /対応(?:する|した)?前の(?:版の)?\s*sendo(?!-reader)/i,
+  /対応していない\s*sendo(?!-reader)/i,
+  /(?:配る|返す|付ける|足す|受ける)前の(?:版の)?\s*sendo(?!-reader)/i,
+  /\b(?:old|older|legacy|outdated)\s+sendo\b(?!-reader)/i,
   // 対応しているかで分ける書き方（「接続先の Sendo は…に対応していません」「…に対応した Sendo と同期して」）
-  /sendo\s*は[^。]*に対応していない/i,
-  /sendo\s*は[^。]*に対応していません/i,
-  /に対応した\s*sendo/i,
+  /sendo(?!-reader)\s*は[^。]*に対応していない/i,
+  /sendo(?!-reader)\s*は[^。]*に対応していません/i,
+  /に対応した\s*sendo(?!-reader)/i,
   /対応した版に替わ/,
   // sendo の版を戻した・前の版が返さない、という書き方（相手が sendo と書かれていなくても、sendo の版のことが多い。
   // reader の版のことなら、言い回しを変える）

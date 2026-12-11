@@ -21,7 +21,10 @@ export interface paths {
                     /** @description ログインのあとに戻るパス（同じオリジンの / で始まるもの）。既定は / */
                     returnTo?: string;
                 };
-                header?: never;
+                header?: {
+                    /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
+                    "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                };
                 path: {
                     provider: "google";
                 };
@@ -45,6 +48,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                412: components["responses"]["ApiVersionRejected"];
             };
         };
         put?: never;
@@ -73,7 +77,10 @@ export interface paths {
                     state?: string;
                     error?: string;
                 };
-                header?: never;
+                header?: {
+                    /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
+                    "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                };
                 path: {
                     provider: "google";
                 };
@@ -88,6 +95,7 @@ export interface paths {
                     };
                     content?: never;
                 };
+                412: components["responses"]["ApiVersionRejected"];
             };
         };
         put?: never;
@@ -114,7 +122,10 @@ export interface paths {
         post: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
+                    "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                };
                 path?: never;
                 cookie?: never;
             };
@@ -136,6 +147,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                412: components["responses"]["ApiVersionRejected"];
             };
         };
         delete?: never;
@@ -166,7 +178,10 @@ export interface paths {
         get: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
+                    "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                };
                 path?: never;
                 cookie?: never;
             };
@@ -202,6 +217,7 @@ export interface paths {
                     };
                     content?: never;
                 };
+                412: components["responses"]["ApiVersionRejected"];
                 /** @description WebSocket の接続数の上限に達した */
                 429: {
                     headers: {
@@ -248,7 +264,10 @@ export interface paths {
         get: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
+                    "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                };
                 path?: never;
                 cookie?: never;
             };
@@ -286,6 +305,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                412: components["responses"]["ApiVersionRejected"];
                 /** @description WebSocket の接続数の上限に達した */
                 429: {
                     headers: {
@@ -321,7 +341,10 @@ export interface paths {
         get: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
+                    "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                };
                 path?: never;
                 cookie?: never;
             };
@@ -336,6 +359,7 @@ export interface paths {
                         "image/png": string;
                     };
                 };
+                412: components["responses"]["ApiVersionRejected"];
             };
         };
         put?: never;
@@ -360,7 +384,10 @@ export interface paths {
         get: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
+                    "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                };
                 path?: never;
                 cookie?: never;
             };
@@ -379,6 +406,7 @@ export interface paths {
                         };
                     };
                 };
+                412: components["responses"]["ApiVersionRejected"];
             };
         };
         put?: never;
@@ -400,7 +428,10 @@ export interface paths {
         get: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
+                    "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                };
                 path?: never;
                 cookie?: never;
             };
@@ -424,6 +455,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                412: components["responses"]["ApiVersionRejected"];
             };
         };
         put?: never;
@@ -435,7 +467,10 @@ export interface paths {
         delete: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
+                    "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                };
                 path?: never;
                 cookie?: never;
             };
@@ -457,6 +492,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                412: components["responses"]["ApiVersionRejected"];
             };
         };
         options?: never;
@@ -480,7 +516,10 @@ export interface paths {
         post: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
+                    "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                };
                 path?: never;
                 cookie?: never;
             };
@@ -513,6 +552,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                412: components["responses"]["ApiVersionRejected"];
                 /** @description Discord 連携の設定がない */
                 501: {
                     headers: {
@@ -539,7 +579,7 @@ export interface paths {
         };
         /**
          * Discord の許可画面から戻る先
-         * @description 接続開始時の returnTo に戻る。discord=connected、access_denied、invalid_state、already_connected、provider_error のいずれかを返す。
+         * @description 接続開始時の returnTo に戻る。discord=connected、access_denied、invalid_state、already_connected、provider_error、busy（Discord の接続と購読の手続きを同時に進めている数が上限。少し待って接続し直す）のいずれかを返す。
          */
         get: {
             parameters: {
@@ -548,7 +588,10 @@ export interface paths {
                     state?: string;
                     error?: string;
                 };
-                header?: never;
+                header?: {
+                    /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
+                    "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                };
                 path?: never;
                 cookie?: never;
             };
@@ -570,6 +613,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                412: components["responses"]["ApiVersionRejected"];
                 /** @description Discord 連携の設定がない */
                 501: {
                     headers: {
@@ -605,7 +649,10 @@ export interface paths {
         post: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
+                    "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                };
                 path?: never;
                 cookie?: never;
             };
@@ -677,6 +724,27 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                412: components["responses"]["ApiVersionRejected"];
+                /** @description 新しい購読で、有効な購読（フィードと Discord のチャンネル。ワークスペースをまたいで数える）の数が上限に達した（subscription_limit_reached）。すでに購読しているチャンネルは断らない */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description Discord の接続と購読の手続きを同時に進めている数が上限（同じ利用者で 2 本、全体で 8 本）に達した（too_many_discord_requests）。Retry-After の秒数のあとで試す */
+                429: {
+                    headers: {
+                        /** @description 試し直すまで待つ秒数 */
+                        "Retry-After": string;
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
                 /** @description Discord 連携の設定がない */
                 501: {
                     headers: {
@@ -686,7 +754,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
-                /** @description Discord API が応答しないか、応答が正しくない */
+                /** @description Discord API が応答しないか、応答が正しくない。リクエスト全体で 2 分たって打ち切ったときも同じ */
                 502: {
                     headers: {
                         [name: string]: unknown;
@@ -717,7 +785,10 @@ export interface paths {
         get: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
+                    "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                };
                 path?: never;
                 cookie?: never;
             };
@@ -734,6 +805,7 @@ export interface paths {
                         };
                     };
                 };
+                412: components["responses"]["ApiVersionRejected"];
             };
         };
         put?: never;
@@ -744,17 +816,23 @@ export interface paths {
          *     読めることを確かめてから登録し、記事の取得をキューに積む。
          *     フィードが見つからなければ、プレビューと同じくそのページを記事の一覧のページとして読み、記事が見つかれば
          *     一覧のページから作るフィードとして購読する。記事が見つからなければ 422（no_articles）、robots.txt で
-         *     許されていなければ 422（robots_disallowed）、同時に進めるプレビューが多いときは 503（preview_busy）を返す。
+         *     許されていなければ 422（robots_disallowed）、ほかの購読の手続きがサイトマップを読んでいて読めないときは 503（preview_busy）を返す。
+         *     購読の手続きを同時に進めている数が上限（同じ利用者で 2 本、全体で 8 本）なら、取りにいかずに 429（too_many_subscribe_requests）を返す。リクエスト全体で 2 分たったら打ち切り、取れなかったときと同じ 422（fetch_failed）にする。
          *     sitemapPrefixes を渡すと、プレビューがサイトマップの区切りの候補を返すときだけ、サイトマップの方式のフィードとして購読する。
          *     ふつうのフィードがあるか、同じホストの記事のカードがあるか、別のホストのカードだけでサイトマップがないか、まとめられる URL がなければ 422（sitemap_not_available）、
          *     記事のカードもサイトマップもなければ 422（no_articles）、
          *     サイトマップが大きすぎれば 422（sitemap_too_large）、一部しか読めなければ 422（sitemap_unreadable）を返す。
          *     同じフィードをすでに購読していれば、それを返す（200）。
+         *     新しい購読で、有効な購読（フィードと Discord のチャンネル。ワークスペースをまたいで数える）の数が上限に達していれば、
+         *     422（subscription_limit_reached）を返し、フィードも作らず取得も積まない。すでに購読しているフィードは断らない。
          */
         post: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
+                    "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                };
                 path?: never;
                 cookie?: never;
             };
@@ -795,7 +873,8 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
-                /** @description 取得できなかった（fetch_failed）、記事の一覧のページとして読んでも記事が見つからなかった（no_articles）、robots.txt で許されていない（robots_disallowed）、区切りを渡したが、ふつうのフィードがある・同じホストのカードがある・別のホストのカードだけでサイトマップがないか、まとめられる URL がない（sitemap_not_available）、サイトマップが大きすぎる（sitemap_too_large）、サイトマップの一部が読めない（sitemap_unreadable） */
+                412: components["responses"]["ApiVersionRejected"];
+                /** @description 取得できなかった（fetch_failed）、記事の一覧のページとして読んでも記事が見つからなかった（no_articles）、robots.txt で許されていない（robots_disallowed）、区切りを渡したが、ふつうのフィードがある・同じホストのカードがある・別のホストのカードだけでサイトマップがないか、まとめられる URL がない（sitemap_not_available）、サイトマップが大きすぎる（sitemap_too_large）、サイトマップの一部が読めない（sitemap_unreadable）、利用者ごとの購読の数の上限に達した（subscription_limit_reached） */
                 422: {
                     headers: {
                         [name: string]: unknown;
@@ -804,7 +883,18 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
-                /** @description 同時に進めるプレビューが多いか、ほかのプレビューがサイトマップを読んでいる（preview_busy）。あとで試す */
+                /** @description 購読の手続き（購読、フィードの候補、プレビュー。MCP の subscribe と preview_subscription も合わせて数える）を同時に進めている数が上限（同じ利用者で 2 本、全体で 8 本）に達した（too_many_subscribe_requests）。Retry-After の秒数のあとで試す */
+                429: {
+                    headers: {
+                        /** @description 試し直すまで待つ秒数 */
+                        "Retry-After": string;
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description ほかの購読の手続きがサイトマップを読んでいる（preview_busy）。あとで試す */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -831,13 +921,17 @@ export interface paths {
         /**
          * URL にあるフィードの候補を調べる
          * @description 購読はしない。サイトに複数のフィード（記事、コメントなど）があるときに選ぶのに使う。
+         *     購読の手続きを同時に進めている数が上限（同じ利用者で 2 本、全体で 8 本）なら、取りにいかずに 429（too_many_subscribe_requests）を返す。リクエスト全体で 2 分たったら打ち切り、取れなかったときと同じ 422（fetch_failed）にする。
          */
         get: {
             parameters: {
                 query: {
                     url: string;
                 };
-                header?: never;
+                header?: {
+                    /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
+                    "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                };
                 path?: never;
                 cookie?: never;
             };
@@ -866,9 +960,21 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
-                /** @description 取得できなかった */
+                412: components["responses"]["ApiVersionRejected"];
+                /** @description 取得できなかった（fetch_failed） */
                 422: {
                     headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description 購読の手続き（購読、フィードの候補、プレビュー。MCP の subscribe と preview_subscription も合わせて数える）を同時に進めている数が上限（同じ利用者で 2 本、全体で 8 本）に達した（too_many_subscribe_requests）。Retry-After の秒数のあとで試す */
+                429: {
+                    headers: {
+                        /** @description 試し直すまで待つ秒数 */
+                        "Retry-After": string;
                         [name: string]: unknown;
                     };
                     content: {
@@ -900,7 +1006,8 @@ export interface paths {
          *     同じホストの記事のカードが 0 件なら、同じホストのサイトマップを 3 ファイル・30 秒まで読み、URL をパスの先頭の区切りでまとめた候補を返す（page.sitemap）。
          *     サイトマップのファイル（最初に読むファイルのうち目次でないものと、目次の子。重なりを除く）が 20 個を超えると分かったか、目次の子がまた目次か、ファイルが大きすぎれば 422（sitemap_too_large）、一部のファイルしか読めなければ 422（sitemap_unreadable）、一時的に取れなければ（5xx、429、時間切れなど）422（fetch_failed）を返す。
          *     記事のカードもサイトマップの候補もなければ 422（no_articles）、robots.txt で許されていなければ 422（robots_disallowed）、
-         *     取れなければ 422（fetch_failed）を返す。同時に進めるプレビューが多いときは、取りにいかずに 503（preview_busy）を返す。
+         *     取れなければ 422（fetch_failed）を返す。
+         *     購読の手続きを同時に進めている数が上限（同じ利用者で 2 本、全体で 8 本）なら、取りにいかずに 429（too_many_subscribe_requests）を返す。リクエスト全体で 2 分たったら打ち切り、取れなかったときと同じ 422（fetch_failed）にする。
          *     サイトマップを読むのはプロセスの中で同時に 1 本だけで、ほかのプレビューがサイトマップを読んでいるときに、サイトマップを読む必要が出たら 503（preview_busy）を返す。
          */
         get: {
@@ -908,7 +1015,10 @@ export interface paths {
                 query: {
                     url: string;
                 };
-                header?: never;
+                header?: {
+                    /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
+                    "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                };
                 path?: never;
                 cookie?: never;
             };
@@ -932,6 +1042,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                412: components["responses"]["ApiVersionRejected"];
                 /** @description 記事が見つからない（no_articles）、robots.txt で許されていない（robots_disallowed）、取れない（fetch_failed）、サイトマップが大きすぎる（sitemap_too_large）、サイトマップの一部が読めない（sitemap_unreadable） */
                 422: {
                     headers: {
@@ -941,7 +1052,18 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
-                /** @description 同時に進めるプレビューが多いか、ほかのプレビューがサイトマップを読んでいる（preview_busy）。あとで試せる */
+                /** @description 購読の手続き（購読、フィードの候補、プレビュー。MCP の subscribe と preview_subscription も合わせて数える）を同時に進めている数が上限（同じ利用者で 2 本、全体で 8 本）に達した（too_many_subscribe_requests）。Retry-After の秒数のあとで試す */
+                429: {
+                    headers: {
+                        /** @description 試し直すまで待つ秒数 */
+                        "Retry-After": string;
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description ほかのプレビューがサイトマップを読んでいる（preview_busy）。あとで試せる */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -977,7 +1099,10 @@ export interface paths {
         delete: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
+                    "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                };
                 path: {
                     id: string;
                 };
@@ -1001,6 +1126,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                412: components["responses"]["ApiVersionRejected"];
             };
         };
         options?: never;
@@ -1009,7 +1135,10 @@ export interface paths {
         patch: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
+                    "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                };
                 path: {
                     id: string;
                 };
@@ -1050,6 +1179,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                412: components["responses"]["ApiVersionRejected"];
             };
         };
         trace?: never;
@@ -1078,7 +1208,10 @@ export interface paths {
                     /** @description 本文の出どころ。feed はフィードに入っていた本文、page は全文（記事のページから抜いた本文。Discord の投稿では、フィードの本文） */
                     source?: "feed" | "page";
                 };
-                header?: never;
+                header?: {
+                    /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
+                    "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                };
                 path: {
                     id: string;
                 };
@@ -1104,6 +1237,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                412: components["responses"]["ApiVersionRejected"];
             };
         };
         put?: never;
@@ -1130,7 +1264,10 @@ export interface paths {
         get: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
+                    "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                };
                 path: {
                     id: string;
                 };
@@ -1156,6 +1293,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                412: components["responses"]["ApiVersionRejected"];
                 /** @description 同時に送っている PDF の応答の数が上限（同じ利用者で 4 本、全体で 32 本）に達した（too_many_pdf_responses）。Retry-After の秒数のあとで取り直す */
                 429: {
                     headers: {
@@ -1197,7 +1335,10 @@ export interface paths {
         patch: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
+                    "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                };
                 path: {
                     id: string;
                 };
@@ -1238,6 +1379,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                412: components["responses"]["ApiVersionRejected"];
             };
         };
         trace?: never;
@@ -1258,7 +1400,10 @@ export interface paths {
         post: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
+                    "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                };
                 path?: never;
                 cookie?: never;
             };
@@ -1289,6 +1434,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                412: components["responses"]["ApiVersionRejected"];
             };
         };
         delete?: never;
@@ -1311,7 +1457,10 @@ export interface paths {
         get: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
+                    "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                };
                 path?: never;
                 cookie?: never;
             };
@@ -1326,6 +1475,7 @@ export interface paths {
                         "application/json": components["schemas"]["UnreadCounts"];
                     };
                 };
+                412: components["responses"]["ApiVersionRejected"];
             };
         };
         put?: never;
@@ -1363,7 +1513,10 @@ export interface paths {
                     /** @description 公開日時の上限（この日時を含まない）。続きのページでも同じ期間を指定する */
                     until?: string;
                 };
-                header?: never;
+                header?: {
+                    /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
+                    "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                };
                 path?: never;
                 cookie?: never;
             };
@@ -1407,6 +1560,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                412: components["responses"]["ApiVersionRejected"];
             };
         };
         put?: never;
@@ -1434,7 +1588,10 @@ export interface paths {
         get: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
+                    "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                };
                 path: {
                     id: string;
                 };
@@ -1460,6 +1617,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                412: components["responses"]["ApiVersionRejected"];
             };
         };
         put?: never;
@@ -1472,7 +1630,10 @@ export interface paths {
         post: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
+                    "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                };
                 path: {
                     id: string;
                 };
@@ -1520,6 +1681,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                412: components["responses"]["ApiVersionRejected"];
                 /** @description 本文の Content-Type が application/json でない（unsupported_media_type） */
                 415: {
                     headers: {
@@ -1562,7 +1724,10 @@ export interface paths {
         post: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
+                    "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                };
                 path?: never;
                 cookie?: never;
             };
@@ -1594,6 +1759,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                412: components["responses"]["ApiVersionRejected"];
             };
         };
         delete?: never;
@@ -1628,7 +1794,10 @@ export interface paths {
                     /** @description 絞るワークスペースの ID をカンマで区切って並べる（1〜100 個、1 つ 1〜64 文字） */
                     workspaceIds?: string;
                 };
-                header?: never;
+                header?: {
+                    /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
+                    "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                };
                 path?: never;
                 cookie?: never;
             };
@@ -1652,6 +1821,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                412: components["responses"]["ApiVersionRejected"];
             };
         };
         put?: never;
@@ -1679,7 +1849,10 @@ export interface paths {
                     /** @description 絞るワークスペースの ID をカンマで区切って並べる（1〜100 個、1 つ 1〜64 文字）。本人の有効なワークスペースでない ID は、誤りにせず何にも当たらない */
                     workspaceIds?: string;
                 };
-                header?: never;
+                header?: {
+                    /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
+                    "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                };
                 path?: never;
                 cookie?: never;
             };
@@ -1703,6 +1876,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                412: components["responses"]["ApiVersionRejected"];
             };
         };
         put?: never;
@@ -1724,7 +1898,10 @@ export interface paths {
         get: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
+                    "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                };
                 path?: never;
                 cookie?: never;
             };
@@ -1741,6 +1918,7 @@ export interface paths {
                         };
                     };
                 };
+                412: components["responses"]["ApiVersionRejected"];
             };
         };
         put?: never;
@@ -1748,7 +1926,10 @@ export interface paths {
         post: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
+                    "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                };
                 path?: never;
                 cookie?: never;
             };
@@ -1798,6 +1979,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                412: components["responses"]["ApiVersionRejected"];
             };
         };
         delete?: never;
@@ -1823,7 +2005,10 @@ export interface paths {
         delete: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
+                    "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                };
                 path: {
                     id: string;
                 };
@@ -1847,6 +2032,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                412: components["responses"]["ApiVersionRejected"];
             };
         };
         options?: never;
@@ -1855,7 +2041,10 @@ export interface paths {
         patch: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
+                    "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                };
                 path: {
                     id: string;
                 };
@@ -1905,6 +2094,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                412: components["responses"]["ApiVersionRejected"];
             };
         };
         trace?: never;
@@ -1920,7 +2110,10 @@ export interface paths {
         get: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
+                    "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                };
                 path?: never;
                 cookie?: never;
             };
@@ -1937,6 +2130,7 @@ export interface paths {
                         };
                     };
                 };
+                412: components["responses"]["ApiVersionRejected"];
             };
         };
         put?: never;
@@ -1944,7 +2138,10 @@ export interface paths {
         post: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
+                    "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                };
                 path?: never;
                 cookie?: never;
             };
@@ -1994,6 +2191,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                412: components["responses"]["ApiVersionRejected"];
             };
         };
         delete?: never;
@@ -2016,7 +2214,10 @@ export interface paths {
         delete: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
+                    "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                };
                 path: {
                     id: string;
                 };
@@ -2049,6 +2250,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                412: components["responses"]["ApiVersionRejected"];
             };
         };
         options?: never;
@@ -2057,7 +2259,10 @@ export interface paths {
         patch: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
+                    "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                };
                 path: {
                     id: string;
                 };
@@ -2107,6 +2312,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                412: components["responses"]["ApiVersionRejected"];
             };
         };
         trace?: never;
@@ -2124,6 +2330,7 @@ export interface paths {
          *     中継するのは、sendo が署名した URL だけ。クライアントは、url と sig を自分で組み立てない。
          *     応答は Cache-Control で 30 日のキャッシュを許す。URL が同じなら中身も同じとみなしてよい。
          *     通す形式は JPEG、PNG、GIF、WebP、AVIF、ICO。SVG は通さない。
+         *     同時に中継している応答が上限（同じ利用者で 16 本、全体で 64 本）に達していれば、配信元へ取りにいかずに 429 を返す。送り始めてから 1 分で送り終わらない応答は打ち切る。
          */
         get: {
             parameters: {
@@ -2133,7 +2340,10 @@ export interface paths {
                     /** @description sendo が付けた署名 */
                     sig: string;
                 };
-                header?: never;
+                header?: {
+                    /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
+                    "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                };
                 path?: never;
                 cookie?: never;
             };
@@ -2151,6 +2361,18 @@ export interface paths {
                 /** @description 署名が合わない（sendo が配った URL ではない） */
                 403: {
                     headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                412: components["responses"]["ApiVersionRejected"];
+                /** @description 同時に中継している応答の数が上限（同じ利用者で 16 本、全体で 64 本）に達した（too_many_image_responses）。Retry-After の秒数のあとで取り直す */
+                429: {
+                    headers: {
+                        /** @description 取り直すまで待つ秒数 */
+                        "Retry-After": string;
                         [name: string]: unknown;
                     };
                     content: {
@@ -2187,7 +2409,10 @@ export interface paths {
         get: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
+                    "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                };
                 path?: never;
                 cookie?: never;
             };
@@ -2202,6 +2427,7 @@ export interface paths {
                         "text/x-opml": string;
                     };
                 };
+                412: components["responses"]["ApiVersionRejected"];
             };
         };
         put?: never;
@@ -2210,11 +2436,16 @@ export interface paths {
          * @description Feedly などから書き出した OPML を本文にそのまま送る。フォルダ（カテゴリ）も取り込む。
          *     登録はキューで行うので、応答の時点ではまだ一覧に出ていないことがある。
          *     すでに購読しているフィードは、フォルダに入っていなければ OPML のフォルダに入れる（入っていれば変えない）。何度送っても同じ結果になる。
+         *     有効な購読（フィードと Discord のチャンネル。ワークスペースをまたいで数える）の数の上限に入りきらない分は、新しい購読になるものを
+         *     OPML の中の順に数えて、上限を超える後ろの分を skipped に subscription_limit_reached で返し、登録しない。すでに購読しているフィードは数えず、飛ばさない。
          */
         post: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
+                    "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                };
                 path?: never;
                 cookie?: never;
             };
@@ -2243,6 +2474,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                412: components["responses"]["ApiVersionRejected"];
                 /** @description 大きすぎる */
                 413: {
                     headers: {
@@ -2274,7 +2506,10 @@ export interface paths {
                     limit?: number;
                     cursor?: string;
                 };
-                header?: never;
+                header?: {
+                    /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
+                    "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                };
                 path?: never;
                 cookie?: never;
             };
@@ -2301,13 +2536,17 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                412: components["responses"]["ApiVersionRejected"];
             };
         };
         /** ページをあとで読むために保存する */
         put: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
+                    "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                };
                 path?: never;
                 cookie?: never;
             };
@@ -2349,6 +2588,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                412: components["responses"]["ApiVersionRejected"];
             };
         };
         post?: never;
@@ -2372,7 +2612,10 @@ export interface paths {
         delete: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
+                    "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                };
                 path: {
                     id: string;
                 };
@@ -2387,6 +2630,7 @@ export interface paths {
                     };
                     content?: never;
                 };
+                412: components["responses"]["ApiVersionRejected"];
             };
         };
         options?: never;
@@ -2405,7 +2649,10 @@ export interface paths {
         get: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
+                    "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                };
                 path?: never;
                 cookie?: never;
             };
@@ -2422,6 +2669,7 @@ export interface paths {
                         };
                     };
                 };
+                412: components["responses"]["ApiVersionRejected"];
             };
         };
         put?: never;
@@ -2432,7 +2680,10 @@ export interface paths {
         post: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
+                    "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                };
                 path?: never;
                 cookie?: never;
             };
@@ -2491,6 +2742,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                412: components["responses"]["ApiVersionRejected"];
             };
         };
         delete?: never;
@@ -2513,7 +2765,10 @@ export interface paths {
         delete: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
+                    "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                };
                 path: {
                     id: string;
                 };
@@ -2537,6 +2792,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                412: components["responses"]["ApiVersionRejected"];
             };
         };
         options?: never;
@@ -2555,7 +2811,10 @@ export interface paths {
         get: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
+                    "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                };
                 path?: never;
                 cookie?: never;
             };
@@ -2574,6 +2833,7 @@ export interface paths {
                         };
                     };
                 };
+                412: components["responses"]["ApiVersionRejected"];
             };
         };
         put?: never;
@@ -2584,7 +2844,10 @@ export interface paths {
         post: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
+                    "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                };
                 path?: never;
                 cookie?: never;
             };
@@ -2634,6 +2897,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                412: components["responses"]["ApiVersionRejected"];
             };
         };
         delete?: never;
@@ -2656,7 +2920,10 @@ export interface paths {
         get: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
+                    "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                };
                 path?: never;
                 cookie?: never;
             };
@@ -2682,6 +2949,7 @@ export interface paths {
                         };
                     };
                 };
+                412: components["responses"]["ApiVersionRejected"];
             };
         };
         put?: never;
@@ -2703,7 +2971,10 @@ export interface paths {
         get: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
+                    "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                };
                 path?: never;
                 cookie?: never;
             };
@@ -2724,6 +2995,7 @@ export interface paths {
                         };
                     };
                 };
+                412: components["responses"]["ApiVersionRejected"];
             };
         };
         put?: never;
@@ -2734,7 +3006,10 @@ export interface paths {
         post: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
+                    "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                };
                 path?: never;
                 cookie?: never;
             };
@@ -2773,6 +3048,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                412: components["responses"]["ApiVersionRejected"];
             };
         };
         delete?: never;
@@ -2797,7 +3073,10 @@ export interface paths {
         post: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
+                    "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                };
                 path?: never;
                 cookie?: never;
             };
@@ -2827,6 +3106,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                412: components["responses"]["ApiVersionRejected"];
             };
         };
         delete?: never;
@@ -2849,7 +3129,10 @@ export interface paths {
         delete: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
+                    "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                };
                 path: {
                     id: string;
                 };
@@ -2873,6 +3156,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                412: components["responses"]["ApiVersionRejected"];
             };
         };
         options?: never;
@@ -2881,7 +3165,10 @@ export interface paths {
         patch: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
+                    "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                };
                 path: {
                     id: string;
                 };
@@ -2931,6 +3218,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                412: components["responses"]["ApiVersionRejected"];
             };
         };
         trace?: never;
@@ -2950,7 +3238,10 @@ export interface paths {
         put: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
+                    "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                };
                 path: {
                     /** @description 記事の ID */
                     id: string;
@@ -2984,6 +3275,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                412: components["responses"]["ApiVersionRejected"];
             };
         };
         post?: never;
@@ -2994,7 +3286,10 @@ export interface paths {
         delete: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
+                    "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                };
                 path: {
                     /** @description 記事の ID */
                     id: string;
@@ -3020,6 +3315,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                412: components["responses"]["ApiVersionRejected"];
             };
         };
         options?: never;
@@ -3038,7 +3334,10 @@ export interface paths {
         get: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
+                    "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                };
                 path?: never;
                 cookie?: never;
             };
@@ -3053,6 +3352,7 @@ export interface paths {
                         "application/json": components["schemas"]["PushStatus"];
                     };
                 };
+                412: components["responses"]["ApiVersionRejected"];
             };
         };
         put?: never;
@@ -3078,7 +3378,10 @@ export interface paths {
         put: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
+                    "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                };
                 path?: never;
                 cookie?: never;
             };
@@ -3113,6 +3416,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                412: components["responses"]["ApiVersionRejected"];
                 /** @description Web Push を使う設定（VAPID_SUBJECT と READER_URL）がない */
                 501: {
                     headers: {
@@ -3132,7 +3436,10 @@ export interface paths {
         delete: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
+                    "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                };
                 path?: never;
                 cookie?: never;
             };
@@ -3154,6 +3461,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                412: components["responses"]["ApiVersionRejected"];
             };
         };
         options?: never;
@@ -3175,7 +3483,10 @@ export interface paths {
         get: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
+                    "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                };
                 path: {
                     /** @description 端末の種類。どちらとして動くかは、クライアントが決める */
                     deviceType: "mobile" | "desktop";
@@ -3204,6 +3515,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                412: components["responses"]["ApiVersionRejected"];
             };
         };
         put?: never;
@@ -3222,7 +3534,10 @@ export interface paths {
         patch: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
+                    "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                };
                 path: {
                     /** @description 端末の種類。どちらとして動くかは、クライアントが決める */
                     deviceType: "mobile" | "desktop";
@@ -3260,6 +3575,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                412: components["responses"]["ApiVersionRejected"];
                 /** @description 本文が大きすぎる */
                 413: {
                     headers: {
@@ -3303,7 +3619,10 @@ export interface paths {
                     /** @description 前回の応答の cursor */
                     cursor?: string;
                 };
-                header?: never;
+                header?: {
+                    /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
+                    "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                };
                 path?: never;
                 cookie?: never;
             };
@@ -3327,6 +3646,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                412: components["responses"]["ApiVersionRejected"];
             };
         };
         put?: never;
@@ -3351,7 +3671,10 @@ export interface paths {
         get: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
+                    "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                };
                 path?: never;
                 cookie?: never;
             };
@@ -3377,6 +3700,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                412: components["responses"]["ApiVersionRejected"];
             };
         };
         put?: never;
@@ -3387,7 +3711,10 @@ export interface paths {
         post: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
+                    "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                };
                 path?: never;
                 cookie?: never;
             };
@@ -3431,6 +3758,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                412: components["responses"]["ApiVersionRejected"];
             };
         };
         delete?: never;
@@ -3453,7 +3781,10 @@ export interface paths {
         delete: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
+                    "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                };
                 path: {
                     id: string;
                 };
@@ -3486,6 +3817,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                412: components["responses"]["ApiVersionRejected"];
             };
         };
         options?: never;
@@ -3509,7 +3841,10 @@ export interface paths {
         post: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
+                    "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                };
                 path?: never;
                 cookie?: never;
             };
@@ -3561,6 +3896,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                412: components["responses"]["ApiVersionRejected"];
             };
         };
         delete?: never;
@@ -3585,7 +3921,10 @@ export interface paths {
         post: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
+                    "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                };
                 path?: never;
                 cookie?: never;
             };
@@ -3641,6 +3980,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                412: components["responses"]["ApiVersionRejected"];
             };
         };
         delete?: never;
@@ -3663,7 +4003,10 @@ export interface paths {
         get: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
+                    "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                };
                 path?: never;
                 cookie?: never;
             };
@@ -3689,6 +4032,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                412: components["responses"]["ApiVersionRejected"];
             };
         };
         put?: never;
@@ -3713,7 +4057,10 @@ export interface paths {
         delete: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
+                    "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                };
                 path: {
                     id: string;
                 };
@@ -3746,6 +4093,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                412: components["responses"]["ApiVersionRejected"];
             };
         };
         options?: never;
@@ -3767,7 +4115,10 @@ export interface paths {
         get: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
+                    "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                };
                 path?: never;
                 cookie?: never;
             };
@@ -3828,6 +4179,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                412: components["responses"]["ApiVersionRejected"];
             };
         };
         put?: never;
@@ -3855,7 +4207,10 @@ export interface paths {
                     since?: string;
                     until?: string;
                 };
-                header?: never;
+                header?: {
+                    /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
+                    "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                };
                 path?: never;
                 cookie?: never;
             };
@@ -3895,6 +4250,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                412: components["responses"]["ApiVersionRejected"];
             };
         };
         put?: never;
@@ -3930,7 +4286,10 @@ export interface paths {
                     cursor?: string;
                     limit?: number;
                 };
-                header?: never;
+                header?: {
+                    /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
+                    "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                };
                 path?: never;
                 cookie?: never;
             };
@@ -3966,6 +4325,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                412: components["responses"]["ApiVersionRejected"];
             };
         };
         put?: never;
@@ -3995,7 +4355,10 @@ export interface paths {
                     /** @description 1 回に返す行の数（既定 20） */
                     limit?: number;
                 };
-                header?: never;
+                header?: {
+                    /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
+                    "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                };
                 path?: never;
                 cookie?: never;
             };
@@ -4031,6 +4394,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                412: components["responses"]["ApiVersionRejected"];
             };
         };
         put?: never;
@@ -4059,7 +4423,10 @@ export interface paths {
                     until?: string;
                     bucket?: "10m" | "1h" | "1d";
                 };
-                header?: never;
+                header?: {
+                    /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
+                    "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                };
                 path?: never;
                 cookie?: never;
             };
@@ -4100,6 +4467,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                412: components["responses"]["ApiVersionRejected"];
             };
         };
         put?: never;
@@ -4610,7 +4978,7 @@ export interface components {
             skipped: {
                 url: string;
                 /** @enum {string} */
-                reason: "url_not_allowed" | "url_too_long" | "duplicate" | "too_many";
+                reason: "url_not_allowed" | "url_too_long" | "duplicate" | "too_many" | "subscription_limit_reached";
             }[];
         };
         SavedPage: {
@@ -5246,8 +5614,21 @@ export interface components {
             maxDurationMs: number;
         };
     };
-    responses: never;
-    parameters: never;
+    responses: {
+        /** @description Sendo-Api-Version のヘッダーの版が合わないので、何もせずに断った。error.code は、受け入れる最も古い版より古ければ client_outdated、sendo の API の版より新しければ server_outdated、先頭に 0 のない 10 進の正の整数（9 桁まで）でなければ invalid_api_version */
+        ApiVersionRejected: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+    };
+    parameters: {
+        /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
+        SendoApiVersion: string;
+    };
     requestBodies: never;
     headers: never;
     pathItems: never;
