@@ -166,6 +166,18 @@ export class SyncScheduler {
     await this.#run();
   }
 
+  /**
+   * 同期のほかに代表のワーカーが送ったもの（記事を開いたときの本文など）が、版が合わないと断られたら、同期と
+   * 同じく止める（docs/decisions/local-first.md の 7）。版の断りでなければ何もしない。通信が要る操作
+   * （購読など）の断りでは呼ばない（その操作の失敗として返すだけで、同期と操作キューは止めない）
+   */
+  noteApiVersionRefusal(error: unknown): void {
+    const refusal = apiVersionRefusal(error);
+    if (refusal === null || !this.#core.isSignedIn()) return;
+    this.#update({ error: "api_version", apiVersion: refusal });
+    this.#waitAfterRefusal();
+  }
+
   stop(): void {
     this.#stopped = true;
     this.#cancelTimer();
@@ -251,9 +263,7 @@ export class SyncScheduler {
         ...(refusal !== null && { apiVersion: refusal }),
       });
       if (refusal !== null) {
-        // 待っても版は合わないので、間隔を延ばしながらのやり直しはせず、一定の間隔で試す
-        this.#failures = 0;
-        this.#schedule(PERIODIC_SYNC_MS);
+        this.#waitAfterRefusal();
       } else if (kind === "unauthorized") {
         // セッションが切れた。ログインし直すまで止める（requestNow で再開する）
         this.#cancelTimer();
@@ -264,6 +274,17 @@ export class SyncScheduler {
     } finally {
       await this.#refreshPending();
     }
+  }
+
+  /**
+   * 版が合わないと断られたあと。待っても版は合わないので、間隔を延ばしながらのやり直しはせず、一定の間隔で
+   * 試す。断られる前に入った予定（書き込みのあとの送信、走っている間に頼まれた同期）も取り消す
+   */
+  #waitAfterRefusal(): void {
+    this.#failures = 0;
+    this.#again = false;
+    this.#cancelTimer();
+    this.#schedule(PERIODIC_SYNC_MS);
   }
 
   /** 失敗が続くほど間隔を延ばして、やり直しを予定する */

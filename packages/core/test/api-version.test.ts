@@ -10,11 +10,11 @@ import {
   type SyncStatus,
   WRITE_DEBOUNCE_MS,
 } from "../src/sync/scheduler";
+import { USER } from "./fake-sendo";
 import { setup } from "./helpers";
 
-// sendo に版が合わないと断られたときの扱い（docs/decisions/local-first.md の 7、sendo の
-// docs/decisions/api-version.md の 3）。偽の sendo は、本物と同じく Sendo-Api-Version のヘッダーを比べて
-// 412 で断る。画面と同じく、ReaderCore の窓口と同期の予定（SyncScheduler）から呼ぶ
+// sendo に版が合わないと断られたときの扱い（docs/decisions/local-first.md の 7）。偽の sendo は、本物と
+// 同じく（sendo の docs/decisions/api-version.md の 3）Sendo-Api-Version のヘッダーを比べて 412 で断る。画面と同じく、ReaderCore の窓口と同期の予定（SyncScheduler）から呼ぶ
 
 const VERSION = Number(spec.info.version);
 
@@ -250,6 +250,78 @@ describe("版が合わないと断られたら、止めて残す", () => {
     expect((await core.getArticle(first.id))?.starredAt).not.toBeNull();
     expect(await core.countPending()).toBe(4);
     expect(scheduler.status).toMatchObject({ apiVersion: "client_outdated", pending: 4 });
+    scheduler.stop();
+  });
+
+  test("同期の途中に書き込んでいても、断られたあとは一定の間隔まで送り直さない", async () => {
+    const { server, core, scheduler, articles } = await threePendingReads();
+    server.onRequest = async (path) => {
+      if (!path.startsWith("PATCH /articles/")) return;
+      server.onRequest = null;
+      server.oldestClientVersion = VERSION + 1;
+      // 送っている途中に、利用者が書き込む（まだ止めていないので、書き込みのあとの送信を予定する）
+      await core.setStarred(articles[0]?.id ?? "", true);
+      scheduler.requestSoon();
+    };
+
+    scheduler.requestNow();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(scheduler.status.apiVersion).toBe("client_outdated");
+    const sent = server.requests.length;
+    await vi.advanceTimersByTimeAsync(PERIODIC_SYNC_MS - 1);
+    expect(server.requests).toHaveLength(sent);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(server.requests.length).toBeGreaterThan(sent);
+    scheduler.stop();
+  });
+
+  test("記事を開いたときの本文が断られたら、同期と同じく止め、表示中の本文は残す", async () => {
+    const { server, core, scheduler } = await scheduled();
+    const feed = server.subscribe({ url: "https://example.com/feed.xml" });
+    const article = server.deliver(feed.id, { summary: "要約" });
+    server.pageContents.set(article.id, "<p>全文</p>");
+    await scheduler.syncNow();
+    const shown = await core.getArticleContent(article.id, "page");
+    server.apiVersion = VERSION - 1;
+
+    // ワーカーは、開いたときの本文の失敗を同期の予定に渡す（src/web/worker.ts の dispatch）
+    const error = await core.fetchArticleContent(article.id, "page").catch((e: unknown) => e);
+    scheduler.noteApiVersionRefusal(error);
+
+    expect(apiVersionRefusal(error)).toBe("server_outdated");
+    expect(scheduler.status).toMatchObject({ error: "api_version", apiVersion: "server_outdated" });
+    expect(await core.getArticleContent(article.id, "page")).toEqual(shown);
+    // 止めている間は、書き込みのあとに送らない
+    server.requests.length = 0;
+    await core.setRead(article.id, true);
+    scheduler.requestSoon();
+    await vi.advanceTimersByTimeAsync(WRITE_DEBOUNCE_MS * 4);
+    expect(server.requests).toEqual([]);
+    // 版の断りでない失敗では止めない
+    scheduler.noteApiVersionRefusal(new ApiError("network", "x"));
+    expect(scheduler.status.apiVersion).toBe("server_outdated");
+    scheduler.stop();
+  });
+
+  test("タグの候補をまとめて送る途中で断られたら、残りは送らない", async () => {
+    const { server, core, scheduler } = await scheduled();
+    await core.sync();
+    server.onRequest = async (path) => {
+      if (path !== "POST /tags") return;
+      server.onRequest = null;
+      server.oldestClientVersion = VERSION + 1;
+    };
+
+    const results = await core.applyTagCandidates(USER.id, [
+      { kind: "promote", key: "a", label: "A" },
+      { kind: "promote", key: "b", label: "B" },
+      { kind: "promote", key: "c", label: "C" },
+    ]);
+
+    expect(server.requests.filter((r) => r === "POST /tags")).toHaveLength(1);
+    expect(results).toHaveLength(3);
+    for (const result of results) expect(result).toMatchObject({ ok: false, kind: "api_version" });
+    expect(server.tags.size).toBe(0);
     scheduler.stop();
   });
 

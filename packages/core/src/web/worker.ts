@@ -397,6 +397,11 @@ async function dispatch(
     }
     return { ok: true, value };
   } catch (error) {
+    // 記事を開いたときの本文が、版が合わないと断られたら、同期と同じく止める（docs/decisions/local-first.md
+    // の 7）。通信が要る操作の断りでは止めない
+    if (method === "fetchArticleContent" || method === "fetchTranslatedContent") {
+      leader.scheduler.noteApiVersionRefusal(error);
+    }
     // 訳し直しを断られたのは、手元の状態が古い（もう訳し直した、訳文がない）ため。同期して直す
     // （docs/decisions/translation.md の 6）
     if (

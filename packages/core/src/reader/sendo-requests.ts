@@ -95,7 +95,10 @@ export class SendoRequests {
           session.aborted || this.#ctx.user?.id !== userId ? sessionEnded() : error,
         );
         results.push(failure);
-        if (session.aborted || failure.kind === "unauthorized") stopped = failure;
+        // 版が合わないと断られたら、残りも同じく断られるので送らない（docs/decisions/local-first.md の 7）
+        if (session.aborted || failure.kind === "unauthorized" || failure.kind === "api_version") {
+          stopped = failure;
+        }
       }
     }
     return results;
