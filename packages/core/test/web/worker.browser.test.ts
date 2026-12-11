@@ -260,6 +260,10 @@ describe("1 つのタブ", () => {
       const { server, open, signIn } = world();
       const feed = server.subscribe({ url: "https://example.com/feed.xml" });
       const article = server.deliver(feed.id, { summary: "要約" });
+      server.pageContents.set(article.id, "<p>全文</p>");
+      // 同期のあとの裏の先読みは未読の記事だけを取る。既読にしておき、開いたときにだけ取りにいくようにする
+      // （先読みが先に全文を置いたり、取れなかった印を付けたりしないように）
+      server.setArticleState(article.id, { read: true });
       const tab = open();
       const { client } = tab;
       await signIn(tab);
