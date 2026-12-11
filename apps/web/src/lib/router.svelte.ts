@@ -278,7 +278,7 @@ class Router {
 
   /**
    * 通知から記事を開いた回数。その記事をもう URL に持っていて、履歴を足さずに覚えだけを置き直したときも
-   * 増やし、画面（Reader.svelte）に範囲の確かめをやり直させる
+   * 増やし、画面（lib/article-scope.svelte.ts の ArticleScope）に範囲の確かめをやり直させる
    */
   notified = $state(0);
 

@@ -38,7 +38,7 @@ export interface ReadingPositionView {
 /**
  * 記事の画面（ArticleView.svelte）の読書位置（docs/decisions/ui.md の 1、docs/decisions/pdf.md の 8）。
  * 記事は先頭から出し、読み込み直したときや戻る・進むで来たときは、本文の高さが決まってから、前に見ていた
- * 位置に戻す。位置を覚えるのは routes/Reader.svelte で、ここは今の位置を答える（scrollTop、pdfPosition）。
+ * 位置に戻す。位置を覚えるのは lib/reader-list.svelte.ts（ReaderList）で、ここは今の位置を答える（scrollTop、pdfPosition）。
  *
  * - 記事を替えたら、呼ぶ側が必ず open を呼ぶ。戻す位置を入れ替え、先頭に戻し、決まった印（positioned）を
  *   外す。前の記事で戻すのを待っていた位置は、新しい記事に書かない（戻す直前に、記事が替わっていないかを

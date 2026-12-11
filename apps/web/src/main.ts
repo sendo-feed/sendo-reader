@@ -41,7 +41,7 @@ if (location.pathname === AUTHORIZE_PATH) {
   mount(Authorize, { target });
 } else {
   // 戻る・進むで、ブラウザに位置を戻させない。狭い画面では、一覧と記事が同じページを動かすので、
-  // 一覧の位置は画面の側で戻す（routes/Reader.svelte。docs/decisions/ui.md の 6）
+  // 一覧の位置は画面の側で戻す（lib/reader-list.svelte.ts。docs/decisions/ui.md の 6）
   history.scrollRestoration = "manual";
   const reader = startReader();
   // reader の外へ移る前と bfcache に入るときにワーカーを止め、bfcache から戻ったら読み込み直す。
