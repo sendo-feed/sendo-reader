@@ -8,8 +8,9 @@
 // - ディレクトリごとに、AGENTS.md の地図に 1 行を書く（`apps/web/src/lib/<ディレクトリ>/` を挙げる）
 //
 // 確かめ方（ファイルシステムを読む。git が追っていない、足したばかりのファイルも落とす）：
-// - lib/ の直下のファイルのうち、ROOT_FILES にないものがあれば落とす（拡張子によらない）。名前が「.」で始まるもの
-//   （.DS_Store など、OS や道具が置く隠しファイル）は見ない
+// - lib/ の直下のファイルのうち、ROOT_FILES にないものがあれば落とす（拡張子によらない）。名前が「.」で始まる
+//   ファイルで、コードの拡張子（CODE）で終わらないもの（.DS_Store など、OS や道具が置く隠しファイル）は見ない。
+//   隠しディレクトリと、「.」で始まるコードのファイルは、ほかと同じに確かめる
 // - lib/ の直下のディレクトリのうち、DIRECTORIES にないものがあれば落とす（足すなら、AGENTS.md の地図に 1 行足し、
 //   ここにも足す）
 // - ROOT_FILES のファイルか DIRECTORIES のディレクトリがなければ落とす（名前を変えたり消したりしたら、ここも直す）
@@ -57,6 +58,14 @@ const DIRECTORIES = new Set([
   "system",
 ]);
 
+/** コードの拡張子（「.」で始まる名前でも、これで終われば確かめる） */
+const CODE = /\.(ts|js|mjs|cjs|svelte)$/;
+
+/** OS や道具が置く隠しファイル（.DS_Store など）。隠しディレクトリとコードのファイルは含めない */
+function isHiddenNonCode(entry) {
+  return entry.name.startsWith(".") && !entry.isDirectory() && !CODE.test(entry.name);
+}
+
 function parseArgs(argv) {
   const options = { root: fileURLToPath(new URL("../", import.meta.url)) };
   for (let i = 0; i < argv.length; i += 1) {
@@ -85,7 +94,7 @@ function check(root) {
   if (!existsSync(lib)) return [`${LIB}: ディレクトリがない（場所を変えたら、LIB も直す）`];
   const problems = [];
   const entries = readdirSync(lib, { withFileTypes: true })
-    .filter((entry) => !entry.name.startsWith("."))
+    .filter((entry) => !isHiddenNonCode(entry))
     .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   const names = new Set(entries.map((entry) => entry.name));
   for (const entry of entries) {

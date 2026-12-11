@@ -76,6 +76,23 @@ describe("scripts/check-lib-layout.mjs", () => {
     expect(check(root)).toEqual({ status: 0, stderr: "" });
   });
 
+  it("直下に「.」で始まるコードのファイルを足すと落ちる", () => {
+    const root = copied();
+    writeFileSync(join(root, LIB, ".helper.svelte.ts"), "export {};\n");
+    const result = check(root);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(`${LIB}/.helper.svelte.ts: 直下に置いてよいファイルではない`);
+  });
+
+  it("直下に隠しディレクトリを足すと落ちる", () => {
+    const root = copied();
+    mkdirSync(join(root, LIB, ".misc"));
+    writeFileSync(join(root, LIB, ".misc/helper.ts"), "export {};\n");
+    const result = check(root);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(`${LIB}/.misc/: 決めていないディレクトリ`);
+  });
+
   it("ディレクトリの中にファイルを足すのは通る", () => {
     const root = copied();
     writeFileSync(join(root, LIB, "article/new-controller.svelte.ts"), "export {};\n");
