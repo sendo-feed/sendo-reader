@@ -11,7 +11,8 @@ export {
 
 /**
  * Dashboard の画面（docs/decisions/dashboard.md）の、期間の求め方、範囲の決め方、数と時間の書き方、When の
- * マスの濃さ。画面は開いたときに読み込むので、これも最初の画面の JS には入らない（Dashboard.svelte からだけ使う）
+ * マスの濃さとキーでのマスの動かし方。画面は開いたときに読み込むので、これも最初の画面の JS には入らない
+ * （routes/Dashboard.svelte と、そこから読む部品とコントローラーからだけ使う）
  */
 
 /** 期間（4）。URL のクエリの値（Today は付けない） */
