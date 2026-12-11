@@ -13,7 +13,19 @@ export type ApiErrorKind =
   /** リクエストが正しくない（そのほかの 4xx）。やり直しても変わらない */
   | "invalid"
   /** サーバーの不具合（5xx、429、応答の形の誤り）。あとでやり直す */
-  | "server";
+  | "server"
+  /**
+   * sendo が、名乗った API の版が合わないと断った（412。docs/decisions/local-first.md の 7）。sendo は
+   * 断ったリクエストでは何も書き込まない。操作は捨てずに残し、版がそろうまで待つ（向きは apiVersionRefusal）
+   */
+  | "api_version";
+
+/**
+ * 版が合わないと断られた向き（docs/decisions/local-first.md の 7）。server_outdated は sendo の版が古い、
+ * client_outdated は名乗った版（画面か reader のコンテナ）が古い、invalid_api_version は名乗った版の形が
+ * 誤っている（どちらが古いかは言えない）。誤りのコードが知らない値の 412 も invalid_api_version にする
+ */
+export type ApiVersionRefusal = "server_outdated" | "client_outdated" | "invalid_api_version";
 
 export class ApiError extends Error {
   constructor(
@@ -52,8 +64,19 @@ export function errorFromBody(status: number, body: unknown): ApiError {
           ? "not_found"
           : status === 409
             ? "conflict"
-            : status === 429 || status >= 500
-              ? "server"
-              : "invalid";
+            : // sendo は版の断りのほかに 412 を使わないので、誤りのコードによらない
+              status === 412
+              ? "api_version"
+              : status === 429 || status >= 500
+                ? "server"
+                : "invalid";
   return new ApiError(kind, message, status, code);
+}
+
+/** 版が合わないと断られた失敗なら、その向き。ほかの失敗なら null */
+export function apiVersionRefusal(error: unknown): ApiVersionRefusal | null {
+  if (!(error instanceof ApiError) || error.kind !== "api_version") return null;
+  return error.code === "server_outdated" || error.code === "client_outdated"
+    ? error.code
+    : "invalid_api_version";
 }

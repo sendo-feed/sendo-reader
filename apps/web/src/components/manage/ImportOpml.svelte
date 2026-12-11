@@ -14,6 +14,7 @@
     url_too_long: "URL が長すぎる",
     duplicate: "重複",
     too_many: "多すぎる",
+    subscription_limit_reached: "購読の数の上限",
   };
 
   async function importFile(event: Event) {

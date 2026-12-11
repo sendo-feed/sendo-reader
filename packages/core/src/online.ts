@@ -315,8 +315,16 @@ export interface OpmlImportResult {
   /** 登録を受け付けたフィードの数。sendo が順に登録し、次からの同期で手元に届く */
   accepted: number;
   skippedCount: number;
-  /** 飛ばしたフィード（最初の 100 件まで） */
-  skipped: { url: string; reason: "url_not_allowed" | "url_too_long" | "duplicate" | "too_many" }[];
+  /** 飛ばしたフィード（最初の 100 件まで）。subscription_limit_reached は、購読の数の上限で入りきらなかった */
+  skipped: {
+    url: string;
+    reason:
+      | "url_not_allowed"
+      | "url_too_long"
+      | "duplicate"
+      | "too_many"
+      | "subscription_limit_reached";
+  }[];
 }
 
 /** Feedly などから書き出した OPML を取り込む。フォルダも sendo が作る */

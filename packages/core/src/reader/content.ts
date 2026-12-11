@@ -77,11 +77,17 @@ const MAX_OPEN_TABS = 32;
 const MAX_TAB_ID_LENGTH = 200;
 
 /**
- * 先読みで、その記事を飛ばして続けてよい失敗か。届かない（network）とログインの問題
- * （unauthorized）は、ほかの記事でも同じなのでやめる。DB などの ApiError でない失敗もやめる
+ * 先読みで、その記事を飛ばして続けてよい失敗か。届かない（network）、ログインの問題（unauthorized）、
+ * 版が合わない断り（api_version。docs/decisions/local-first.md の 7）は、ほかの記事でも同じなのでやめる。
+ * DB などの ApiError でない失敗もやめる
  */
 function isSkippablePrefetchError(error: unknown): boolean {
-  return error instanceof ApiError && error.kind !== "network" && error.kind !== "unauthorized";
+  return (
+    error instanceof ApiError &&
+    error.kind !== "network" &&
+    error.kind !== "unauthorized" &&
+    error.kind !== "api_version"
+  );
 }
 
 export class ArticleContents {

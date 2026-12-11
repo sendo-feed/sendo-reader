@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Sendo API",
-    "version": "0.0.0"
+    "version": "1"
   },
   "servers": [
     {
@@ -1667,7 +1667,8 @@
                     "url_not_allowed",
                     "url_too_long",
                     "duplicate",
-                    "too_many"
+                    "too_many",
+                    "subscription_limit_reached"
                   ]
                 }
               },
@@ -3672,7 +3673,31 @@
         ]
       }
     },
-    "parameters": {}
+    "parameters": {
+      "SendoApiVersion": {
+        "name": "Sendo-Api-Version",
+        "in": "header",
+        "required": false,
+        "description": "画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3）",
+        "schema": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]{0,8}$",
+          "example": "1"
+        }
+      }
+    },
+    "responses": {
+      "ApiVersionRejected": {
+        "description": "Sendo-Api-Version のヘッダーの版が合わないので、何もせずに断った。error.code は、受け入れる最も古い版より古ければ client_outdated、sendo の API の版より新しければ server_outdated、先頭に 0 のない 10 進の正の整数（9 桁まで）でなければ invalid_api_version",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      }
+    }
   },
   "paths": {
     "/auth/{provider}/login": {
@@ -3702,6 +3727,9 @@
             "description": "ログインのあとに戻るパス（同じオリジンの / で始まるもの）。既定は /",
             "name": "returnTo",
             "in": "query"
+          },
+          {
+            "$ref": "#/components/parameters/SendoApiVersion"
           }
         ],
         "responses": {
@@ -3717,6 +3745,9 @@
                 }
               }
             }
+          },
+          "412": {
+            "$ref": "#/components/responses/ApiVersionRejected"
           }
         }
       }
@@ -3764,11 +3795,17 @@
             "required": false,
             "name": "error",
             "in": "query"
+          },
+          {
+            "$ref": "#/components/parameters/SendoApiVersion"
           }
         ],
         "responses": {
           "302": {
             "description": "returnTo か、/?login_error=<理由> へ"
+          },
+          "412": {
+            "$ref": "#/components/responses/ApiVersionRejected"
           }
         }
       }
@@ -3791,8 +3828,16 @@
                 }
               }
             }
+          },
+          "412": {
+            "$ref": "#/components/responses/ApiVersionRejected"
           }
-        }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SendoApiVersion"
+          }
+        ]
       }
     },
     "/sync/updates": {
@@ -3824,13 +3869,21 @@
           "403": {
             "description": "公開オリジンと一致しないか、公開オリジンの設定が不正"
           },
+          "412": {
+            "$ref": "#/components/responses/ApiVersionRejected"
+          },
           "429": {
             "description": "WebSocket の接続数の上限に達した"
           },
           "503": {
             "description": "サーバーは終了処理中"
           }
-        }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SendoApiVersion"
+          }
+        ]
       }
     },
     "/admin/status/updates": {
@@ -3869,13 +3922,21 @@
               }
             }
           },
+          "412": {
+            "$ref": "#/components/responses/ApiVersionRejected"
+          },
           "429": {
             "description": "WebSocket の接続数の上限に達した"
           },
           "503": {
             "description": "サーバーは終了処理中"
           }
-        }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SendoApiVersion"
+          }
+        ]
       }
     },
     "/mcp-icon.png": {
@@ -3893,8 +3954,16 @@
                 }
               }
             }
+          },
+          "412": {
+            "$ref": "#/components/responses/ApiVersionRejected"
           }
-        }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SendoApiVersion"
+          }
+        ]
       }
     },
     "/me": {
@@ -3924,8 +3993,16 @@
                 }
               }
             }
+          },
+          "412": {
+            "$ref": "#/components/responses/ApiVersionRejected"
           }
-        }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SendoApiVersion"
+          }
+        ]
       }
     },
     "/integrations/discord": {
@@ -3956,8 +4033,16 @@
                 }
               }
             }
+          },
+          "412": {
+            "$ref": "#/components/responses/ApiVersionRejected"
           }
-        }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SendoApiVersion"
+          }
+        ]
       },
       "delete": {
         "summary": "Discord の接続を解除する",
@@ -3980,8 +4065,16 @@
                 }
               }
             }
+          },
+          "412": {
+            "$ref": "#/components/responses/ApiVersionRejected"
           }
-        }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SendoApiVersion"
+          }
+        ]
       }
     },
     "/integrations/discord/connect": {
@@ -4039,6 +4132,9 @@
               }
             }
           },
+          "412": {
+            "$ref": "#/components/responses/ApiVersionRejected"
+          },
           "501": {
             "description": "Discord 連携の設定がない",
             "content": {
@@ -4049,13 +4145,18 @@
               }
             }
           }
-        }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SendoApiVersion"
+          }
+        ]
       }
     },
     "/integrations/discord/callback": {
       "get": {
         "summary": "Discord の許可画面から戻る先",
-        "description": "接続開始時の returnTo に戻る。discord=connected、access_denied、invalid_state、already_connected、provider_error のいずれかを返す。",
+        "description": "接続開始時の returnTo に戻る。discord=connected、access_denied、invalid_state、already_connected、provider_error、busy（Discord の接続と購読の手続きを同時に進めている数が上限。少し待って接続し直す）のいずれかを返す。",
         "security": [
           {
             "sessionCookie": []
@@ -4088,6 +4189,9 @@
             "required": false,
             "name": "error",
             "in": "query"
+          },
+          {
+            "$ref": "#/components/parameters/SendoApiVersion"
           }
         ],
         "responses": {
@@ -4103,6 +4207,9 @@
                 }
               }
             }
+          },
+          "412": {
+            "$ref": "#/components/responses/ApiVersionRejected"
           },
           "501": {
             "description": "Discord 連携の設定がない",
@@ -4235,6 +4342,39 @@
               }
             }
           },
+          "412": {
+            "$ref": "#/components/responses/ApiVersionRejected"
+          },
+          "422": {
+            "description": "新しい購読で、有効な購読（フィードと Discord のチャンネル。ワークスペースをまたいで数える）の数が上限に達した（subscription_limit_reached）。すでに購読しているチャンネルは断らない",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Discord の接続と購読の手続きを同時に進めている数が上限（同じ利用者で 2 本、全体で 8 本）に達した（too_many_discord_requests）。Retry-After の秒数のあとで試す",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "string",
+                  "description": "試し直すまで待つ秒数"
+                },
+                "required": true,
+                "description": "試し直すまで待つ秒数"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "501": {
             "description": "Discord 連携の設定がない",
             "content": {
@@ -4246,7 +4386,7 @@
             }
           },
           "502": {
-            "description": "Discord API が応答しないか、応答が正しくない",
+            "description": "Discord API が応答しないか、応答が正しくない。リクエスト全体で 2 分たって打ち切ったときも同じ",
             "content": {
               "application/json": {
                 "schema": {
@@ -4255,13 +4395,18 @@
               }
             }
           }
-        }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SendoApiVersion"
+          }
+        ]
       }
     },
     "/feeds": {
       "post": {
         "summary": "フィードを購読する",
-        "description": "フィードの URL か、サイトの URL を受け取る。サイトの URL なら、ページの\n<link rel=\"alternate\"> からフィードを見つける。見つけたフィードを実際に取得して、\n読めることを確かめてから登録し、記事の取得をキューに積む。\nフィードが見つからなければ、プレビューと同じくそのページを記事の一覧のページとして読み、記事が見つかれば\n一覧のページから作るフィードとして購読する。記事が見つからなければ 422（no_articles）、robots.txt で\n許されていなければ 422（robots_disallowed）、同時に進めるプレビューが多いときは 503（preview_busy）を返す。\nsitemapPrefixes を渡すと、プレビューがサイトマップの区切りの候補を返すときだけ、サイトマップの方式のフィードとして購読する。\nふつうのフィードがあるか、同じホストの記事のカードがあるか、別のホストのカードだけでサイトマップがないか、まとめられる URL がなければ 422（sitemap_not_available）、\n記事のカードもサイトマップもなければ 422（no_articles）、\nサイトマップが大きすぎれば 422（sitemap_too_large）、一部しか読めなければ 422（sitemap_unreadable）を返す。\n同じフィードをすでに購読していれば、それを返す（200）。",
+        "description": "フィードの URL か、サイトの URL を受け取る。サイトの URL なら、ページの\n<link rel=\"alternate\"> からフィードを見つける。見つけたフィードを実際に取得して、\n読めることを確かめてから登録し、記事の取得をキューに積む。\nフィードが見つからなければ、プレビューと同じくそのページを記事の一覧のページとして読み、記事が見つかれば\n一覧のページから作るフィードとして購読する。記事が見つからなければ 422（no_articles）、robots.txt で\n許されていなければ 422（robots_disallowed）、ほかの購読の手続きがサイトマップを読んでいて読めないときは 503（preview_busy）を返す。\n購読の手続きを同時に進めている数が上限（同じ利用者で 2 本、全体で 8 本）なら、取りにいかずに 429（too_many_subscribe_requests）を返す。リクエスト全体で 2 分たったら打ち切り、取れなかったときと同じ 422（fetch_failed）にする。\nsitemapPrefixes を渡すと、プレビューがサイトマップの区切りの候補を返すときだけ、サイトマップの方式のフィードとして購読する。\nふつうのフィードがあるか、同じホストの記事のカードがあるか、別のホストのカードだけでサイトマップがないか、まとめられる URL がなければ 422（sitemap_not_available）、\n記事のカードもサイトマップもなければ 422（no_articles）、\nサイトマップが大きすぎれば 422（sitemap_too_large）、一部しか読めなければ 422（sitemap_unreadable）を返す。\n同じフィードをすでに購読していれば、それを返す（200）。\n新しい購読で、有効な購読（フィードと Discord のチャンネル。ワークスペースをまたいで数える）の数が上限に達していれば、\n422（subscription_limit_reached）を返し、フィードも作らず取得も積まない。すでに購読しているフィードは断らない。",
         "requestBody": {
           "required": true,
           "content": {
@@ -4319,8 +4464,31 @@
               }
             }
           },
+          "412": {
+            "$ref": "#/components/responses/ApiVersionRejected"
+          },
           "422": {
-            "description": "取得できなかった（fetch_failed）、記事の一覧のページとして読んでも記事が見つからなかった（no_articles）、robots.txt で許されていない（robots_disallowed）、区切りを渡したが、ふつうのフィードがある・同じホストのカードがある・別のホストのカードだけでサイトマップがないか、まとめられる URL がない（sitemap_not_available）、サイトマップが大きすぎる（sitemap_too_large）、サイトマップの一部が読めない（sitemap_unreadable）",
+            "description": "取得できなかった（fetch_failed）、記事の一覧のページとして読んでも記事が見つからなかった（no_articles）、robots.txt で許されていない（robots_disallowed）、区切りを渡したが、ふつうのフィードがある・同じホストのカードがある・別のホストのカードだけでサイトマップがないか、まとめられる URL がない（sitemap_not_available）、サイトマップが大きすぎる（sitemap_too_large）、サイトマップの一部が読めない（sitemap_unreadable）、利用者ごとの購読の数の上限に達した（subscription_limit_reached）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "購読の手続き（購読、フィードの候補、プレビュー。MCP の subscribe と preview_subscription も合わせて数える）を同時に進めている数が上限（同じ利用者で 2 本、全体で 8 本）に達した（too_many_subscribe_requests）。Retry-After の秒数のあとで試す",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "string",
+                  "description": "試し直すまで待つ秒数"
+                },
+                "required": true,
+                "description": "試し直すまで待つ秒数"
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -4330,7 +4498,7 @@
             }
           },
           "503": {
-            "description": "同時に進めるプレビューが多いか、ほかのプレビューがサイトマップを読んでいる（preview_busy）。あとで試す",
+            "description": "ほかの購読の手続きがサイトマップを読んでいる（preview_busy）。あとで試す",
             "content": {
               "application/json": {
                 "schema": {
@@ -4339,7 +4507,12 @@
               }
             }
           }
-        }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SendoApiVersion"
+          }
+        ]
       },
       "get": {
         "summary": "購読しているフィードの一覧",
@@ -4365,14 +4538,22 @@
                 }
               }
             }
+          },
+          "412": {
+            "$ref": "#/components/responses/ApiVersionRejected"
           }
-        }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SendoApiVersion"
+          }
+        ]
       }
     },
     "/feeds/discover": {
       "get": {
         "summary": "URL にあるフィードの候補を調べる",
-        "description": "購読はしない。サイトに複数のフィード（記事、コメントなど）があるときに選ぶのに使う。",
+        "description": "購読はしない。サイトに複数のフィード（記事、コメントなど）があるときに選ぶのに使う。\n購読の手続きを同時に進めている数が上限（同じ利用者で 2 本、全体で 8 本）なら、取りにいかずに 429（too_many_subscribe_requests）を返す。リクエスト全体で 2 分たったら打ち切り、取れなかったときと同じ 422（fetch_failed）にする。",
         "parameters": [
           {
             "schema": {
@@ -4382,6 +4563,9 @@
             "required": true,
             "name": "url",
             "in": "query"
+          },
+          {
+            "$ref": "#/components/parameters/SendoApiVersion"
           }
         ],
         "responses": {
@@ -4431,8 +4615,31 @@
               }
             }
           },
+          "412": {
+            "$ref": "#/components/responses/ApiVersionRejected"
+          },
           "422": {
-            "description": "取得できなかった",
+            "description": "取得できなかった（fetch_failed）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "購読の手続き（購読、フィードの候補、プレビュー。MCP の subscribe と preview_subscription も合わせて数える）を同時に進めている数が上限（同じ利用者で 2 本、全体で 8 本）に達した（too_many_subscribe_requests）。Retry-After の秒数のあとで試す",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "string",
+                  "description": "試し直すまで待つ秒数"
+                },
+                "required": true,
+                "description": "試し直すまで待つ秒数"
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -4447,7 +4654,7 @@
     "/feeds/preview": {
       "get": {
         "summary": "購読する前に、URL を購読したときに入るものを調べる",
-        "description": "購読はしない。URL からふつうのフィードが見つかればそれを返す（kind: feed）。\n見つからなければ、そのページを記事の一覧のページとして読み、見つけた記事を返す（kind: page）。\n一覧のページの取得は、robots.txt と同じホストへの順番を守る。\n同じホストの記事のカードが 0 件なら、同じホストのサイトマップを 3 ファイル・30 秒まで読み、URL をパスの先頭の区切りでまとめた候補を返す（page.sitemap）。\nサイトマップのファイル（最初に読むファイルのうち目次でないものと、目次の子。重なりを除く）が 20 個を超えると分かったか、目次の子がまた目次か、ファイルが大きすぎれば 422（sitemap_too_large）、一部のファイルしか読めなければ 422（sitemap_unreadable）、一時的に取れなければ（5xx、429、時間切れなど）422（fetch_failed）を返す。\n記事のカードもサイトマップの候補もなければ 422（no_articles）、robots.txt で許されていなければ 422（robots_disallowed）、\n取れなければ 422（fetch_failed）を返す。同時に進めるプレビューが多いときは、取りにいかずに 503（preview_busy）を返す。\nサイトマップを読むのはプロセスの中で同時に 1 本だけで、ほかのプレビューがサイトマップを読んでいるときに、サイトマップを読む必要が出たら 503（preview_busy）を返す。",
+        "description": "購読はしない。URL からふつうのフィードが見つかればそれを返す（kind: feed）。\n見つからなければ、そのページを記事の一覧のページとして読み、見つけた記事を返す（kind: page）。\n一覧のページの取得は、robots.txt と同じホストへの順番を守る。\n同じホストの記事のカードが 0 件なら、同じホストのサイトマップを 3 ファイル・30 秒まで読み、URL をパスの先頭の区切りでまとめた候補を返す（page.sitemap）。\nサイトマップのファイル（最初に読むファイルのうち目次でないものと、目次の子。重なりを除く）が 20 個を超えると分かったか、目次の子がまた目次か、ファイルが大きすぎれば 422（sitemap_too_large）、一部のファイルしか読めなければ 422（sitemap_unreadable）、一時的に取れなければ（5xx、429、時間切れなど）422（fetch_failed）を返す。\n記事のカードもサイトマップの候補もなければ 422（no_articles）、robots.txt で許されていなければ 422（robots_disallowed）、\n取れなければ 422（fetch_failed）を返す。\n購読の手続きを同時に進めている数が上限（同じ利用者で 2 本、全体で 8 本）なら、取りにいかずに 429（too_many_subscribe_requests）を返す。リクエスト全体で 2 分たったら打ち切り、取れなかったときと同じ 422（fetch_failed）にする。\nサイトマップを読むのはプロセスの中で同時に 1 本だけで、ほかのプレビューがサイトマップを読んでいるときに、サイトマップを読む必要が出たら 503（preview_busy）を返す。",
         "parameters": [
           {
             "schema": {
@@ -4457,6 +4664,9 @@
             "required": true,
             "name": "url",
             "in": "query"
+          },
+          {
+            "$ref": "#/components/parameters/SendoApiVersion"
           }
         ],
         "responses": {
@@ -4480,6 +4690,9 @@
               }
             }
           },
+          "412": {
+            "$ref": "#/components/responses/ApiVersionRejected"
+          },
           "422": {
             "description": "記事が見つからない（no_articles）、robots.txt で許されていない（robots_disallowed）、取れない（fetch_failed）、サイトマップが大きすぎる（sitemap_too_large）、サイトマップの一部が読めない（sitemap_unreadable）",
             "content": {
@@ -4490,8 +4703,28 @@
               }
             }
           },
+          "429": {
+            "description": "購読の手続き（購読、フィードの候補、プレビュー。MCP の subscribe と preview_subscription も合わせて数える）を同時に進めている数が上限（同じ利用者で 2 本、全体で 8 本）に達した（too_many_subscribe_requests）。Retry-After の秒数のあとで試す",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "string",
+                  "description": "試し直すまで待つ秒数"
+                },
+                "required": true,
+                "description": "試し直すまで待つ秒数"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "503": {
-            "description": "同時に進めるプレビューが多いか、ほかのプレビューがサイトマップを読んでいる（preview_busy）。あとで試せる",
+            "description": "ほかのプレビューがサイトマップを読んでいる（preview_busy）。あとで試せる",
             "content": {
               "application/json": {
                 "schema": {
@@ -4516,6 +4749,9 @@
             "required": true,
             "name": "id",
             "in": "path"
+          },
+          {
+            "$ref": "#/components/parameters/SendoApiVersion"
           }
         ],
         "requestBody": {
@@ -4566,6 +4802,9 @@
                 }
               }
             }
+          },
+          "412": {
+            "$ref": "#/components/responses/ApiVersionRejected"
           }
         }
       },
@@ -4582,6 +4821,9 @@
             "required": true,
             "name": "id",
             "in": "path"
+          },
+          {
+            "$ref": "#/components/parameters/SendoApiVersion"
           }
         ],
         "responses": {
@@ -4597,6 +4839,9 @@
                 }
               }
             }
+          },
+          "412": {
+            "$ref": "#/components/responses/ApiVersionRejected"
           }
         }
       }
@@ -4630,6 +4875,9 @@
             "description": "本文の出どころ。feed はフィードに入っていた本文、page は全文（記事のページから抜いた本文。Discord の投稿では、フィードの本文）",
             "name": "source",
             "in": "query"
+          },
+          {
+            "$ref": "#/components/parameters/SendoApiVersion"
           }
         ],
         "responses": {
@@ -4652,6 +4900,9 @@
                 }
               }
             }
+          },
+          "412": {
+            "$ref": "#/components/responses/ApiVersionRejected"
           }
         }
       }
@@ -4670,6 +4921,9 @@
             "required": true,
             "name": "id",
             "in": "path"
+          },
+          {
+            "$ref": "#/components/parameters/SendoApiVersion"
           }
         ],
         "responses": {
@@ -4693,6 +4947,9 @@
                 }
               }
             }
+          },
+          "412": {
+            "$ref": "#/components/responses/ApiVersionRejected"
           },
           "429": {
             "description": "同時に送っている PDF の応答の数が上限（同じ利用者で 4 本、全体で 32 本）に達した（too_many_pdf_responses）。Retry-After の秒数のあとで取り直す",
@@ -4731,6 +4988,9 @@
             "required": true,
             "name": "id",
             "in": "path"
+          },
+          {
+            "$ref": "#/components/parameters/SendoApiVersion"
           }
         ],
         "requestBody": {
@@ -4781,6 +5041,9 @@
                 }
               }
             }
+          },
+          "412": {
+            "$ref": "#/components/responses/ApiVersionRejected"
           }
         }
       }
@@ -4829,8 +5092,16 @@
                 }
               }
             }
+          },
+          "412": {
+            "$ref": "#/components/responses/ApiVersionRejected"
           }
-        }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SendoApiVersion"
+          }
+        ]
       }
     },
     "/unread-counts": {
@@ -4847,8 +5118,16 @@
                 }
               }
             }
+          },
+          "412": {
+            "$ref": "#/components/responses/ApiVersionRejected"
           }
-        }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SendoApiVersion"
+          }
+        ]
       }
     },
     "/articles": {
@@ -4948,6 +5227,9 @@
             "description": "公開日時の上限（この日時を含まない）。続きのページでも同じ期間を指定する",
             "name": "until",
             "in": "query"
+          },
+          {
+            "$ref": "#/components/parameters/SendoApiVersion"
           }
         ],
         "responses": {
@@ -5023,6 +5305,9 @@
                 }
               }
             }
+          },
+          "412": {
+            "$ref": "#/components/responses/ApiVersionRejected"
           }
         }
       }
@@ -5041,6 +5326,9 @@
             "required": true,
             "name": "id",
             "in": "path"
+          },
+          {
+            "$ref": "#/components/parameters/SendoApiVersion"
           }
         ],
         "responses": {
@@ -5063,6 +5351,9 @@
                 }
               }
             }
+          },
+          "412": {
+            "$ref": "#/components/responses/ApiVersionRejected"
           }
         }
       },
@@ -5079,6 +5370,9 @@
             "required": true,
             "name": "id",
             "in": "path"
+          },
+          {
+            "$ref": "#/components/parameters/SendoApiVersion"
           }
         ],
         "requestBody": {
@@ -5131,6 +5425,9 @@
                 }
               }
             }
+          },
+          "412": {
+            "$ref": "#/components/responses/ApiVersionRejected"
           },
           "415": {
             "description": "本文の Content-Type が application/json でない（unsupported_media_type）",
@@ -5221,8 +5518,16 @@
                 }
               }
             }
+          },
+          "412": {
+            "$ref": "#/components/responses/ApiVersionRejected"
           }
-        }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SendoApiVersion"
+          }
+        ]
       }
     },
     "/activity/summary": {
@@ -5296,6 +5601,9 @@
             "description": "絞るワークスペースの ID をカンマで区切って並べる（1〜100 個、1 つ 1〜64 文字）",
             "name": "workspaceIds",
             "in": "query"
+          },
+          {
+            "$ref": "#/components/parameters/SendoApiVersion"
           }
         ],
         "responses": {
@@ -5318,6 +5626,9 @@
                 }
               }
             }
+          },
+          "412": {
+            "$ref": "#/components/responses/ApiVersionRejected"
           }
         }
       }
@@ -5336,6 +5647,9 @@
             "description": "絞るワークスペースの ID をカンマで区切って並べる（1〜100 個、1 つ 1〜64 文字）。本人の有効なワークスペースでない ID は、誤りにせず何にも当たらない",
             "name": "workspaceIds",
             "in": "query"
+          },
+          {
+            "$ref": "#/components/parameters/SendoApiVersion"
           }
         ],
         "responses": {
@@ -5358,6 +5672,9 @@
                 }
               }
             }
+          },
+          "412": {
+            "$ref": "#/components/responses/ApiVersionRejected"
           }
         }
       }
@@ -5386,8 +5703,16 @@
                 }
               }
             }
+          },
+          "412": {
+            "$ref": "#/components/responses/ApiVersionRejected"
           }
-        }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SendoApiVersion"
+          }
+        ]
       },
       "post": {
         "summary": "フォルダを作る",
@@ -5457,8 +5782,16 @@
                 }
               }
             }
+          },
+          "412": {
+            "$ref": "#/components/responses/ApiVersionRejected"
           }
-        }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SendoApiVersion"
+          }
+        ]
       }
     },
     "/folders/{id}": {
@@ -5474,6 +5807,9 @@
             "required": true,
             "name": "id",
             "in": "path"
+          },
+          {
+            "$ref": "#/components/parameters/SendoApiVersion"
           }
         ],
         "requestBody": {
@@ -5534,6 +5870,9 @@
                 }
               }
             }
+          },
+          "412": {
+            "$ref": "#/components/responses/ApiVersionRejected"
           }
         }
       },
@@ -5550,6 +5889,9 @@
             "required": true,
             "name": "id",
             "in": "path"
+          },
+          {
+            "$ref": "#/components/parameters/SendoApiVersion"
           }
         ],
         "responses": {
@@ -5565,6 +5907,9 @@
                 }
               }
             }
+          },
+          "412": {
+            "$ref": "#/components/responses/ApiVersionRejected"
           }
         }
       }
@@ -5593,8 +5938,16 @@
                 }
               }
             }
+          },
+          "412": {
+            "$ref": "#/components/responses/ApiVersionRejected"
           }
-        }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SendoApiVersion"
+          }
+        ]
       },
       "post": {
         "summary": "ワークスペースを作る",
@@ -5664,8 +6017,16 @@
                 }
               }
             }
+          },
+          "412": {
+            "$ref": "#/components/responses/ApiVersionRejected"
           }
-        }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SendoApiVersion"
+          }
+        ]
       }
     },
     "/workspaces/{id}": {
@@ -5681,6 +6042,9 @@
             "required": true,
             "name": "id",
             "in": "path"
+          },
+          {
+            "$ref": "#/components/parameters/SendoApiVersion"
           }
         ],
         "requestBody": {
@@ -5741,6 +6105,9 @@
                 }
               }
             }
+          },
+          "412": {
+            "$ref": "#/components/responses/ApiVersionRejected"
           }
         }
       },
@@ -5756,6 +6123,9 @@
             "required": true,
             "name": "id",
             "in": "path"
+          },
+          {
+            "$ref": "#/components/parameters/SendoApiVersion"
           }
         ],
         "responses": {
@@ -5781,6 +6151,9 @@
                 }
               }
             }
+          },
+          "412": {
+            "$ref": "#/components/responses/ApiVersionRejected"
           }
         }
       }
@@ -5788,7 +6161,7 @@
     "/images": {
       "get": {
         "summary": "画像を中継する",
-        "description": "記事の thumbnailUrl や、フィードの iconUrl として配った URL を、そのまま開くための入口。\n中継するのは、sendo が署名した URL だけ。クライアントは、url と sig を自分で組み立てない。\n応答は Cache-Control で 30 日のキャッシュを許す。URL が同じなら中身も同じとみなしてよい。\n通す形式は JPEG、PNG、GIF、WebP、AVIF、ICO。SVG は通さない。",
+        "description": "記事の thumbnailUrl や、フィードの iconUrl として配った URL を、そのまま開くための入口。\n中継するのは、sendo が署名した URL だけ。クライアントは、url と sig を自分で組み立てない。\n応答は Cache-Control で 30 日のキャッシュを許す。URL が同じなら中身も同じとみなしてよい。\n通す形式は JPEG、PNG、GIF、WebP、AVIF、ICO。SVG は通さない。\n同時に中継している応答が上限（同じ利用者で 16 本、全体で 64 本）に達していれば、配信元へ取りにいかずに 429 を返す。送り始めてから 1 分で送り終わらない応答は打ち切る。",
         "parameters": [
           {
             "schema": {
@@ -5811,6 +6184,9 @@
             "description": "sendo が付けた署名",
             "name": "sig",
             "in": "query"
+          },
+          {
+            "$ref": "#/components/parameters/SendoApiVersion"
           }
         ],
         "responses": {
@@ -5835,6 +6211,29 @@
               }
             }
           },
+          "412": {
+            "$ref": "#/components/responses/ApiVersionRejected"
+          },
+          "429": {
+            "description": "同時に中継している応答の数が上限（同じ利用者で 16 本、全体で 64 本）に達した（too_many_image_responses）。Retry-After の秒数のあとで取り直す",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "string",
+                  "description": "取り直すまで待つ秒数"
+                },
+                "required": true,
+                "description": "取り直すまで待つ秒数"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "502": {
             "description": "配信元から取れない、画像でない、大きすぎる",
             "content": {
@@ -5851,7 +6250,7 @@
     "/opml": {
       "post": {
         "summary": "OPML から購読をインポートする",
-        "description": "Feedly などから書き出した OPML を本文にそのまま送る。フォルダ（カテゴリ）も取り込む。\n登録はキューで行うので、応答の時点ではまだ一覧に出ていないことがある。\nすでに購読しているフィードは、フォルダに入っていなければ OPML のフォルダに入れる（入っていれば変えない）。何度送っても同じ結果になる。",
+        "description": "Feedly などから書き出した OPML を本文にそのまま送る。フォルダ（カテゴリ）も取り込む。\n登録はキューで行うので、応答の時点ではまだ一覧に出ていないことがある。\nすでに購読しているフィードは、フォルダに入っていなければ OPML のフォルダに入れる（入っていれば変えない）。何度送っても同じ結果になる。\n有効な購読（フィードと Discord のチャンネル。ワークスペースをまたいで数える）の数の上限に入りきらない分は、新しい購読になるものを\nOPML の中の順に数えて、上限を超える後ろの分を skipped に subscription_limit_reached で返し、登録しない。すでに購読しているフィードは数えず、飛ばさない。",
         "requestBody": {
           "required": true,
           "content": {
@@ -5888,6 +6287,9 @@
               }
             }
           },
+          "412": {
+            "$ref": "#/components/responses/ApiVersionRejected"
+          },
           "413": {
             "description": "大きすぎる",
             "content": {
@@ -5898,7 +6300,12 @@
               }
             }
           }
-        }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SendoApiVersion"
+          }
+        ]
       },
       "get": {
         "summary": "購読を OPML で書き出す",
@@ -5912,8 +6319,16 @@
                 }
               }
             }
+          },
+          "412": {
+            "$ref": "#/components/responses/ApiVersionRejected"
           }
-        }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SendoApiVersion"
+          }
+        ]
       }
     },
     "/saved": {
@@ -5981,8 +6396,16 @@
                 }
               }
             }
+          },
+          "412": {
+            "$ref": "#/components/responses/ApiVersionRejected"
           }
-        }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SendoApiVersion"
+          }
+        ]
       },
       "get": {
         "summary": "あとで読むページの一覧（保存した日時の新しい順）",
@@ -6006,6 +6429,9 @@
             "required": false,
             "name": "cursor",
             "in": "query"
+          },
+          {
+            "$ref": "#/components/parameters/SendoApiVersion"
           }
         ],
         "responses": {
@@ -6046,6 +6472,9 @@
                 }
               }
             }
+          },
+          "412": {
+            "$ref": "#/components/responses/ApiVersionRejected"
           }
         }
       }
@@ -6062,11 +6491,17 @@
             "required": true,
             "name": "id",
             "in": "path"
+          },
+          {
+            "$ref": "#/components/parameters/SendoApiVersion"
           }
         ],
         "responses": {
           "204": {
             "description": "保存を解除した"
+          },
+          "412": {
+            "$ref": "#/components/responses/ApiVersionRejected"
           }
         }
       }
@@ -6095,8 +6530,16 @@
                 }
               }
             }
+          },
+          "412": {
+            "$ref": "#/components/responses/ApiVersionRejected"
           }
-        }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SendoApiVersion"
+          }
+        ]
       },
       "post": {
         "summary": "ベルを付ける",
@@ -6177,8 +6620,16 @@
                 }
               }
             }
+          },
+          "412": {
+            "$ref": "#/components/responses/ApiVersionRejected"
           }
-        }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SendoApiVersion"
+          }
+        ]
       }
     },
     "/bells/{id}": {
@@ -6194,6 +6645,9 @@
             "required": true,
             "name": "id",
             "in": "path"
+          },
+          {
+            "$ref": "#/components/parameters/SendoApiVersion"
           }
         ],
         "responses": {
@@ -6209,6 +6663,9 @@
                 }
               }
             }
+          },
+          "412": {
+            "$ref": "#/components/responses/ApiVersionRejected"
           }
         }
       }
@@ -6243,8 +6700,16 @@
                 }
               }
             }
+          },
+          "412": {
+            "$ref": "#/components/responses/ApiVersionRejected"
           }
-        }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SendoApiVersion"
+          }
+        ]
       },
       "post": {
         "summary": "タグを作る",
@@ -6315,8 +6780,16 @@
                 }
               }
             }
+          },
+          "412": {
+            "$ref": "#/components/responses/ApiVersionRejected"
           }
-        }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SendoApiVersion"
+          }
+        ]
       }
     },
     "/tags/candidates": {
@@ -6370,8 +6843,16 @@
                 }
               }
             }
+          },
+          "412": {
+            "$ref": "#/components/responses/ApiVersionRejected"
           }
-        }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SendoApiVersion"
+          }
+        ]
       }
     },
     "/tags/rejections": {
@@ -6411,8 +6892,16 @@
                 }
               }
             }
+          },
+          "412": {
+            "$ref": "#/components/responses/ApiVersionRejected"
           }
-        }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SendoApiVersion"
+          }
+        ]
       },
       "post": {
         "summary": "候補の語を却下する",
@@ -6465,8 +6954,16 @@
                 }
               }
             }
+          },
+          "412": {
+            "$ref": "#/components/responses/ApiVersionRejected"
           }
-        }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SendoApiVersion"
+          }
+        ]
       }
     },
     "/tags/rejections/restore": {
@@ -6511,8 +7008,16 @@
                 }
               }
             }
+          },
+          "412": {
+            "$ref": "#/components/responses/ApiVersionRejected"
           }
-        }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SendoApiVersion"
+          }
+        ]
       }
     },
     "/tags/{id}": {
@@ -6528,6 +7033,9 @@
             "required": true,
             "name": "id",
             "in": "path"
+          },
+          {
+            "$ref": "#/components/parameters/SendoApiVersion"
           }
         ],
         "requestBody": {
@@ -6588,6 +7096,9 @@
                 }
               }
             }
+          },
+          "412": {
+            "$ref": "#/components/responses/ApiVersionRejected"
           }
         }
       },
@@ -6603,6 +7114,9 @@
             "required": true,
             "name": "id",
             "in": "path"
+          },
+          {
+            "$ref": "#/components/parameters/SendoApiVersion"
           }
         ],
         "responses": {
@@ -6618,6 +7132,9 @@
                 }
               }
             }
+          },
+          "412": {
+            "$ref": "#/components/responses/ApiVersionRejected"
           }
         }
       }
@@ -6648,6 +7165,9 @@
             "required": true,
             "name": "tagId",
             "in": "path"
+          },
+          {
+            "$ref": "#/components/parameters/SendoApiVersion"
           }
         ],
         "requestBody": {
@@ -6688,6 +7208,9 @@
                 }
               }
             }
+          },
+          "412": {
+            "$ref": "#/components/responses/ApiVersionRejected"
           }
         }
       },
@@ -6716,6 +7239,9 @@
             "required": true,
             "name": "tagId",
             "in": "path"
+          },
+          {
+            "$ref": "#/components/parameters/SendoApiVersion"
           }
         ],
         "responses": {
@@ -6731,6 +7257,9 @@
                 }
               }
             }
+          },
+          "412": {
+            "$ref": "#/components/responses/ApiVersionRejected"
           }
         }
       }
@@ -6748,8 +7277,16 @@
                 }
               }
             }
+          },
+          "412": {
+            "$ref": "#/components/responses/ApiVersionRejected"
           }
-        }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SendoApiVersion"
+          }
+        ]
       }
     },
     "/push/registration": {
@@ -6795,6 +7332,9 @@
               }
             }
           },
+          "412": {
+            "$ref": "#/components/responses/ApiVersionRejected"
+          },
           "501": {
             "description": "Web Push を使う設定（VAPID_SUBJECT と READER_URL）がない",
             "content": {
@@ -6805,7 +7345,12 @@
               }
             }
           }
-        }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SendoApiVersion"
+          }
+        ]
       },
       "delete": {
         "summary": "この端末の Web Push の登録を外す",
@@ -6828,8 +7373,16 @@
                 }
               }
             }
+          },
+          "412": {
+            "$ref": "#/components/responses/ApiVersionRejected"
           }
-        }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SendoApiVersion"
+          }
+        ]
       }
     },
     "/settings/{deviceType}": {
@@ -6850,6 +7403,9 @@
             "description": "端末の種類。どちらとして動くかは、クライアントが決める",
             "name": "deviceType",
             "in": "path"
+          },
+          {
+            "$ref": "#/components/parameters/SendoApiVersion"
           }
         ],
         "responses": {
@@ -6883,6 +7439,9 @@
                 }
               }
             }
+          },
+          "412": {
+            "$ref": "#/components/responses/ApiVersionRejected"
           }
         }
       },
@@ -6903,6 +7462,9 @@
             "description": "端末の種類。どちらとして動くかは、クライアントが決める",
             "name": "deviceType",
             "in": "path"
+          },
+          {
+            "$ref": "#/components/parameters/SendoApiVersion"
           }
         ],
         "requestBody": {
@@ -6938,6 +7500,9 @@
                 }
               }
             }
+          },
+          "412": {
+            "$ref": "#/components/responses/ApiVersionRejected"
           },
           "413": {
             "description": "本文が大きすぎる",
@@ -7015,6 +7580,9 @@
             "description": "前回の応答の cursor",
             "name": "cursor",
             "in": "query"
+          },
+          {
+            "$ref": "#/components/parameters/SendoApiVersion"
           }
         ],
         "responses": {
@@ -7037,6 +7605,9 @@
                 }
               }
             }
+          },
+          "412": {
+            "$ref": "#/components/responses/ApiVersionRejected"
           }
         }
       }
@@ -7081,8 +7652,16 @@
                 }
               }
             }
+          },
+          "412": {
+            "$ref": "#/components/responses/ApiVersionRejected"
           }
-        }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SendoApiVersion"
+          }
+        ]
       },
       "post": {
         "summary": "アクセストークンを発行する",
@@ -7146,8 +7725,16 @@
                 }
               }
             }
+          },
+          "412": {
+            "$ref": "#/components/responses/ApiVersionRejected"
           }
-        }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SendoApiVersion"
+          }
+        ]
       }
     },
     "/tokens/{id}": {
@@ -7168,6 +7755,9 @@
             "required": true,
             "name": "id",
             "in": "path"
+          },
+          {
+            "$ref": "#/components/parameters/SendoApiVersion"
           }
         ],
         "responses": {
@@ -7193,6 +7783,9 @@
                 }
               }
             }
+          },
+          "412": {
+            "$ref": "#/components/responses/ApiVersionRejected"
           }
         }
       }
@@ -7267,8 +7860,16 @@
                 }
               }
             }
+          },
+          "412": {
+            "$ref": "#/components/responses/ApiVersionRejected"
           }
-        }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SendoApiVersion"
+          }
+        ]
       }
     },
     "/oauth/authorize/decide": {
@@ -7354,8 +7955,16 @@
                 }
               }
             }
+          },
+          "412": {
+            "$ref": "#/components/responses/ApiVersionRejected"
           }
-        }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SendoApiVersion"
+          }
+        ]
       }
     },
     "/oauth/grants": {
@@ -7398,8 +8007,16 @@
                 }
               }
             }
+          },
+          "412": {
+            "$ref": "#/components/responses/ApiVersionRejected"
           }
-        }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SendoApiVersion"
+          }
+        ]
       }
     },
     "/oauth/grants/{id}": {
@@ -7420,6 +8037,9 @@
             "required": true,
             "name": "id",
             "in": "path"
+          },
+          {
+            "$ref": "#/components/parameters/SendoApiVersion"
           }
         ],
         "responses": {
@@ -7445,6 +8065,9 @@
                 }
               }
             }
+          },
+          "412": {
+            "$ref": "#/components/responses/ApiVersionRejected"
           }
         }
       }
@@ -7595,8 +8218,16 @@
                 }
               }
             }
+          },
+          "412": {
+            "$ref": "#/components/responses/ApiVersionRejected"
           }
-        }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SendoApiVersion"
+          }
+        ]
       }
     },
     "/admin/samples": {
@@ -7621,6 +8252,9 @@
             "required": false,
             "name": "until",
             "in": "query"
+          },
+          {
+            "$ref": "#/components/parameters/SendoApiVersion"
           }
         ],
         "responses": {
@@ -7679,6 +8313,9 @@
                 }
               }
             }
+          },
+          "412": {
+            "$ref": "#/components/responses/ApiVersionRejected"
           }
         }
       }
@@ -7763,6 +8400,9 @@
             "required": false,
             "name": "limit",
             "in": "query"
+          },
+          {
+            "$ref": "#/components/parameters/SendoApiVersion"
           }
         ],
         "responses": {
@@ -7813,6 +8453,9 @@
                 }
               }
             }
+          },
+          "412": {
+            "$ref": "#/components/responses/ApiVersionRejected"
           }
         }
       }
@@ -7844,6 +8487,9 @@
             "description": "1 回に返す行の数（既定 20）",
             "name": "limit",
             "in": "query"
+          },
+          {
+            "$ref": "#/components/parameters/SendoApiVersion"
           }
         ],
         "responses": {
@@ -7894,6 +8540,9 @@
                 }
               }
             }
+          },
+          "412": {
+            "$ref": "#/components/responses/ApiVersionRejected"
           }
         }
       }
@@ -7933,6 +8582,9 @@
             "required": false,
             "name": "bucket",
             "in": "query"
+          },
+          {
+            "$ref": "#/components/parameters/SendoApiVersion"
           }
         ],
         "responses": {
@@ -7995,6 +8647,9 @@
                 }
               }
             }
+          },
+          "412": {
+            "$ref": "#/components/responses/ApiVersionRejected"
           }
         }
       }

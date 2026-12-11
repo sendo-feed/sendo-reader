@@ -144,7 +144,16 @@ export async function remapBellId(tx: Executor, from: string, to: string): Promi
   );
 }
 
-/** あとでやり直せば通るかもしれない失敗（届かない、サーバーの不具合、セッションが切れた） */
+/**
+ * 操作を捨てずに残し、あとで送り直す失敗（届かない、サーバーの不具合、セッションが切れた、版が合わないと
+ * 断られた）。版が合わないときは、sendo は何も書き込んでいないので、版がそろえばそのまま送れる
+ * （docs/decisions/local-first.md の 7）
+ */
 export function isRetryable(error: ApiError): boolean {
-  return error.kind === "network" || error.kind === "server" || error.kind === "unauthorized";
+  return (
+    error.kind === "network" ||
+    error.kind === "server" ||
+    error.kind === "unauthorized" ||
+    error.kind === "api_version"
+  );
 }

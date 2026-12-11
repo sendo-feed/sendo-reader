@@ -17,7 +17,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "api:fetch": "node scripts/fetch-openapi.mjs",
-    "api:generate": "openapi-typescript src/api/openapi.json --output src/api/schema.gen.ts"
+    "api:generate": "openapi-typescript src/api/openapi.json --output src/api/schema.gen.ts && node scripts/generate-api-version.mjs"
   },
   "devDependencies": {
     "@vitest/browser-playwright": "5.1.0",

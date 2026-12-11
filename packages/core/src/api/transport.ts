@@ -1,5 +1,6 @@
 import createClient from "openapi-fetch";
 import type { User } from "../models";
+import { SENDO_API_VERSION } from "./api-version.gen";
 import { ApiError, errorFromBody, toApiError } from "./errors";
 import type { paths } from "./schema.gen";
 
@@ -10,7 +11,13 @@ import type { paths } from "./schema.gen";
  *   これだけを使い、同期の処理を最初の画面の JS に入れない（docs/decisions/performance.md の 1）。
  *   同期と記事の本文の問い合わせは、これの上に client.ts の createSendoApi が足す
  * - 認証は sendo のセッションのクッキーで行い、Authorization を付けない（docs/decisions/local-first.md の 6）
+ * - すべてのリクエストに、写した OpenAPI の info.version（api-version.gen.ts）を、前提の版として
+ *   Sendo-Api-Version のヘッダーで付ける（docs/decisions/local-first.md の 7）。版が合わないと sendo が
+ *   412 で断ったら、ApiError("api_version") になる（errors.ts）
  */
+
+/** 前提の版を名乗るヘッダー（sendo が決めた名前。変わらない） */
+export const API_VERSION_HEADER = "Sendo-Api-Version";
 
 /** 1 つのリクエストを待つ上限。止まった通信で同期がいつまでも終わらないようにする */
 export const REQUEST_TIMEOUT_MS = 30_000;
@@ -45,6 +52,8 @@ export function createSendoTransport(options: SendoApiOptions) {
    * Request の signal や AbortSignal.any の引き継ぎは、Node（undici）では弱い参照でつながって
    * いて、途中のオブジェクトが回収されると中断が届かないことがある（Node 24 で確かめた）。
    *
+   * 前提の版（API_VERSION_HEADER）も、ここで付ける。sendo に送るものはすべてここを通る。
+   *
    * 本文も、ここで読み終えてから返す。ヘッダーのあとで本文が止まっても、時間切れとログアウトで
    * 終わるようにするため（呼ぶ側は、どれも本文をすべて読むので、流れのまま渡す利点はない）。
    */
@@ -62,6 +71,7 @@ export function createSendoTransport(options: SendoApiOptions) {
       timedOut = true;
       controller.abort(new DOMException(`${timeoutMs}ms`, "TimeoutError"));
     }, timeoutMs);
+    request.headers.set(API_VERSION_HEADER, SENDO_API_VERSION);
     try {
       const response = await doFetch(request, { signal: controller.signal });
       const body = await readBody(response, controller.signal);
