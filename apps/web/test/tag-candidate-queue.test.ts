@@ -465,7 +465,8 @@ describe("版で断られたとき（docs/decisions/local-first.md の 7）", ()
     expect(calls).toHaveLength(2);
     calls[1]?.reply.resolve([OK]);
     await flush();
-    apiVersionNotice.passed();
+    // 通ったので、版の知らせも消える
+    expect(apiVersionNotice.visible).toBeNull();
     close();
   });
 });

@@ -185,6 +185,8 @@ export class TagCandidateQueue {
           this.queued = this.queued.filter((item) => item.userId !== userId);
           continue;
         }
+        // 1 件でも通れば、版の知らせを消す（docs/decisions/ui.md の 5）
+        if (results.some((result) => result.ok)) apiVersionNotice.passed();
         const failed: { item: QueuedCandidate; reason: string }[] = [];
         batch.forEach((item, i) => {
           const result = results[i];

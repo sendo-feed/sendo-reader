@@ -38,6 +38,8 @@ const ONLINE_METHODS = new Set([
   "createNamedTag",
   "returnTagToCandidates",
   "requestTranslation",
+  "unsubscribeDiscord",
+  "disconnectDiscord",
 ]);
 
 const emptyUnread = (): UnreadCounts => ({ total: 0, feeds: new Map(), folders: new Map() });
@@ -149,6 +151,8 @@ export class ReaderState {
    * 聞き直す（recheckSignIn。docs/decisions/local-first.md の 7）
    */
   #signInRefused = false;
+  /** 聞き直している途中（時機が重なっても 1 つだけ聞く） */
+  #rechecking = false;
   #workspaceRead = 0;
   #unreadRead = 0;
   /**
@@ -277,6 +281,7 @@ export class ReaderState {
       // 版で断られていた /me が通った（ログインしていなくても）。知らせを消す
       if (this.#signInRefused) {
         this.#signInRefused = false;
+        this.offline = false;
         apiVersionNotice.passed();
         if (this.loginError === UNREACHABLE) this.loginError = null;
       }
@@ -306,8 +311,11 @@ export class ReaderState {
    * 版で断られていたら、聞き直す（通るまで。届かなかったときも、次の時機にまた聞く）
    */
   recheckSignIn(): void {
-    if (!this.#signInRefused || this.signedIn !== false) return;
-    void this.#start();
+    if (!this.#signInRefused || this.signedIn !== false || this.#rechecking) return;
+    this.#rechecking = true;
+    void this.#start().finally(() => {
+      this.#rechecking = false;
+    });
   }
 
   /** ログアウトする。この端末のデータをすぐ消し、sendo へは裏で送る（ネットワークを待たない） */
