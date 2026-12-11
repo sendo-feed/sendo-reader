@@ -19,7 +19,8 @@ function seed(count: number, enabled = true) {
  * IntersectionObserver が測る（lib/list/list-pass.svelte.ts）。描かないうちに次を動かすと、2 回分の
  * 動きを 1 回で測る。CI が混んで描くのが遅れ、数回分（一画面より長く）動いてから測ると、その間に
  * 見えて隠れた行は、上の端まで見えたことがないので既読にならない（Issue #617）。2 回目の
- * requestAnimationFrame が呼ばれたときには、1 回目と同じ描画で、見え方も測り終えている
+ * requestAnimationFrame が呼ばれたときには、1 回目と同じ描画で、見え方も測り終えている（知らせは、
+ * そのあと測った順に届く）
  */
 async function scroll(page: Page, top: number) {
   await page.locator(".article-list").evaluate(async (node, top) => {
