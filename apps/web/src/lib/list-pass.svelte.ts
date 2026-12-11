@@ -97,7 +97,8 @@ export class ListPass {
       untrack(() => this.rewatch());
     });
     // 別の一覧に替えたら、先頭に戻す（前の一覧の位置のまま、新しい一覧の途中を出さない）。
-    // 一覧の欄と、狭い画面かどうかも読むので、それが替わったときも先頭に戻す
+    // scrollToTop の中で一覧の欄と layout.pageScroll も読むので、それが替わったときも走る（分ける前から
+    // の動き。狭い画面と広い画面をまたいだときに先頭に戻すと決めたものではない）
     $effect(() => {
       void this.#list.opened;
       this.#passed.clear();
