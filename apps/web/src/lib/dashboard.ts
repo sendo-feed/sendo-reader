@@ -244,6 +244,36 @@ export function whenGrid(slots: readonly ActivitySlot[]): WhenCell[][] {
   });
 }
 
+/** When のマス目でキーボードで動かすマス（曜日と時） */
+export interface WhenFocus {
+  weekday: number;
+  hour: number;
+}
+
+const WHEN_MOVES: Readonly<Record<string, readonly [number, number]>> = {
+  ArrowLeft: [0, -1],
+  ArrowRight: [0, 1],
+  ArrowUp: [-1, 0],
+  ArrowDown: [1, 0],
+};
+
+/**
+ * When のマス目で、キーを押したあとのマス（roving tabindex）。矢印で上下左右に 1 つ動き、端では止まる。Home と
+ * End は同じ曜日の 0 時と 23 時。ほかのキーは null（動かさない）
+ */
+export function moveWhenFocus(focus: WhenFocus, key: string): WhenFocus | null {
+  const move = WHEN_MOVES[key];
+  if (move !== undefined) {
+    return {
+      weekday: Math.min(7, Math.max(1, focus.weekday + move[0])),
+      hour: Math.min(23, Math.max(0, focus.hour + move[1])),
+    };
+  }
+  if (key === "Home") return { weekday: focus.weekday, hour: 0 };
+  if (key === "End") return { weekday: focus.weekday, hour: 23 };
+  return null;
+}
+
 function cellLabel(weekday: string, hour: number, slot: ActivitySlot | undefined): string {
   const when = `${weekday} ${hour}:00–${hour}:59`;
   if (slot === undefined) return `${when}：記録なし`;

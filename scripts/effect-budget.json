@@ -1,6 +1,4 @@
 {
   "limit": 8,
-  "files": {
-    "apps/web/src/routes/Dashboard.svelte": 11
-  }
+  "files": {}
 }
