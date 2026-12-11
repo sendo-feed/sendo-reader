@@ -17,7 +17,6 @@
     "apps/web/src/routes/Add.svelte": 1,
     "apps/web/src/routes/Dashboard.svelte": 8,
     "apps/web/src/routes/ManageTags.svelte": 6,
-    "apps/web/src/routes/Reader.svelte": 11,
     "apps/web/src/routes/Settings.svelte": 1
   }
 }
