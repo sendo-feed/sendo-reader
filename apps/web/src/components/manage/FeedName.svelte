@@ -3,10 +3,11 @@
   import { tick } from "svelte";
   import { useReader } from "../../lib/context";
   import { describeError } from "../../lib/errors";
+  import { ManageActions } from "../../lib/manage-actions";
   import Icon from "../Icon.svelte";
 
   let { feed }: { feed: Feed } = $props();
-  const reader = useReader();
+  const actions = new ManageActions(useReader());
   const name = $derived(feedName(feed));
   let editing = $state(false);
   let draft = $state("");
@@ -35,7 +36,7 @@
     saving = true;
     error = null;
     try {
-      if (displayName !== name) await reader.client.renameFeed(feed.id, displayName);
+      await actions.renameFeed(feed.id, name, displayName);
     } catch (failure) {
       error = describeError(failure);
       return;

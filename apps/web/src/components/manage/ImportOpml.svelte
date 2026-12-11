@@ -2,8 +2,9 @@
   import type { OpmlImportResult } from "@sendo-reader/core";
   import { useReader } from "../../lib/context";
   import { describeError } from "../../lib/errors";
+  import { ManageActions } from "../../lib/manage-actions";
 
-  const reader = useReader();
+  const actions = new ManageActions(useReader());
   let busy = $state(false);
   let result = $state<OpmlImportResult | null>(null);
   let message = $state<string | null>(null);
@@ -23,7 +24,7 @@
     message = null;
     result = null;
     try {
-      result = await reader.client.importOpml(await file.text());
+      result = await actions.importOpml(file);
     } catch (error) {
       message = describeError(error);
     } finally {
