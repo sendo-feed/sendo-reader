@@ -131,24 +131,29 @@
     busy = true;
     progress = "処理しています…";
     message = null;
-    const result = await actions.subscribe({
-      url: chosen,
-      folderId: folderId === "" ? null : folderId,
-      workspace: useDefault ? { useDefault: true } : (workspaceId ?? null),
-      sitemapPrefixes,
-    });
-    if (result.ok) {
+    try {
+      const result = await actions.subscribe({
+        url: chosen,
+        folderId: folderId === "" ? null : folderId,
+        workspace: useDefault ? { useDefault: true } : (workspaceId ?? null),
+        sitemapPrefixes,
+      });
+      if (!result.ok) {
+        const rejected = result.rejectedWorkspace;
+        if (rejected !== null) rejectedWorkspaceIds = [...rejectedWorkspaceIds, rejected];
+        message = describeError(result.error);
+        return;
+      }
       url = "";
       clearFound();
       chosenWorkspaceId = undefined;
       rejectedWorkspaceIds = [];
       if (active && result.feed !== null) onsubscribed(result.feed, result.outside);
-    } else {
-      const rejected = result.rejectedWorkspace;
-      if (rejected !== null) rejectedWorkspaceIds = [...rejectedWorkspaceIds, rejected];
-      message = describeError(result.error);
+    } catch (error) {
+      message = describeError(error);
+    } finally {
+      busy = false;
     }
-    busy = false;
   }
 </script>
 
