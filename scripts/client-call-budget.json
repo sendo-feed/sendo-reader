@@ -4,7 +4,6 @@
     "apps/web/src/components/SavedPages.svelte": 4,
     "apps/web/src/components/Sidebar.svelte": 2,
     "apps/web/src/components/SyncStatus.svelte": 1,
-    "apps/web/src/components/dashboard/IssuesContent.svelte": 6,
     "apps/web/src/components/manage/AddFeed.svelte": 5,
     "apps/web/src/components/manage/FeedName.svelte": 1,
     "apps/web/src/components/manage/Feeds.svelte": 11,
@@ -15,7 +14,6 @@
     "apps/web/src/components/settings/Discord.svelte": 3,
     "apps/web/src/components/settings/OfflineStorage.svelte": 1,
     "apps/web/src/routes/Add.svelte": 1,
-    "apps/web/src/routes/Dashboard.svelte": 8,
     "apps/web/src/routes/ManageTags.svelte": 6,
     "apps/web/src/routes/Settings.svelte": 1
   }
