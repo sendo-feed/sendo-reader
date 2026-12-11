@@ -1,18 +1,15 @@
 <script lang="ts">
   import {
-    ApiError,
     type Feed,
     type FeedCandidate,
     MAX_SITEMAP_PREFIXES,
-    type SubscriptionPreview,
     toSafeHttpUrl,
   } from "@sendo-reader/core";
   import { onDestroy, untrack } from "svelte";
+  import { AddFeedActions, type ListPagePreview } from "../../lib/add-feed";
   import { useReader } from "../../lib/context";
   import { describeError } from "../../lib/errors";
   import { formatCardDate } from "../../lib/format";
-
-  type ListPagePreview = Extract<SubscriptionPreview, { kind: "page" }>["page"];
 
   let {
     onsubscribed,
@@ -23,6 +20,8 @@
   } = $props();
 
   const reader = useReader();
+  /** 見つける・購読する操作（lib/add-feed.ts） */
+  const actions = new AddFeedActions(reader);
   const DEFAULT_WORKSPACE_OPTION = ":default";
   let active = true;
   onDestroy(() => {
@@ -94,28 +93,17 @@
     message = null;
     clearFound();
     try {
-      const found = await reader.client.discoverFeeds(target);
-      if (found.length > 0) {
-        candidates = found;
-        chosen = found[0]?.url ?? null;
-        return;
-      }
-      // フィードがなければ、sendo に記事の一覧のページとして読んでもらう（robots.txt と同じホストへの
-      // 順番を守るので、時間がかかることがある）
-      progress = "フィードが見つからないため、記事の一覧のページとして読んでいます…";
-      const preview = await reader.client.previewSubscription(target);
-      if (preview.kind === "feed") {
-        candidates = [preview.feed];
-        chosen = preview.feed.url;
+      // フィードがなければ、sendo に記事の一覧のページとして読んでもらう（時間がかかることがある）
+      const found = await actions.find(target, () => {
+        progress = "フィードが見つからないため、記事の一覧のページとして読んでいます…";
+      });
+      if (found.kind === "feeds") {
+        candidates = found.candidates;
+        chosen = found.candidates[0]?.url ?? null;
       } else {
-        listPage = preview.page;
-        // 区切りの候補があれば、区切りの方式を勧める（sendo の page-feed-sitemaps.md の 1）。途中で止めて
-        // 候補が空なら区切りでは購読できないので、別のホストのカードがあればカードの方式にする
-        const found = preview.page.sitemap;
-        method =
-          found !== null && (found.groups.length > 0 || preview.page.articles.length === 0)
-            ? "sitemap"
-            : "cards";
+        // 一覧のページの URL（リダイレクトのあと）ではなく、入れた URL をそのまま送る
+        listPage = found.page;
+        method = found.method;
         chosen = target;
       }
     } catch (error) {
@@ -143,44 +131,24 @@
     busy = true;
     progress = "処理しています…";
     message = null;
-    try {
-      const feed = await reader.client.subscribe(
-        chosen,
-        folderId === "" ? null : folderId,
-        useDefault ? { useDefault: true } : (workspaceId ?? null),
-        sitemapPrefixes,
-      );
+    const result = await actions.subscribe({
+      url: chosen,
+      folderId: folderId === "" ? null : folderId,
+      workspace: useDefault ? { useDefault: true } : (workspaceId ?? null),
+      sitemapPrefixes,
+    });
+    if (result.ok) {
       url = "";
       clearFound();
       chosenWorkspaceId = undefined;
       rejectedWorkspaceIds = [];
-      if (active && feed !== null) {
-        // 購読による読み直しの間も、利用者が選んだ範囲から判定する。
-        const scope = reader.workspaceIds;
-        const actual = feed.workspaceId;
-        onsubscribed(
-          feed,
-          scope !== undefined &&
-            actual !== undefined &&
-            (actual === null || !scope.includes(actual)),
-        );
-      }
-    } catch (error) {
-      if (
-        error instanceof ApiError &&
-        error.code === "workspace_not_found" &&
-        workspaceId !== undefined
-      ) {
-        rejectedWorkspaceIds = [...rejectedWorkspaceIds, workspaceId];
-        void reader.client.syncNow().catch(() => {});
-      }
-      if (error instanceof ApiError && error.kind === "cursor_invalid") {
-        void reader.client.syncNow().catch(() => {});
-      }
-      message = describeError(error);
-    } finally {
-      busy = false;
+      if (active && result.feed !== null) onsubscribed(result.feed, result.outside);
+    } else {
+      const rejected = result.rejectedWorkspace;
+      if (rejected !== null) rejectedWorkspaceIds = [...rejectedWorkspaceIds, rejected];
+      message = describeError(result.error);
     }
+    busy = false;
   }
 </script>
 

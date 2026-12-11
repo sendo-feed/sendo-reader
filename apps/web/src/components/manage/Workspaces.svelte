@@ -2,9 +2,11 @@
   import type { Workspace } from "@sendo-reader/core";
   import { useReader } from "../../lib/context";
   import { describeError } from "../../lib/errors";
+  import { ManageActions } from "../../lib/manage-actions";
   import Icon from "../Icon.svelte";
 
   const reader = useReader();
+  const actions = new ManageActions(reader);
   let editing = $state<Workspace | null | undefined>(undefined);
   let name = $state("");
   let confirming = $state(false);
@@ -33,8 +35,7 @@
     busy = true;
     message = "";
     try {
-      if (editing === null) await reader.client.createWorkspace(name);
-      else await reader.client.renameWorkspace(editing.id, name);
+      await actions.saveWorkspace(editing, name);
       editing = undefined;
     } catch (error) {
       message = describeError(error);
@@ -48,7 +49,7 @@
     busy = true;
     message = "";
     try {
-      await reader.client.deleteWorkspace(current.id);
+      await actions.deleteWorkspace(current);
       editing = undefined;
     } catch (error) {
       message = describeError(error);
@@ -63,7 +64,7 @@
     busy = true;
     message = "";
     try {
-      await reader.client.setDefaultWorkspace(current.id);
+      await actions.setDefaultWorkspace(current);
     } catch (error) {
       message = describeError(error);
     } finally {

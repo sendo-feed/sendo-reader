@@ -1,7 +1,4 @@
 {
   "limit": 800,
-  "files": {
-    "apps/web/src/components/Sidebar.svelte": 919,
-    "apps/web/src/components/manage/Feeds.svelte": 847
-  }
+  "files": {}
 }

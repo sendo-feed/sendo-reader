@@ -2,19 +2,14 @@
   import {
     BELL_WORDS_PROBLEMS,
     type Feed,
-    type FeedFetchTimes,
     type Folder,
-    feedBell,
-    feedBellChange,
-    feedBellWordsChange,
     feedName,
     parseBellWords,
   } from "@sendo-reader/core";
-  import { BellList } from "../../lib/bells.svelte";
   import { useReader } from "../../lib/context";
   import { describeError } from "../../lib/errors";
   import { formatArticleAge, formatDate, formatDateTime } from "../../lib/format";
-  import { notificationSuggestion } from "../../lib/notification-suggestion.svelte";
+  import { ManageFeeds } from "../../lib/manage-feeds.svelte";
   import { sitemapBaselineText } from "../../lib/sitemap-baseline";
   import { unsubscribeConfirmText } from "../../lib/unsubscribe";
   import Dialog from "../Dialog.svelte";
@@ -44,14 +39,14 @@
   let selectedId = $state<string | null>(null);
   let menuOpen = $state(false);
   let confirming = $state(false);
-  let fetchTimes = $state<FeedFetchTimes | null>(null);
-  let fetchTimesStatus = $state<"loading" | "ready" | "unavailable">("loading");
-  let latestArticleDates = $state.raw<Map<string, number> | null>(null);
-  /** 手元に見えるベル。押したら、手元の DB を読み直すまで見込みを出す（lib/bells.svelte.ts） */
-  const bellList = new BellList(reader.client);
+  /** 最新記事の日付、ベル、取得時刻の読み込みと、購読ごとの操作（lib/manage-feeds.svelte.ts） */
+  const manage = new ManageFeeds(reader);
+  manage.connect(() => (menuOpen ? selectedId : null));
+  const latestArticleDates = $derived(manage.latestArticleDates);
+  const fetchTimes = $derived(manage.fetchTimes);
+  const fetchTimesStatus = $derived(manage.fetchTimesStatus);
   /** 購読のベルの言葉の入力（打っている途中の値。sendo の上限を超えたら、その場で知らせる） */
   let wordsDraft = $state<{ feedId: string; value: string } | null>(null);
-  const userId = $derived(reader.user?.id);
   const selected = $derived(reader.feeds.find((feed) => feed.id === selectedId));
   const term = $derived(query.trim().toLowerCase());
   const matches = $derived(
@@ -61,7 +56,7 @@
   );
   const groups = $derived(
     oldestFirst
-      ? [{ id: null, name: "Feeds", folder: null, feeds: [...matches].sort(compareLatestArticles) }]
+      ? [{ id: null, name: "Feeds", folder: null, feeds: manage.oldestFirst(matches) }]
       : [
           ...reader.folders.map((folder) => ({
             id: folder.id,
@@ -82,50 +77,6 @@
     if (selected === undefined) menuOpen = false;
   });
 
-  $effect(() => {
-    latestArticleDates = null;
-    if (userId === undefined) return;
-    let active = true;
-    let lastRead = 0;
-    function readLatestArticles() {
-      const read = ++lastRead;
-      void reader.client
-        .listLatestArticleDates()
-        .then((dates) => {
-          if (active && read === lastRead) latestArticleDates = dates;
-        })
-        .catch(() => {});
-    }
-    const off = reader.client.onChange((tables) => {
-      if (tables.has("articles") || tables.has("feeds")) readLatestArticles();
-    });
-    readLatestArticles();
-    return () => {
-      active = false;
-      off();
-    };
-  });
-
-  $effect(() => {
-    if (userId === undefined) return;
-    return bellList.watch();
-  });
-
-  /** ベルが付いているか（購読だけでも、購読 AND 言葉でも） */
-  function hasBell(feed: Feed): boolean {
-    return bellList.bells.some((bell) => bell.feedId === feed.id);
-  }
-
-  /** 出している購読のベル（core の feedBell）の言葉。購読だけのベルなら空 */
-  function bellWords(feed: Feed): string {
-    return feedBell(bellList.bells, feed.id)?.words ?? "";
-  }
-
-  /** 同じ購読に、出しているベルのほかにもベルがあるか（ほかのクライアントで付けたものなど） */
-  function hasOtherBells(feed: Feed): boolean {
-    return bellList.bells.filter((bell) => bell.feedId === feed.id).length > 1;
-  }
-
   /** 打っている言葉が sendo の上限を超えていれば、その理由（空は購読だけのベルなので通す） */
   const wordsProblem = $derived.by(() => {
     if (wordsDraft === null || wordsDraft.feedId !== selectedId) return null;
@@ -133,64 +84,36 @@
     return typeof parsed === "string" && parsed !== "empty" ? parsed : null;
   });
 
-  /**
-   * ベルを付け外しする。押したらすぐ出し、手元の DB への書き込みはそのあとに待つ。sendo へは同期で
-   * 送る（断られたら、同期のあとに手元の DB が戻り、読み直した表示も戻る）。付けたら、この端末で
-   * 通知を受けていなければ勧める（docs/decisions/notifications.md の 1。ベルの操作は待たせない）。
-   * 確かめている間にもう一度押して外したら、勧めない
-   */
+  /** ベルを付け外しする。押したらすぐ出す（書けなければ失敗の文を出す） */
   async function toggleBell(feed: Feed) {
-    const on = !hasBell(feed);
     message = null;
     try {
-      await bellList.change(
-        (bells) => feedBellChange(bells, feed.id, on),
-        () => reader.client.setFeedBell(feed.id, on),
-      );
-      if (on) void notificationSuggestion.offer(() => hasBell(feed));
+      await manage.toggleBell(feed.id);
     } catch (error) {
       message = describeError(error);
     }
   }
 
-  /**
-   * 出している購読のベルを、その言葉の購読 AND 言葉のベルにする（空なら購読だけのベル）。sendo の
-   * 上限を超える言葉は積まない（理由は入力の下に出している）。もうその組なら（大文字と小文字だけ
-   * 違うなど）積まず、入力を保存している形に戻す
-   */
+  /** 言葉を決める。積まなかったときは、入力を保存している形に戻す */
   async function setBellWords(feed: Feed, field: HTMLInputElement) {
-    const input = field.value;
-    const parsed = parseBellWords(input);
+    const parsed = parseBellWords(field.value);
     if (typeof parsed === "string" && parsed !== "empty") return;
-    const words = parsed === "empty" ? null : parsed;
     message = null;
-    const { remove, add } = feedBellWordsChange(bellList.bells, feed.id, words);
-    if (remove.length === 0 && add === undefined) {
-      field.value = bellWords(feed);
-      wordsDraft = null;
-      return;
-    }
     try {
-      await bellList.change(
-        (bells) => feedBellWordsChange(bells, feed.id, words),
-        () => reader.client.setFeedBellWords(feed.id, input),
-      );
-      wordsDraft = null;
+      const result = await manage.setBellWords(feed.id, field.value);
+      if (result === "unchanged") field.value = manage.bellWords(feed.id);
+      if (result !== "invalid") wordsDraft = null;
     } catch (error) {
       message = describeError(error);
     }
   }
 
-  /**
-   * 購読に自動のタグを付けないを切り替える（sendo の docs/decisions/auto-tagging.md の 9）。手元に
-   * すぐ反映し、sendo へは同期で送る。記事のタグは sendo が外す・付け直し、同期で届く。積めなければ
-   * チェックを戻す
-   */
+  /** 自動のタグを付けないを切り替える。積めなければチェックを戻す */
   async function setAutoTagging(feed: Feed, field: HTMLInputElement) {
     const skip = field.checked;
     message = null;
     try {
-      await reader.client.setFeedAutoTagging(feed.id, !skip);
+      await manage.setAutoTagging(feed.id, !skip);
     } catch (error) {
       field.checked = !skip;
       message = describeError(error);
@@ -204,42 +127,12 @@
     event.currentTarget.blur();
   }
 
-  $effect(() => {
-    const feedId = selectedId;
-    fetchTimes = null;
-    fetchTimesStatus = "loading";
-    if (!menuOpen || feedId === null || userId === undefined) return;
-    let active = true;
-    void (async () => {
-      try {
-        const cached = await reader.client.getFeedFetchTimes(feedId);
-        if (!active) return;
-        fetchTimes = cached;
-        const latest = await reader.client.refreshFeedFetchTimes(feedId);
-        if (!active) return;
-        if (latest !== null) fetchTimes = latest;
-        fetchTimesStatus = latest === null ? "unavailable" : "ready";
-      } catch {
-        if (active) fetchTimesStatus = "unavailable";
-      }
-    })();
-    return () => {
-      active = false;
-    };
-  });
-
   function hostOf(feed: Feed): string {
     try {
       return new URL(feed.url).host;
     } catch {
       return feed.url;
     }
-  }
-
-  function compareLatestArticles(a: Feed, b: Feed): number {
-    const first = latestArticleDates?.get(a.id) ?? Infinity;
-    const second = latestArticleDates?.get(b.id) ?? Infinity;
-    return first === second ? 0 : first - second;
   }
 
   function toggle(id: string) {
@@ -266,7 +159,7 @@
     const value = (event.currentTarget as HTMLSelectElement).value;
     message = null;
     try {
-      await reader.client.moveFeed(feed.id, value === "" ? null : value);
+      await manage.moveToFolder(feed.id, value === "" ? null : value);
       collapsed = collapsed.filter((id) => id !== value);
       notice = "フォルダを変更しました。";
       menuOpen = false;
@@ -279,12 +172,7 @@
     moving = true;
     message = null;
     try {
-      if (feed.subscriptionId === undefined) return;
-      await reader.client.moveFeedToWorkspace(
-        feed.id,
-        feed.subscriptionId,
-        workspaceDestination || null,
-      );
+      if (!(await manage.moveToWorkspace(feed, workspaceDestination || null))) return;
       menuOpen = false;
       notice = "購読のワークスペースを変更しました。";
     } catch (error) {
@@ -298,7 +186,7 @@
     if (selected === undefined) return;
     message = null;
     try {
-      await reader.client.unsubscribe(selected.id);
+      await manage.unsubscribe(selected.id);
       menuOpen = false;
       notice = "購読をやめました。";
     } catch (error) {
@@ -385,7 +273,7 @@
           <div id={groupContentsId} hidden={closed}>
             <ul>
               {#each group.feeds as feed (feed.id)}
-                {@const belled = hasBell(feed)}
+                {@const belled = manage.hasBell(feed.id)}
                 <li class="feed-row">
                   <span class="avatar" aria-hidden="true">
                     <RemoteImage src={feed.iconUrl}>
@@ -513,7 +401,7 @@
         {/if}
       {/if}
       {@const feed = selected}
-      {@const belled = hasBell(feed)}
+      {@const belled = manage.hasBell(feed.id)}
       <section class="notifications" aria-labelledby="feed-notifications">
         <h3 id="feed-notifications">Notifications</h3>
         <label class="notify">
@@ -527,7 +415,7 @@
             type="text"
             autocomplete="off"
             enterkeyhint="done"
-            value={wordsDraft?.feedId === feed.id ? wordsDraft.value : bellWords(feed)}
+            value={wordsDraft?.feedId === feed.id ? wordsDraft.value : manage.bellWords(feed.id)}
             aria-invalid={wordsProblem !== null}
             aria-describedby="feed-bell-words-note"
             oninput={(event) =>
@@ -538,7 +426,7 @@
           <p id="feed-bell-words-note" class="words-note">
             スペースで区切ると、すべての言葉を含む記事だけを知らせます。空のときは、新しい記事をすべて知らせます。
           </p>
-          {#if hasOtherBells(feed)}
+          {#if manage.hasOtherBells(feed.id)}
             <p class="words-note">
               このフィードには、ほかにもベルがあります。Settings の Notifications で見られます。
             </p>

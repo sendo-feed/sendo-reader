@@ -3,6 +3,7 @@
   import { untrack } from "svelte";
   import { useReader } from "../../lib/context";
   import { describeError } from "../../lib/errors";
+  import { ManageActions } from "../../lib/manage-actions";
 
   let {
     folder,
@@ -16,7 +17,7 @@
     oncreated?: (id: string) => void;
   } = $props();
 
-  const reader = useReader();
+  const actions = new ManageActions(useReader());
   // 窓を開いたときだけ写す。同期で届く変更で、入力中の名前を上書きしない
   let name = $state(untrack(() => folder?.name ?? ""));
   let confirming = $state(false);
@@ -28,14 +29,9 @@
     busy = true;
     message = null;
     try {
-      if (folder === null) {
-        const scope = reader.workspaceIds;
-        const userId = reader.user?.id;
-        const id = await reader.client.createFolder(name);
-        if (scope === reader.workspaceIds && userId === reader.user?.id) oncreated?.(id);
-      } else {
-        await reader.client.renameFolder(folder.id, name);
-      }
+      // 作っている間に範囲かユーザーが替わったら、作ったフォルダを開いて見せない
+      const created = await actions.saveFolder(folder, name);
+      if (created !== null) oncreated?.(created);
       oncomplete(`「${name.trim()}」を保存しました。`);
     } catch (error) {
       message = describeError(error);
@@ -49,7 +45,7 @@
     busy = true;
     message = null;
     try {
-      await reader.client.deleteFolder(folder.id);
+      await actions.deleteFolder(folder);
       oncomplete("フォルダを削除しました。購読はそのまま続きます。");
     } catch (error) {
       message = describeError(error);

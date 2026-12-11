@@ -1,16 +1,16 @@
 <script lang="ts">
   import { type Feed, feedName } from "@sendo-reader/core";
-  import { untrack } from "svelte";
   import { account } from "../lib/account";
   import { AdminEntry, showsAdminEntry } from "../lib/admin-entry.svelte";
   import { useReader } from "../lib/context";
-  import { type DashboardScope, resolveScope, scopeKey } from "../lib/dashboard-scope";
   import { issuesMarkLabel } from "../lib/issues-mark.svelte";
   import type { ListProgress } from "../lib/list.svelte";
   import { prefs } from "../lib/prefs.svelte";
   import { handleLink, router, type View, viewHref } from "../lib/router.svelte";
+  import { SidebarMark } from "../lib/sidebar-mark.svelte";
   import Icon, { type IconName } from "./Icon.svelte";
   import RemoteImage from "./RemoteImage.svelte";
+  import SidebarProgress from "./SidebarProgress.svelte";
   import SyncStatus from "./SyncStatus.svelte";
   import WorkspaceSelector from "./WorkspaceSelector.svelte";
 
@@ -44,68 +44,11 @@
   });
 
   /**
-   * Dashboard の入口の印（docs/decisions/dashboard-issues.md の 7）。読む時機をここで知らせ、印は答えを待たずに
-   * 足す。範囲は Dashboard と同じ（同期で手元の一覧を読み直している間は前の範囲のまま）
+   * Dashboard の入口の印（docs/decisions/dashboard-issues.md の 7）。読むきっかけは lib/sidebar-mark.svelte.ts
+   * （SidebarMark）が持ち、印は答えを待たずに足す
    */
-  const issuesMark = reader.issuesMark;
-  let markScope = $state.raw<DashboardScope | null>(null);
-  /** markScope を決めたときのユーザー。替わったら、前のユーザーの範囲を keep で残さない */
-  let markScopeUser: string | null = null;
-  $effect(() => {
-    const user = userId;
-    const next = resolveScope({
-      selected: reader.workspaceIds,
-      inherited: reader.workspaceSelectionInherited,
-      ready: reader.workspaceDataReady,
-      workspaces: reader.workspaces,
-    });
-    untrack(() => {
-      const resolved = next === "keep" ? (markScopeUser === user ? markScope : null) : next;
-      markScopeUser = user;
-      if (scopeKey(resolved) !== scopeKey(markScope)) markScope = resolved;
-    });
-  });
-  // 範囲かユーザーが替わったら、印を消して読み直す。読まない範囲（0 件選択など）では、印を出さない
-  $effect(() => {
-    const current = markScope;
-    const user = userId;
-    untrack(() =>
-      issuesMark.setRequest(
-        user !== null && current !== null && (current.kind === "all" || current.kind === "ids")
-          ? { key: JSON.stringify([user, scopeKey(current)]), userId: user, scope: current }
-          : null,
-      ),
-    );
-  });
-  // 購読を移す操作かやめる操作が残っている間は読まず、送り終えたら読む（Dashboard と同じ確かめ方）
-  let markPendingCheck = 0;
-  $effect(() => {
-    void reader.articlesVersion;
-    void reader.status?.pending;
-    void reader.status?.syncing;
-    if (userId === null) return;
-    const check = ++markPendingCheck;
-    reader.client.hasPendingScopeChanges().then(
-      (pending) => {
-        if (check === markPendingCheck) issuesMark.setPending(pending);
-      },
-      () => {
-        // 確かめられない（版の違うタブなど）ときは、読む（読めなければ印を出さない）
-        if (check === markPendingCheck) issuesMark.setPending(false);
-      },
-    );
-  });
-  // 画面が前に戻ったとき（前に読み始めてから 15 分以上たっていれば読む）。online と一定の間隔では読まない
-  $effect(() => {
-    const onVisible = () => {
-      if (document.visibilityState === "visible") issuesMark.visible();
-    };
-    document.addEventListener("visibilitychange", onVisible);
-    return () => document.removeEventListener("visibilitychange", onVisible);
-  });
-  // ログアウトとユーザーの切り替えで、手元を消したら印も消す
-  $effect(() => reader.client.onCleared(() => issuesMark.discard()));
-  const mark = $derived(issuesMark.mark);
+  new SidebarMark(reader).connect();
+  const mark = $derived(reader.issuesMark.mark);
 
   export async function focusAfterOpening(isOpen: () => boolean) {
     const element = nav;
@@ -275,45 +218,12 @@
     </a>
   </div>
 
-  <button
-    type="button"
-    class="today"
-    disabled={progress === null}
-    aria-label={progress === null
-      ? `${reader.unread.total} unread`
-      : `${reader.unread.total} unread. Progress ${progress.percent}%`}
-    title="Progress"
-    onclick={onprogress}
-  >
-    {#if progress !== null}
-      <svg class="gauge" viewBox="0 0 36 36" aria-hidden="true">
-        <circle class="track" cx="18" cy="18" r="15.9155" />
-        {#if progress.percent > 0}
-          <circle
-            class="bar"
-            cx="18"
-            cy="18"
-            r="15.9155"
-            stroke-dasharray={`${progress.percent} 100`}
-          />
-        {/if}
-      </svg>
-      <span class="percent">{progress.percent}<small>%</small></span>
-    {:else}
-      <span class="progress-icon"><Icon name="inbox" /></span>
-    {/if}
-    <span class="numbers">
-      <strong>{reader.unread.total}</strong>
-      <span>unread</span>
-      {#if progress !== null}
-        <span class="done">
-          {progress.remaining === 0 && progress.done === 0
-            ? "この一覧に未読はありません"
-            : `この一覧で ${progress.done} 件読みました`}
-        </span>
-      {/if}
-    </span>
-  </button>
+  <SidebarProgress
+    {progress}
+    total={reader.unread.total}
+    compact={prefs.value.sidebarCollapsed}
+    {onprogress}
+  />
 
   <div class="scroll">
     {#if reader.workspacesAvailable || reader.workspaceIds !== undefined}
@@ -498,8 +408,7 @@
   }
 
   .sidebar-toggle,
-  .folder-icon,
-  .progress-icon {
+  .folder-icon {
     display: none;
   }
 
@@ -525,76 +434,6 @@
     padding: 0;
     justify-content: center;
     color: var(--muted);
-  }
-
-  /* 未読の数と、今日の進み具合の輪 */
-  .today {
-    position: relative;
-    display: flex;
-    align-items: center;
-    gap: 0.75rem;
-    margin: 0 0.5rem 0.75rem;
-    padding: 0.625rem 0.75rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    background: var(--raised);
-    text-align: start;
-  }
-
-  .today:disabled {
-    opacity: 1;
-  }
-
-  .gauge {
-    flex: none;
-    width: 3rem;
-    height: 3rem;
-    transform: rotate(-90deg);
-    fill: none;
-    stroke-width: 3.5;
-  }
-
-  .track {
-    stroke: var(--hover);
-  }
-
-  .bar {
-    stroke: var(--accent);
-    stroke-linecap: round;
-    transition: stroke-dasharray 0.3s ease-out;
-  }
-
-  .percent {
-    position: absolute;
-    left: 0.75rem;
-    width: 3rem;
-    font-size: 0.75rem;
-    font-weight: 700;
-    font-variant-numeric: tabular-nums;
-    text-align: center;
-  }
-
-  .percent small {
-    font-size: 0.5625rem;
-  }
-
-  .numbers {
-    min-width: 0;
-    color: var(--muted);
-    font-size: 0.8125rem;
-    line-height: 1.35;
-  }
-
-  .numbers strong {
-    color: var(--text);
-    font-size: 1.375rem;
-    font-variant-numeric: tabular-nums;
-    line-height: 1.1;
-  }
-
-  .done {
-    display: block;
-    font-size: 0.75rem;
   }
 
   .scroll {
@@ -829,8 +668,7 @@
     /* 名前と件数は、アイコンだけのときも読み上げられるように残す */
     .compact .name,
     .compact .badge,
-    .compact .count,
-    .compact .numbers {
+    .compact .count {
       position: absolute;
       width: 1px;
       height: 1px;
@@ -858,8 +696,7 @@
       line-height: 1rem;
     }
 
-    .compact .folder-icon,
-    .compact .progress-icon {
+    .compact .folder-icon {
       display: flex;
     }
 
@@ -894,22 +731,6 @@
 
     .compact .section-toggle .label {
       display: none;
-    }
-
-    .compact .today {
-      justify-content: center;
-      height: 3rem;
-      padding: 0;
-    }
-
-    .compact .gauge {
-      width: 2.25rem;
-      height: 2.25rem;
-    }
-
-    .compact .percent {
-      left: 0;
-      width: 100%;
     }
 
     .compact .account {
