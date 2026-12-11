@@ -1,7 +1,7 @@
 # コンテナ版
 
 - 状態：提案中
-- 関連：[UI とツール](ui.md)（4。配信と中継、手元の開発）、[記事の中の埋め込み](embeds.md)（3。隔離フレームの配り方と設定）、[ローカルファースト](local-first.md)（6 のログイン、「記事の本文」、「ページの守り」）、[アカウントの画面](account.md)（5 の OAuth の許可の画面）、[通知](notifications.md)（1 の Web Push の有無）、[プッシュの受信と、押したとき](push-receive.md)（1 の `sw.js`）、[System の画面](system.md)（3 の状態の通知）、sendo の[テックスタック](https://github.com/sendo-feed/sendo/blob/main/docs/decisions/tech-stack.md)（2）・[コンテナ版](https://github.com/sendo-feed/sendo/blob/main/docs/decisions/container.md)（13 の自動の更新）・[MCP サーバー](https://github.com/sendo-feed/sendo/blob/main/docs/decisions/mcp.md)（3・4）
+- 関連：[UI とツール](ui.md)（4。配信と中継、手元の開発）、[記事の中の埋め込み](embeds.md)（3。隔離フレームの配り方と設定）、[ローカルファースト](local-first.md)（6 のログイン、「記事の本文」、「ページの守り」）、[アカウントの画面](account.md)（5 の OAuth の許可の画面）、[通知](notifications.md)（1 の Web Push の有無）、[プッシュの受信と、押したとき](push-receive.md)（1 の `sw.js`）、[System の画面](system.md)（3 の状態の通知）、sendo の[テックスタック](https://github.com/sendo-feed/sendo/blob/main/docs/decisions/tech-stack.md)（2）・[コンテナ版](https://github.com/sendo-feed/sendo/blob/main/docs/decisions/container.md)（13 の自動の更新）・[MCP サーバー](https://github.com/sendo-feed/sendo/blob/main/docs/decisions/mcp.md)（3・4）・[API の版](https://github.com/sendo-feed/sendo/blob/main/docs/decisions/api-version.md)（3、6、8）
 
 sendo-reader は、[sendo のコンテナ版](https://github.com/sendo-feed/sendo/blob/main/docs/decisions/container.md)と並べて、コンテナだけで動かす。reader が公式の画面と中継を提供し、ログインや MCP の OAuth の許可も同じオリジンで扱う。
 
@@ -50,13 +50,15 @@ sendo-reader は、[sendo のコンテナ版](https://github.com/sendo-feed/send
    - Web Push は、`GET /api/v1/push` の `available` が true のとき、この端末で受ける操作を出す。設定を外して `available` が false になっても、この端末の登録が残っていれば、使えないことと、切る操作を出す（[通知](notifications.md)の 1〜3）
    - Service Worker に残った古い版の画面が `GET /api/v1/features` を呼んで 404 を受けたときは、全文の取得の操作を出さずに動き続ける。現行の画面への切り替えは[UI とツール](ui.md)の 5 に従う
 9. **テストは Node で動かす。** 中継するパスの振り分け、中継（ヘッダー、`Set-Cookie`、リダイレクト、ストリーム、WebSocket の Upgrade）、静的なファイルのヘッダー、隔離フレームのオリジン（`EMBED_ORIGIN`）を設定したときの値の確かめ・振り分け・書き換えと、前の名前の `X_EMBED_ORIGIN` だけに値があるときに、未設定と同じに動くことを、偽の sendo を相手に Vitest で確かめる。CI では、PR でイメージが作れて動くことを確かめ、`main` に入ったらイメージを出す（sendo と同じ形）。
-10. **sendo-reader は、同じかそれより新しい sendo とだけ組み合わせる。古い sendo との互換は持たない。**
+10. **sendo-reader は、同じかそれより新しい sendo とだけ組み合わせる。古い sendo との互換は持たない。版が合わない組み合わせは、見つけて知らせる。**
     - 推奨の手順では、sendo を先に上げる。手で上げるときは、`compose.yaml` で reader が sendo の healthy を待つ（1）。自動の更新の例は、sendo のあとに sendo-reader を上げ、片方を上げられないときはもう片方も上げない（sendo の[コンテナ版](https://github.com/sendo-feed/sendo/blob/main/docs/decisions/container.md)の 13）
-    - 手順の外の組み合わせ（sendo だけを固定したなど）は支えない。そのとき、画面は失敗を出すことがあり、手当てはしない
-    - 推奨の手順の中でも、sendo-reader のイメージが sendo のイメージより先に出ている間（sendo の `main` のイメージのビルドが遅れた、落ちた）に手で `docker compose pull` すると、新しい sendo-reader と古い sendo になる。この間の組み合わせも支えない。手当てはせず、sendo の新しいイメージが出たあとの次の更新で直る
-    - 決定にもコードにも、古い sendo が相手のときの決まりと分岐を持たない
+    - 手順の外の組み合わせ（sendo だけを固定したなど）は支えない。古い sendo に合わせて動かす手当てはしないが、sendo が版の合わないリクエストを断る（sendo の[API の版](https://github.com/sendo-feed/sendo/blob/main/docs/decisions/api-version.md)の 3）ので、画面は操作キューと同期を止めて操作を残し、「sendo を新しくしてください」と知らせる（[ローカルファースト](local-first.md)の 7）。sendo を上げれば、残した操作から続きが送られる
+    - 推奨の手順の中でも、sendo-reader のイメージが sendo のイメージより先に出ている間（sendo の `main` のイメージのビルドが遅れた、落ちた）に手で `docker compose pull` すると、新しい sendo-reader と古い sendo になる。この間の組み合わせも支えない。上と同じく、止めて残して知らせ、sendo の新しいイメージが出たあとの次の更新で直る
+    - 決定にもコードにも、古い sendo に合わせて動かす決まりと分岐（古い形で送る、古い形の応答を読む）を持たない。持つのは、版が合わないと断られたときに止めて知らせる決まり（[ローカルファースト](local-first.md)の 7）だけで、これは相手の sendo の版によらず同じに動く
+    - sendo の版の決まり（sendo の[API の版](https://github.com/sendo-feed/sendo/blob/main/docs/decisions/api-version.md)）より前の sendo は、版のヘッダーを読まずに処理するので、組み合わさっても見つけられない（sendo の[API の版](https://github.com/sendo-feed/sendo/blob/main/docs/decisions/api-version.md)の 8）。この組み合わせでは、画面は失敗を出すことがあり、手当てはしない
     - 次のものは、この決まりに当たらず、残す
       - 逆の向き：古い版の sendo-reader と新しい sendo の組み合わせ。ブラウザに残った古い版の画面（Service Worker。8 の最後の項目、[UI とツール](ui.md)の 5）と、自動の更新の例で新しい sendo-reader が healthy にならず前のイメージに戻したときの、古い sendo-reader のコンテナ（sendo の[コンテナ版](https://github.com/sendo-feed/sendo/blob/main/docs/decisions/container.md)の 13）
+        - 互換を持つのは sendo の側で、互換を消すときは、sendo が受け入れる最も古い画面の版を上げる（sendo の[API の版](https://github.com/sendo-feed/sendo/blob/main/docs/decisions/api-version.md)の 6）。そのあとは、古い版の sendo-reader のリクエストは断られる。ブラウザに残った古い画面は、新しい版に読み込み直せば直る。前のイメージに戻したコンテナは、「sendo-reader を新しくしてください」と知らせる（[ローカルファースト](local-first.md)の 7）
       - 手元の DB に残った、前の版の sendo から受けた行（値が null の列など）の読み方。手元の DB のスキーマは足すだけ（[ローカルファースト](local-first.md)）なので、残った行はこれからも読む
       - 設定によって有無が分かれる機能の扱い（8）。sendo の版ではなく、設定の違い
 
@@ -91,6 +93,7 @@ sendo-reader は、[sendo のコンテナ版](https://github.com/sendo-feed/send
 - **同じかそれより新しい sendo とだけ組み合わせる**
   - 推奨の手順では sendo を先に上げるので、ふつうは新しい sendo-reader が古い sendo と組み合わさらない。手で上げるときは、`compose.yaml` で sendo-reader が sendo の healthy を待つ。自動の更新の例は、sendo のあとに sendo-reader を上げ、片方を上げられないときはもう片方も上げない（sendo の[コンテナ版](https://github.com/sendo-feed/sendo/blob/main/docs/decisions/container.md)の 13）
   - 組み合わさるのは、手順の外と、sendo-reader のイメージが sendo のイメージより先に出ている間に手で上げたときだけ。後者は、sendo のイメージが出れば次の更新で直る間のことなので、支えない側に入れる
+  - 支えない組み合わせでも、黙って失敗させたり、操作を捨てさせたりはしない。版が合わないことを見つけて止めれば、操作は残り、何を上げればよいかも伝えられる。止めて知らせる決まりは、相手の sendo の版によらず 1 つなので、互換の分岐のように 2 つの形を保たずに済む
   - 互換の分岐は、決定にもコードにも、2 つの形を持たせる。ふつうの手順では起きない組み合わせのために、決まりを読み、テストで確かめ続けることになる
   - 逆の向き（古い版の sendo-reader と新しい sendo）は、推奨の手順でも起きる。sendo を先に上げても、ブラウザの画面は読み込み直すまで古い版のまま残り（[UI とツール](ui.md)の 5）、自動の更新の例は新しい sendo-reader が healthy にならなければ前のイメージに戻すため（sendo の[コンテナ版](https://github.com/sendo-feed/sendo/blob/main/docs/decisions/container.md)の 13）
   - 手元の DB に残った行は、前の版の sendo から受けたものでも、消さずに読み続ける。手元の DB のスキーマは足すだけで、同期し直させずに使い続けるため
@@ -108,6 +111,7 @@ sendo-reader は、[sendo のコンテナ版](https://github.com/sendo-feed/send
 - **中継するパスを、`/` 以外は全部 sendo にする、ページの移動かどうかで分ける**：上の「許す一覧で中継する」の理由で採らない。
 - **機能一覧 API を読んで表示や操作を切り替える。** 機能の有無をまとめて判断できる。翻訳と Discord の画面には、一覧に加えて記事ごとの翻訳状態と Discord の連携状態が要るため、問い合わせと状態の管理が増える。
 - **古い sendo との互換を持ち続ける**：sendo だけを固定した人も、新しい sendo-reader を使える。ただ、決まりとコードが 2 つの形を持ち、ふつうの手順では起きない組み合わせのために、両方の形を確かめ続けることになる。
+- **支えない組み合わせを見つけず、失敗のまま受け入れる**：作りは小さいが、画面は黙って失敗し、sendo が受け付けなかったとみなした操作は捨てられる。何を上げればよいかも分からない。
 
 ## 見直す条件
 
@@ -117,4 +121,4 @@ sendo-reader は、[sendo のコンテナ版](https://github.com/sendo-feed/send
 - サーバーを持たない人にも使ってもらう必要が出たとき（sendo の[テックスタック](https://github.com/sendo-feed/sendo/blob/main/docs/decisions/tech-stack.md)の見直す条件と一緒に）。
 - ネイティブ（Capacitor）で包むとき。アプリがどのオリジンを呼ぶかを決め直す。アプリは sendo と別に上がるので、10 の組み合わせの決まりも決め直す。
 - sendo を先に上げない手順を勧めることになったとき（自動の更新の順を変える、sendo-reader を sendo と別に配るなど）。10 を見直す。
-- sendo の版を確かめて、古い sendo と組み合わさったことを知らせる仕組みを作るとき。10 の、イメージが先に出ている間の扱いを見直す。
+- 版が合わないと知らせても、sendo をすぐ上げられず、長く同期が止まったままになる使い方（sendo だけを固定したいなど）が出たとき。10 の、古い sendo との互換を持たない決まりを見直す。
