@@ -5,7 +5,7 @@ import {
   compareArticles,
 } from "@sendo-reader/core";
 import type { ReaderClient } from "@sendo-reader/core/web";
-import { WriteGuard, type WrittenFields } from "../article/write-guard";
+import { WriteGuard, type WrittenFields } from "./write-guard";
 
 const PAGE = 50;
 
@@ -68,7 +68,7 @@ export class ArticleListState {
   /** キーボードで選んでいる記事（開いてはいない） */
   cursorId = $state<string | null>(null);
   /**
-   * 楽観的な更新と読み直しの順番の見張り（./write-guard.ts）。記事の画面（./open-article.ts）も、同じ記事を
+   * 楽観的な更新と読み直しの順番の見張り（./write-guard.ts）。記事の画面（../article/open-article.ts）も、同じ記事を
    * 書き換えるので同じものを使う
    */
   readonly guard = new WriteGuard();

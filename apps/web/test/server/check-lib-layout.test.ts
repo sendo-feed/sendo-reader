@@ -70,6 +70,12 @@ describe("scripts/check-lib-layout.mjs", () => {
     expect(result.stderr).toContain(`${LIB}/shortcuts.ts: 直下に置いてよいファイルではない`);
   });
 
+  it("直下の隠しファイル（.DS_Store など）は見ない", () => {
+    const root = copied();
+    writeFileSync(join(root, LIB, ".DS_Store"), "");
+    expect(check(root)).toEqual({ status: 0, stderr: "" });
+  });
+
   it("ディレクトリの中にファイルを足すのは通る", () => {
     const root = copied();
     writeFileSync(join(root, LIB, "article/new-controller.svelte.ts"), "export {};\n");

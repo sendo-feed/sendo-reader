@@ -8,7 +8,8 @@
 // - ディレクトリごとに、AGENTS.md の地図に 1 行を書く（`apps/web/src/lib/<ディレクトリ>/` を挙げる）
 //
 // 確かめ方（ファイルシステムを読む。git が追っていない、足したばかりのファイルも落とす）：
-// - lib/ の直下のファイルのうち、ROOT_FILES にないものがあれば落とす（拡張子によらない）
+// - lib/ の直下のファイルのうち、ROOT_FILES にないものがあれば落とす（拡張子によらない）。名前が「.」で始まるもの
+//   （.DS_Store など、OS や道具が置く隠しファイル）は見ない
 // - lib/ の直下のディレクトリのうち、DIRECTORIES にないものがあれば落とす（足すなら、AGENTS.md の地図に 1 行足し、
 //   ここにも足す）
 // - ROOT_FILES のファイルか DIRECTORIES のディレクトリがなければ落とす（名前を変えたり消したりしたら、ここも直す）
@@ -83,9 +84,9 @@ function check(root) {
   const lib = join(root, LIB);
   if (!existsSync(lib)) return [`${LIB}: ディレクトリがない（場所を変えたら、LIB も直す）`];
   const problems = [];
-  const entries = readdirSync(lib, { withFileTypes: true }).sort((a, b) =>
-    a.name < b.name ? -1 : a.name > b.name ? 1 : 0,
-  );
+  const entries = readdirSync(lib, { withFileTypes: true })
+    .filter((entry) => !entry.name.startsWith("."))
+    .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   const names = new Set(entries.map((entry) => entry.name));
   for (const entry of entries) {
     if (entry.isDirectory()) {
