@@ -138,8 +138,9 @@ describe("1 つのタブ", () => {
   test("候補への操作は、タグにする操作が成功したときだけ、送り終えたあとに同期を頼む", async () => {
     const { server, open, signIn } = world();
     server.subscribe({ url: "https://example.com/feed.xml" });
-    const { client } = open();
-    await signIn({ client } as Tab);
+    const tab = open();
+    const { client } = tab;
+    await signIn(tab);
     await client.syncNow();
     const syncs = () => server.requests.filter((r) => r.startsWith("GET /sync")).length;
     const before = syncs();
@@ -182,8 +183,9 @@ describe("1 つのタブ", () => {
   test("名前と説明を打ってタグを作ったら、作れたときだけ（201 でも 200 でも）同期を頼む", async () => {
     const { server, open, signIn } = world();
     server.subscribe({ url: "https://example.com/feed.xml" });
-    const { client } = open();
-    await signIn({ client } as Tab);
+    const tab = open();
+    const { client } = tab;
+    await signIn(tab);
     await client.syncNow();
     const syncs = () => server.requests.filter((r) => r.startsWith("GET /sync")).length;
 
@@ -217,8 +219,9 @@ describe("1 つのタブ", () => {
     const { server, open, signIn } = world();
     server.subscribe({ url: "https://example.com/feed.xml" });
     const go = server.addTag("Go");
-    const { client } = open();
-    await signIn({ client } as Tab);
+    const tab = open();
+    const { client } = tab;
+    await signIn(tab);
     await client.syncNow();
     expect((await client.listTags()).map((t) => t.id)).toEqual([go.id]);
     const syncs = () => server.requests.filter((r) => r.startsWith("GET /sync")).length;
@@ -249,6 +252,48 @@ describe("1 つのタブ", () => {
     expect(error.code).toBe("injected");
     const empty = await client.createFolder("   ").catch((e: unknown) => e);
     expect(empty).toBeInstanceOf(Error);
+  });
+
+  test.each(["fetchArticleContent", "fetchTranslatedContent"] as const)(
+    "記事を開いたときの本文（%s）が版で断られたら、同期と同じく止めた向きを出す（docs/decisions/local-first.md の 7）",
+    async (method) => {
+      const { server, open, signIn } = world();
+      const feed = server.subscribe({ url: "https://example.com/feed.xml" });
+      const article = server.deliver(feed.id, { summary: "要約" });
+      const tab = open();
+      const { client } = tab;
+      await signIn(tab);
+      expect(await client.syncNow()).toMatchObject({ error: null, apiVersion: null });
+      server.apiVersion -= 1;
+
+      const error = (await (method === "fetchArticleContent"
+        ? client.fetchArticleContent(article.id, "page")
+        : client.fetchTranslatedContent(article.id, 1)
+      ).catch((e: unknown) => e)) as ApiError;
+
+      expect(error.kind).toBe("api_version");
+      expect(await client.status()).toMatchObject({
+        error: "api_version",
+        apiVersion: "server_outdated",
+      });
+    },
+  );
+
+  test("通信が要る操作が版で断られても、同期と操作キューは止めない（docs/decisions/local-first.md の 7）", async () => {
+    const { server, open, signIn } = world();
+    const tab = open();
+    const { client } = tab;
+    await signIn(tab);
+    expect(await client.syncNow()).toMatchObject({ apiVersion: null });
+    server.oldestClientVersion += 1;
+
+    const error = (await client
+      .subscribe("https://example.com/other.xml")
+      .catch((e: unknown) => e)) as ApiError;
+
+    expect(error.kind).toBe("api_version");
+    expect(error.code).toBe("client_outdated");
+    expect((await client.status()).apiVersion).toBeNull();
   });
 
   test("ワーカーを作り直しても（タブを開き直しても）、手元のデータとログインが残る", async () => {

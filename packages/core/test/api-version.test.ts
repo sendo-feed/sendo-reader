@@ -4,6 +4,7 @@ import { ApiError, apiVersionRefusal, errorFromBody } from "../src/api/errors";
 import spec from "../src/api/openapi.json";
 import { CURSOR_KEY } from "../src/db/synced";
 import {
+  NOTIFY_DEBOUNCE_MS,
   PERIODIC_SYNC_MS,
   RETRY_DELAYS_MS,
   SyncScheduler,
@@ -275,6 +276,25 @@ describe("版が合わないと断られたら、止めて残す", () => {
     scheduler.stop();
   });
 
+  test("同期の途中に通知の接続がつながったら、断られたあとも、すぐもう一度同期する", async () => {
+    const { server, scheduler } = await threePendingReads();
+    server.onRequest = async (path) => {
+      if (!path.startsWith("PATCH /articles/")) return;
+      server.onRequest = null;
+      server.apiVersion = VERSION - 1;
+      // 古い sendo が断っている間に sendo が上がり、新しい sendo に通知の接続がつながった
+      scheduler.requestNotified();
+    };
+
+    scheduler.requestNow();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(scheduler.status.apiVersion).toBe("server_outdated");
+    server.apiVersion = VERSION;
+    await vi.advanceTimersByTimeAsync(NOTIFY_DEBOUNCE_MS);
+    expect(scheduler.status).toMatchObject({ error: null, apiVersion: null, pending: 0 });
+    scheduler.stop();
+  });
+
   test("記事を開いたときの本文が断られたら、同期と同じく止め、表示中の本文は残す", async () => {
     const { server, core, scheduler } = await scheduled();
     const feed = server.subscribe({ url: "https://example.com/feed.xml" });
@@ -303,13 +323,15 @@ describe("版が合わないと断られたら、止めて残す", () => {
     scheduler.stop();
   });
 
-  test("タグの候補をまとめて送る途中で断られたら、残りは送らない", async () => {
+  test("タグの候補をまとめて送る途中で断られたら、残りは送らず、同期は止めない", async () => {
     const { server, core, scheduler } = await scheduled();
     await core.sync();
+    let posts = 0;
     server.onRequest = async (path) => {
       if (path !== "POST /tags") return;
-      server.onRequest = null;
-      server.oldestClientVersion = VERSION + 1;
+      posts += 1;
+      // 1 件目は通り、2 件目から sendo の版が合わなくなる
+      if (posts === 2) server.oldestClientVersion = VERSION + 1;
     };
 
     const results = await core.applyTagCandidates(USER.id, [
@@ -318,10 +340,15 @@ describe("版が合わないと断られたら、止めて残す", () => {
       { kind: "promote", key: "c", label: "C" },
     ]);
 
-    expect(server.requests.filter((r) => r === "POST /tags")).toHaveLength(1);
+    expect(posts).toBe(2);
     expect(results).toHaveLength(3);
-    for (const result of results) expect(result).toMatchObject({ ok: false, kind: "api_version" });
-    expect(server.tags.size).toBe(0);
+    expect(results[0]).toMatchObject({ ok: true });
+    for (const result of results.slice(1)) {
+      expect(result).toMatchObject({ ok: false, kind: "api_version" });
+    }
+    expect(server.tags.size).toBe(1);
+    // sendo に届かないとできない操作の断りでは、同期と操作キューは止めない
+    expect(scheduler.status.apiVersion).toBeNull();
     scheduler.stop();
   });
 

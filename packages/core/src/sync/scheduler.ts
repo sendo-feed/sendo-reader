@@ -81,10 +81,13 @@ export class SyncScheduler {
   readonly #onStatus: (status: SyncStatus) => void;
   readonly #offReject: () => void;
 
-  #timer: { handle: unknown; at: number } | null = null;
+  /** 次の同期の予定。write は、書き込みのあとの送信（requestSoon）だけのための予定か */
+  #timer: { handle: unknown; at: number; write: boolean } | null = null;
   #running: Promise<void> | null = null;
   /** 走っている間に、もう一度同期してほしいと頼まれた */
   #again = false;
+  /** 走っている間に頼まれたのが、書き込みのあとの送信だけか */
+  #againWriteOnly = false;
   #failures = 0;
   #stopped = false;
   #status: SyncStatus;
@@ -144,7 +147,7 @@ export class SyncScheduler {
     if (savedPageChanged) this.#update({ savedPageError: null });
     if (workspaceChanged && this.#status.workspaceError != null)
       this.#update({ workspaceError: null });
-    if (this.#status.apiVersion === null) this.#schedule(WRITE_DEBOUNCE_MS);
+    if (this.#status.apiVersion === null) this.#schedule(WRITE_DEBOUNCE_MS, true);
     void this.#refreshPending();
   }
 
@@ -184,17 +187,21 @@ export class SyncScheduler {
     this.#offReject();
   }
 
-  #schedule(delayMs: number): void {
+  #schedule(delayMs: number, write = false): void {
     if (this.#stopped) return;
     const at = this.#now() + delayMs;
-    // すでに、それより早く予定していれば変えない
-    if (this.#timer !== null && this.#timer.at <= at) return;
+    // すでに、それより早く予定していれば変えない（書き込みのほかにも頼まれたことは覚える）
+    if (this.#timer !== null && this.#timer.at <= at) {
+      if (!write) this.#timer.write = false;
+      return;
+    }
     this.#cancelTimer();
     const handle = this.#setTimeout(() => {
+      const fromWrite = this.#timer?.write ?? false;
       this.#timer = null;
-      void this.#run();
+      void this.#run(fromWrite);
     }, delayMs);
-    this.#timer = { handle, at };
+    this.#timer = { handle, at, write };
   }
 
   #cancelTimer(): void {
@@ -203,9 +210,10 @@ export class SyncScheduler {
     this.#timer = null;
   }
 
-  #run(): Promise<void> {
+  #run(fromWrite = false): Promise<void> {
     if (this.#running !== null) {
       // 走っている同期は、そのあとに積んだ操作を送らないことがある。終わったらもう一度回す
+      this.#againWriteOnly = this.#again ? this.#againWriteOnly && fromWrite : fromWrite;
       this.#again = true;
       return this.#running;
     }
@@ -278,12 +286,13 @@ export class SyncScheduler {
 
   /**
    * 版が合わないと断られたあと。待っても版は合わないので、間隔を延ばしながらのやり直しはせず、一定の間隔で
-   * 試す。断られる前に入った予定（書き込みのあとの送信、走っている間に頼まれた同期）も取り消す
+   * 試す。断られる前に入った、書き込みのあとの送信だけのための予定も取り消す。ほかの同期の時機（通知の接続が
+   * つながった、オンラインに戻ったなど）に頼まれた予定は残す（sendo を上げてつなぎ直したら、すぐ続きを送る）
    */
   #waitAfterRefusal(): void {
     this.#failures = 0;
-    this.#again = false;
-    this.#cancelTimer();
+    if (this.#again && this.#againWriteOnly) this.#again = false;
+    if (this.#timer?.write === true) this.#cancelTimer();
     this.#schedule(PERIODIC_SYNC_MS);
   }
 
