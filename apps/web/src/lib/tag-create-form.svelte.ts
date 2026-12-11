@@ -45,7 +45,9 @@ export class TagCreateForm {
   #disposed = false;
   readonly #stopListening: () => void;
 
-  constructor(client: ReaderClient, onCreated: () => void) {
+  /** 窓口（reader.client）は、部品が直に持たないように reader ごと受け取る（scripts/check-client-calls.mjs） */
+  constructor(reader: { readonly client: ReaderClient }, onCreated: () => void) {
+    const client = reader.client;
     this.#client = client;
     this.#onCreated = onCreated;
     this.#stopListening = client.onCleared(() => this.#clear());

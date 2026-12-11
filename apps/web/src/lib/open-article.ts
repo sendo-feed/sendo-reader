@@ -12,6 +12,9 @@ import type { ArticleListState } from "./list.svelte";
  * - 書き込みの前に頼んだ読み直しや、書き込みの途中に届いた結果には、書き換えた既読・スターを重ねて出す
  *   （楽観的な表示を戻さない。ほかの項目は読んだものを出すので、書き込みを待たずに記事を出せる）
  * - あとに頼んだ読み直しの結果をもう出していたら、先に頼んだ結果は出さない
+ *
+ * 開いたときに既読にする、一覧にない記事を読むのもここを通す。窓口
+ * （reader.client）は、部品が直に持たないように reader ごと受け取る（scripts/check-client-calls.mjs）
  */
 
 /** 記事の表示（ArticleView の article）を読み書きする口 */
@@ -20,16 +23,23 @@ export interface ShownArticle {
   set(article: Article | null): void;
 }
 
+/** 開いた記事が呼ぶ窓口（reader.client） */
+export type OpenArticleSource = Pick<ReaderClient, "getArticle" | "setRead" | "setStarred">;
+
 export class OpenArticle {
-  readonly #client: ReaderClient;
+  readonly #client: OpenArticleSource;
   /** 開いている一覧（画面の props なので、使うたびに読む） */
   readonly #getList: () => ArticleListState;
   readonly #shown: ShownArticle;
   /** 結果を出した、最後の読み直しの番号 */
   #lastShown = 0;
 
-  constructor(client: ReaderClient, list: () => ArticleListState, shown: ShownArticle) {
-    this.#client = client;
+  constructor(
+    reader: { readonly client: OpenArticleSource },
+    list: () => ArticleListState,
+    shown: ShownArticle,
+  ) {
+    this.#client = reader.client;
     this.#getList = list;
     this.#shown = shown;
   }
@@ -53,6 +63,14 @@ export class OpenArticle {
     if (ticket < this.#lastShown) return undefined;
     this.#lastShown = ticket;
     return value;
+  }
+
+  /**
+   * 一覧にない記事を、開いたときに既読にするために手元の DB から読む（一覧にある記事は、部品が一覧から
+   * 待たずに取る）。読み直しの見張りは通さない。手元になければ null
+   */
+  lookup(id: string, workspaceIds?: readonly string[]): Promise<Article | null> {
+    return this.#client.getArticle(id, workspaceIds);
   }
 
   /**

@@ -1,8 +1,8 @@
 <script lang="ts">
-  import type { Tag, TagCandidate } from "@sendo-reader/core";
+  import type { TagCandidate } from "@sendo-reader/core";
   import Dialog from "../components/Dialog.svelte";
   import { useReader } from "../lib/context";
-  import { describeError } from "../lib/errors";
+  import { ManageTagLists } from "../lib/manage-tags.svelte";
   import { tagCandidateQueue } from "../lib/tag-candidate-queue.svelte";
   import { TagCreateForm } from "../lib/tag-create-form.svelte";
   import { returnConfirmText, returnedTags, TagReturn } from "../lib/tag-return.svelte";
@@ -14,19 +14,16 @@
    * メモリーの並びから裏で送る（lib/tag-candidate-queue.svelte.ts）。今あるタグは手元から出す。
    * Tags の一覧の上の欄で、名前と説明を打ってタグを作る（答えを待つ。lib/tag-create-form.svelte.ts）。
    * Tags の一覧のタグごとの Return to candidates で、確かめてからタグを消して候補に戻す（答えを待つ。
-   * lib/tag-return.svelte.ts）
+   * lib/tag-return.svelte.ts）。候補と手元のタグの読み込みは lib/manage-tags.svelte.ts
    */
   const reader = useReader();
-  const queue = tagCandidateQueue(reader.client);
-
-  let candidates = $state<TagCandidate[] | null>(null);
-  let loadError = $state<string | null>(null);
-  let loading = $state(false);
-  let tags = $state<Tag[]>([]);
-  /** 候補の読み直しの番号（重なった読み直しの、古い答えで上書きしない） */
-  let candidateRead = 0;
-  /** 手元のタグの読み直しの番号（重なった読み直しの、古い答えで上書きしない） */
-  let tagRead = 0;
+  const queue = tagCandidateQueue(reader);
+  const lists = new ManageTagLists(reader, {
+    // 送れずに戻した候補は sendo に残っているので、読み直した一覧に出る。理由は捨て、401 で止めていたら解く
+    candidatesRead: () => queue.candidatesRead(),
+    // 手元から消えた（同期で sendo の消した印を受けた）タグは、隠す覚えから外す
+    tagsRead: (tags) => returned.tagsRead(tags),
+  });
 
   /** 送れずに戻した候補の理由（鍵ごと） */
   const reasons = $derived(
@@ -38,8 +35,8 @@
    * 戻した候補を足して、記事の数の多い順（同じ数なら鍵の順）に並べる
    */
   const visible = $derived.by(() => {
-    if (candidates === null) return null;
-    const shown = candidates.filter((item) => !queue.hides(item.key));
+    if (lists.candidates === null) return null;
+    const shown = lists.candidates.filter((item) => !queue.hides(item.key));
     const keys = new Set(shown.map((item) => item.key));
     for (const { candidate } of queue.returned) {
       if (!keys.has(candidate.key) && !queue.hides(candidate.key)) {
@@ -67,17 +64,17 @@
 
   // 作れたら、候補の一覧を読み直す（Reload と同じ。sendo は有効なタグの語を外して返すので、打った名前と
   // 同じ語の候補は一覧から外れる）
-  const form = new TagCreateForm(reader.client, () => void loadCandidates());
+  const form = new TagCreateForm(reader, () => void lists.loadCandidates());
   $effect(() => () => form.dispose());
 
   // 候補に戻したタグは、同期で手元から消えるまで Tags の一覧で隠す。この画面でタグにした候補のタグなら、
   // その鍵を出さない集まりから外し、次の Reload で sendo が返せば出す
-  const returned = returnedTags(reader.client);
-  const returner = new TagReturn(reader.client, (tagId) => queue.tagReturned(tagId));
+  const returned = returnedTags(reader);
+  const returner = new TagReturn(reader, (tagId) => queue.tagReturned(tagId));
   $effect(() => () => returner.dispose());
 
   /** Tags の一覧に出すタグ（候補に戻したものを除く） */
-  const visibleTags = $derived(tags.filter((tag) => !returned.has(tag.id)));
+  const visibleTags = $derived(lists.tags.filter((tag) => !returned.has(tag.id)));
 
   function create(event: SubmitEvent) {
     event.preventDefault();
@@ -95,39 +92,7 @@
   /** Reload を押した。候補に戻した知らせを消して、候補の一覧を読み直す */
   function reload() {
     returner.clearNotice();
-    void loadCandidates();
-  }
-
-  async function loadCandidates() {
-    const read = ++candidateRead;
-    loading = true;
-    loadError = null;
-    try {
-      const items = await reader.client.listTagCandidates();
-      if (read === candidateRead) {
-        candidates = items;
-        // 送れずに戻した候補は sendo に残っているので、読み直した一覧に出る。理由は捨て、
-        // 401 で止めていたら解く
-        queue.candidatesRead();
-      }
-    } catch (error) {
-      if (read === candidateRead) loadError = describeError(error);
-    } finally {
-      if (read === candidateRead) loading = false;
-    }
-  }
-
-  async function loadTags() {
-    const read = ++tagRead;
-    try {
-      const items = await reader.client.listTags();
-      if (read !== tagRead) return;
-      tags = items;
-      // 手元から消えた（同期で sendo の消した印を受けた）タグは、隠す覚えから外す
-      returned.tagsRead(tags);
-    } catch {
-      // 読めなければ、前の一覧のまま
-    }
+    void lists.loadCandidates();
   }
 
   /**
@@ -139,13 +104,13 @@
   // 開いたとき（とアカウントが替わったとき）に候補を読む
   $effect(() => {
     void userId;
-    void loadCandidates();
+    void lists.loadCandidates();
   });
 
   // 今あるタグは手元から読み、同期で変わったら読み直す
   $effect(() => {
     void reader.tagsVersion;
-    void loadTags();
+    void lists.loadTags();
   });
 </script>
 
@@ -234,13 +199,13 @@
     {/if}
   </section>
 
-  <section aria-labelledby="candidates-heading" aria-busy={loading}>
+  <section aria-labelledby="candidates-heading" aria-busy={lists.loading}>
     <div class="section-header">
       <h2 id="candidates-heading">Candidates</h2>
-      <button type="button" class="link" disabled={loading} onclick={reload}>Reload</button>
+      <button type="button" class="link" disabled={lists.loading} onclick={reload}>Reload</button>
     </div>
-    {#if loadError !== null}
-      <p class="error" role="alert">候補を読めませんでした。{loadError}</p>
+    {#if lists.loadError !== null}
+      <p class="error" role="alert">候補を読めませんでした。{lists.loadError}</p>
     {:else if visible === null}
       <p class="empty" role="status">候補を読んでいます…</p>
     {:else if visible.length === 0}
@@ -256,7 +221,7 @@
               <button
                 type="button"
                 class="primary"
-                disabled={loading}
+                disabled={lists.loading}
                 aria-label={`Add as tag: ${candidate.label}`}
                 onclick={() => press("promote", candidate)}
               >
@@ -264,7 +229,7 @@
               </button>
               <button
                 type="button"
-                disabled={loading}
+                disabled={lists.loading}
                 aria-label={`Exclude: ${candidate.label}`}
                 onclick={() => press("exclude", candidate)}
               >

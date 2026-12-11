@@ -20,8 +20,11 @@ export class ContentStorageState {
   #saving = 0;
   #timer: ReturnType<typeof setInterval> | null = null;
 
-  constructor(client: Pick<ReaderClient, "getContentStorage" | "setContentStorageLimit">) {
-    this.#client = client;
+  /** 窓口（reader.client）は、部品が直に持たないように reader ごと受け取る（scripts/check-client-calls.mjs） */
+  constructor(reader: {
+    readonly client: Pick<ReaderClient, "getContentStorage" | "setContentStorageLimit">;
+  }) {
+    this.#client = reader.client;
   }
 
   /** 読む（初めて開いたときと、読めなかったときのやり直し） */

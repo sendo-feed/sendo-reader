@@ -34,20 +34,26 @@ export class ArticleViewLike {
     /** 一覧にある記事（記事を替えたら、手元の DB を待たずにすぐ出す） */
     listed: (id: string) => Article | null,
   ) {
-    this.translation = new ArticleTranslation(source, {
-      articleId: () => this.articleId,
-      article: () => this.article,
-      online: () => this.online,
-      originalNeeded: (id) => this.originalNeeded.push(id),
-      viewChanged: () => {
-        this.viewChanges += 1;
+    this.translation = new ArticleTranslation(
+      { client: source },
+      {
+        articleId: () => this.articleId,
+        article: () => this.article,
+        online: () => this.online,
+        originalNeeded: (id) => this.originalNeeded.push(id),
+        viewChanged: () => {
+          this.viewChanges += 1;
+        },
       },
-    });
-    this.tags = new ArticleTags(source, {
-      articleId: () => this.articleId,
-      shownId: () => this.article?.id ?? null,
-      version: () => this.tagsVersion,
-    });
+    );
+    this.tags = new ArticleTags(
+      { client: source },
+      {
+        articleId: () => this.articleId,
+        shownId: () => this.article?.id ?? null,
+        version: () => this.tagsVersion,
+      },
+    );
     this.destroy = $effect.root(() => {
       // 記事を替えた
       $effect(() => {

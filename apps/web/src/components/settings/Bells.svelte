@@ -1,8 +1,8 @@
 <script lang="ts">
-  import { type Bell, bellRemoval, type Feed, feedName } from "@sendo-reader/core";
-  import { BellList } from "../../lib/bells.svelte";
+  import { type Bell, type Feed, feedName } from "@sendo-reader/core";
   import { useReader } from "../../lib/context";
   import { describeError } from "../../lib/errors";
+  import { RemovableBellList } from "../../lib/settings-bells";
   import Icon from "../Icon.svelte";
   import RemoteImage from "../RemoteImage.svelte";
 
@@ -13,7 +13,7 @@
    * docs/decisions/workspaces.md の 3）
    */
   const reader = useReader();
-  const bellList = new BellList(reader.client);
+  const bellList = new RemovableBellList(reader);
   let message = $state<string | null>(null);
 
   $effect(() => bellList.watch());
@@ -49,10 +49,7 @@
   async function remove(bell: Bell) {
     message = null;
     try {
-      await bellList.change(
-        (bells) => bellRemoval(bells, bell.id),
-        () => reader.client.removeBell(bell.id),
-      );
+      await bellList.remove(bell.id);
     } catch (error) {
       message = describeError(error);
     }

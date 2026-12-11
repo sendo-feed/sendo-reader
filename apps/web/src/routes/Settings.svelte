@@ -11,6 +11,7 @@
   import { scrollToTop } from "../lib/layout.svelte";
   import { detectDeviceType } from "../lib/prefs.svelte";
   import { router } from "../lib/router.svelte";
+  import { requestSync } from "../lib/sync";
 
   /**
    * Connections と Integrations は、sendo にしかないもの（アクセストークン、OAuth の許可、Discord 連携）を
@@ -88,7 +89,7 @@
   });
 
   function confirm(signal?: AbortSignal): Promise<void> {
-    return confirmAccount(reader.user, () => void reader.client.syncNow().catch(() => {}), signal);
+    return confirmAccount(reader.user, () => requestSync(reader), signal);
   }
 </script>
 

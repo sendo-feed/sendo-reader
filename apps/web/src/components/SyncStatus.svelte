@@ -3,6 +3,7 @@
   import { describeError } from "../lib/errors";
   import { fromNow } from "../lib/format";
   import { startSignIn } from "../lib/login";
+  import { syncNow as requestSyncNow } from "../lib/sync";
   import Icon from "./Icon.svelte";
 
   let { compact = false }: { compact?: boolean } = $props();
@@ -29,7 +30,7 @@
   async function syncNow() {
     syncing = true;
     try {
-      await reader.client.syncNow();
+      await requestSyncNow(reader);
     } finally {
       syncing = false;
     }

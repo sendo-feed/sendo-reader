@@ -4,12 +4,13 @@
   import { describeError, describeSavedPageError } from "../lib/errors";
   import { formatDateTime, shortTime } from "../lib/format";
   import { reloadGuard } from "../lib/reload-guard.svelte";
+  import { SavedPageList } from "../lib/saved-pages.svelte";
   import Dialog from "./Dialog.svelte";
   import Icon from "./Icon.svelte";
 
   const reader = useReader();
   const PAGE_SIZE = 20;
-  let pages = $state<SavedPage[]>([]);
+  const list = new SavedPageList(reader);
   let shown = $state(PAGE_SIZE);
   let addOpen = $state(false);
   // 開いている間は、入力中の URL が読み込み直すと消えるので、新しい版への切り替えを待たせる
@@ -20,26 +21,11 @@
   let formError = $state<string | null>(null);
   let saving = $state(false);
 
-  $effect(() => {
-    let current = 0;
-    async function load() {
-      const request = ++current;
-      try {
-        const found = await reader.client.listSavedPages(true);
-        if (request === current) pages = found;
-      } catch {
-        if (request === current) error = "保存したページを読み込めませんでした。";
-      }
-    }
-    const unsubscribe = reader.client.onChange((tables) => {
-      if (tables.has("savedPages") || tables.has("articles")) void load();
-    });
-    void load();
-    return () => {
-      ++current;
-      unsubscribe();
-    };
-  });
+  $effect(() =>
+    list.watch(() => {
+      error = "保存したページを読み込めませんでした。";
+    }),
+  );
 
   async function save(event: SubmitEvent) {
     event.preventDefault();
@@ -47,7 +33,7 @@
     error = null;
     formError = null;
     try {
-      await reader.client.savePage(url);
+      await list.save(url);
       url = "";
       addOpen = false;
     } catch (failure) {
@@ -60,7 +46,7 @@
   async function remove(page: SavedPage) {
     error = null;
     try {
-      await reader.client.unsavePage(page.id);
+      await list.remove(page);
     } catch (failure) {
       error = describeError(failure);
     }
@@ -85,10 +71,10 @@
       {error ?? describeSavedPageError(reader.status?.savedPageError)}
     </p>
   {/if}
-  {#if pages.length > 0}
+  {#if list.pages.length > 0}
     <h2>Saved links</h2>
     <ul>
-      {#each pages.slice(0, shown) as page (page.id)}
+      {#each list.pages.slice(0, shown) as page (page.id)}
         {@const href = toSafeHttpUrl(page.url)}
         {#if href !== null}
           <li>
@@ -117,7 +103,7 @@
         {/if}
       {/each}
     </ul>
-    {#if pages.length > shown}
+    {#if list.pages.length > shown}
       <button type="button" class="link" onclick={() => (shown += PAGE_SIZE)}>
         Show more links
       </button>

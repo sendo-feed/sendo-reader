@@ -48,8 +48,9 @@ export class ArticleTags {
   /** 記事ごとの、書き込んでいる最中の手の操作の数 */
   readonly #writes = new Map<string, number>();
 
-  constructor(source: ArticleTagsSource, view: ArticleTagsView) {
-    this.#source = source;
+  /** 窓口（reader.client）は、部品が直に持たないように reader ごと受け取る（scripts/check-client-calls.mjs） */
+  constructor(reader: { readonly client: ArticleTagsSource }, view: ArticleTagsView) {
+    this.#source = reader.client;
     this.#view = view;
   }
 

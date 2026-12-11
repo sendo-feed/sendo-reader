@@ -98,11 +98,13 @@ export class ArticleViewing {
   /** いま画面に入っているかたまりで、その記事を測る（閲覧を始めるときに読む）。見張りがなければ 0 */
   #currentDepth = (_articleId: string) => 0;
 
+  /** 窓口（reader.client）は、部品が直に持たないように reader ごと受け取る（scripts/check-client-calls.mjs） */
   constructor(
-    source: ArticleViewingSource,
+    reader: { readonly client: ArticleViewingSource },
     view: ArticleViewingView,
     env: ArticleViewingEnvironment = browserViewingEnvironment(),
   ) {
+    const source = reader.client;
     this.#source = source;
     this.#view = view;
     this.#env = env;

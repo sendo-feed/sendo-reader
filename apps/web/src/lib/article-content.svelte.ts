@@ -82,8 +82,13 @@ export class ArticleContentController<View> {
   /** 自動で取りにいった全文が届かなかった（つながったら取り直す） */
   #autoPageFailed = false;
 
-  constructor(source: ArticleContentSource, pdf: ArticlePdf<View>, view: ArticleContentView) {
-    this.#source = source;
+  /** 窓口（reader.client）は、部品が直に持たないように reader ごと受け取る（scripts/check-client-calls.mjs） */
+  constructor(
+    reader: { readonly client: ArticleContentSource },
+    pdf: ArticlePdf<View>,
+    view: ArticleContentView,
+  ) {
+    this.#source = reader.client;
     this.pdf = pdf;
     this.#view = view;
   }

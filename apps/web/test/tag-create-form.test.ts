@@ -69,7 +69,7 @@ async function flush() {
 function setup() {
   const c = client();
   const created = vi.fn();
-  const form = new TagCreateForm(c.fake, created);
+  const form = new TagCreateForm({ client: c.fake }, created);
   return { ...c, form, created };
 }
 

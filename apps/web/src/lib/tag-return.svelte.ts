@@ -40,8 +40,12 @@ export class ReturnedTags {
 
 const returnedByClient = new WeakMap<ReaderClient, ReturnedTags>();
 
-/** そのタブの、候補に戻したタグの覚え（Manage semantic tags を離れても残す） */
-export function returnedTags(client: ReaderClient): ReturnedTags {
+/**
+ * そのタブの、候補に戻したタグの覚え（Manage semantic tags を離れても残す）。窓口（reader.client）は、部品が直に
+ * 持たないように reader ごと受け取る（scripts/check-client-calls.mjs）
+ */
+export function returnedTags(reader: { readonly client: ReaderClient }): ReturnedTags {
+  const client = reader.client;
   let returned = returnedByClient.get(client);
   if (returned === undefined) {
     returned = new ReturnedTags(client);
@@ -96,9 +100,11 @@ export class TagReturn {
   #disposed = false;
   readonly #stopListening: () => void;
 
-  constructor(client: ReaderClient, onReturned: (tagId: string) => void) {
+  /** 窓口（reader.client）は、部品が直に持たないように reader ごと受け取る（scripts/check-client-calls.mjs） */
+  constructor(reader: { readonly client: ReaderClient }, onReturned: (tagId: string) => void) {
+    const client = reader.client;
     this.#client = client;
-    this.#returned = returnedTags(client);
+    this.#returned = returnedTags(reader);
     this.#onReturned = onReturned;
     this.#stopListening = client.onCleared(() => this.#clear());
   }

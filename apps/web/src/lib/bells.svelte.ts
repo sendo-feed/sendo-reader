@@ -22,8 +22,9 @@ export class BellList {
   #reads = 0;
   #drafts = 0;
 
-  constructor(client: BellListSource) {
-    this.#client = client;
+  /** 窓口（reader.client）は、部品が直に持たないように reader ごと受け取る（scripts/check-client-calls.mjs） */
+  constructor(reader: { readonly client: BellListSource }) {
+    this.#client = reader.client;
   }
 
   /** 出している間、知らせを受けて読み直す。$effect の中で呼び、返した関数で止める */

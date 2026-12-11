@@ -56,12 +56,13 @@ export class ArticleExport {
   readonly #articleId: () => string | null;
   readonly #tools: () => Promise<ExportTools>;
 
+  /** 窓口（reader.client）は、部品が直に持たないように reader ごと受け取る（scripts/check-client-calls.mjs） */
   constructor(
-    source: ArticleExportSource,
+    reader: { readonly client: ArticleExportSource },
     articleId: () => string | null,
     tools: () => Promise<ExportTools> = loadTools,
   ) {
-    this.#source = source;
+    this.#source = reader.client;
     this.#articleId = articleId;
     this.#tools = tools;
   }

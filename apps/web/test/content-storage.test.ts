@@ -67,7 +67,7 @@ describe("formatBytes", () => {
 describe("ContentStorageState", () => {
   test("読めなかったら load の失敗を出し、やり直せる", async () => {
     const fake = fakeClient({ limit: 200 * MB, used: 3 * MB });
-    const state = new ContentStorageState(fake.client);
+    const state = new ContentStorageState(fake);
     fake.fail.add("get");
     await state.load();
     expect(state.failed).toBe("load");
@@ -82,7 +82,7 @@ describe("ContentStorageState", () => {
 
   test("上限を変えられなかったら、選択欄を前の値に戻し、save の失敗を出す", async () => {
     const fake = fakeClient({ limit: 200 * MB, used: 0 });
-    const state = new ContentStorageState(fake.client);
+    const state = new ContentStorageState(fake);
     await state.load();
     fake.fail.add("set");
     await state.select("0");
@@ -100,7 +100,7 @@ describe("ContentStorageState", () => {
   test("開いている間は一定の間隔で読み直し、裏で増えた量を出す", async () => {
     vi.useFakeTimers();
     const fake = fakeClient({ limit: 200 * MB, used: 0 });
-    const state = new ContentStorageState(fake.client);
+    const state = new ContentStorageState(fake);
     await state.load();
     state.start(5000);
     fake.setUsed(12 * MB);
@@ -116,7 +116,7 @@ describe("ContentStorageState", () => {
 
   test("上限を変えている途中の読み直しは、選択欄を上書きしない", async () => {
     const fake = fakeClient({ limit: 200 * MB, used: 0 });
-    const state = new ContentStorageState(fake.client);
+    const state = new ContentStorageState(fake);
     await state.load();
     const release = fake.hold();
     const saving = state.select(String(500 * MB));

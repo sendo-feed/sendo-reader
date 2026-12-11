@@ -149,7 +149,7 @@ export class ViewingViewLike {
       },
     });
     this.viewing = new ArticleViewing(
-      source,
+      { client: source },
       {
         articleId: () => this.articleId,
         shownId: () => this.shownId,

@@ -47,9 +47,11 @@ function setup(
   };
   const exporter = new ArticleExport(
     {
-      getArticleContent: async (id) => {
-        reads.push(id);
-        return page;
+      client: {
+        getArticleContent: async (id) => {
+          reads.push(id);
+          return page;
+        },
       },
     },
     () => articleId,
@@ -142,10 +144,12 @@ describe("書き出し", () => {
     const { exporter, downloads, request } = setup();
     const failing = new ArticleExport(
       {
-        getArticleContent: async () => ({
-          status: "ready",
-          content: { nodes: ["全文"], source: "page" },
-        }),
+        client: {
+          getArticleContent: async () => ({
+            status: "ready",
+            content: { nodes: ["全文"], source: "page" },
+          }),
+        },
       },
       () => "a",
       async () => {

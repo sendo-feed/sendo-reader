@@ -70,7 +70,7 @@ export class ListSearch {
   constructor(reader: { readonly client: ListSearchSource }, view: ListSearchView) {
     this.#client = reader.client;
     this.#view = view;
-    this.bells = new BellList(reader.client);
+    this.bells = new BellList(reader);
   }
 
   /** 待っている検索を捨てる effect と、検索の画面の間ベルを読む effect を作る。部品の初期化の中で呼ぶ */

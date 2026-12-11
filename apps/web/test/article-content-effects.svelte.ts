@@ -25,7 +25,7 @@ export class ArticleViewLike<View> {
   readonly destroy: () => void;
 
   constructor(source: ArticleContentSource, pdf: ArticlePdfSource<View>) {
-    this.controller = new Controller(source, new ArticlePdf(pdf, () => this.online), {
+    this.controller = new Controller({ client: source }, new ArticlePdf(pdf, () => this.online), {
       articleId: () => this.articleId,
       hasLink: () => this.link,
       translatedBody: () => this.translatedBody,
