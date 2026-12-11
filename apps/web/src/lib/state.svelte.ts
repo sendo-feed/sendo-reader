@@ -22,6 +22,24 @@ import {
 import { IssuesMark } from "./dashboard/issues-mark.svelte";
 import { takeLoginError } from "./settings/login";
 
+/** 手元にユーザーがない起動で /me が版で断られ、どれが古いかも見分けられなかったときの文 */
+const UNREACHABLE = "sendo とやり取りできませんでした。";
+
+/**
+ * sendo に届かないとできない操作のうち、通ったら版の知らせを消すもの（docs/decisions/ui.md の 5）。
+ * 候補をまとめて送る applyTagCandidates は、1 件ごとの結果で返すので外す
+ */
+const ONLINE_METHODS = new Set([
+  "discoverFeeds",
+  "previewSubscription",
+  "subscribe",
+  "importOpml",
+  "listTagCandidates",
+  "createNamedTag",
+  "returnTagToCandidates",
+  "requestTranslation",
+]);
+
 const emptyUnread = (): UnreadCounts => ({ total: 0, feeds: new Map(), folders: new Map() });
 
 /**
@@ -256,6 +274,12 @@ export class ReaderState {
     let signedIn: boolean;
     try {
       signedIn = await this.client.restoreSession();
+      // 版で断られていた /me が通った（ログインしていなくても）。知らせを消す
+      if (this.#signInRefused) {
+        this.#signInRefused = false;
+        apiVersionNotice.passed();
+        if (this.loginError === UNREACHABLE) this.loginError = null;
+      }
     } catch (error) {
       if (error instanceof ProtocolMismatchError) throw error;
       const refusal = apiVersionRefusal(error);
@@ -263,7 +287,7 @@ export class ReaderState {
         // ログインの画面の上に、版の知らせを出す。見分けられなければ、やり取りできなかったことを出す
         this.#signInRefused = true;
         void apiVersionNotice.refused(refusal).then((known) => {
-          if (!known) this.loginError ??= "sendo とやり取りできませんでした。";
+          if (!known) this.loginError ??= UNREACHABLE;
         });
       }
       // 手元にユーザーがいれば restoreSession は待たずに答えるので、ここに来るのは、手元に
@@ -279,11 +303,10 @@ export class ReaderState {
 
   /**
    * 同期の時機（前に出たとき、オンラインに戻ったとき、一定の間隔）に呼ぶ。手元にユーザーがない起動で /me が
-   * 版で断られていたら、聞き直す
+   * 版で断られていたら、聞き直す（通るまで。届かなかったときも、次の時機にまた聞く）
    */
   recheckSignIn(): void {
     if (!this.#signInRefused || this.signedIn !== false) return;
-    this.#signInRefused = false;
     void this.#start();
   }
 
@@ -481,6 +504,11 @@ function watchVersionMismatch(
     watched[name] = (...args: unknown[]) => {
       const result = call(...args);
       if (!(result instanceof Promise)) return result;
+      if (ONLINE_METHODS.has(name))
+        void result.then(
+          () => apiVersionNotice.passed(),
+          () => {},
+        );
       return result.catch((error: unknown) => {
         if (error instanceof ProtocolMismatchError) onMismatch(error);
         const refusal = apiVersionRefusal(error);

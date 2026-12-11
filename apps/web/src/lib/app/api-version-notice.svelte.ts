@@ -5,9 +5,10 @@
  * - server_outdated：sendo が古い
  * - client_outdated、invalid_api_version：/version.json を取り、画面の版と比べる。違えば画面が古いので、
  *   新しい版を確かめる時と同じ確かめに任せ（lib/app/app-update.ts）、この知らせは出さない。同じなら、
- *   ほかのタブに古い版かを聞き（下）、古いタブがあれば「ほかのタブを読み込み直すか閉じる」、なければ
+ *   代表のタブが送ったものなら、ほかのタブに古い版かを聞き（下）、古いタブがあれば「ほかのタブを読み込み直すか閉じる」、なければ
  *   reader のコンテナが古い（invalid_api_version なら不具合）とする。/version.json を取れなければ見分けず、
- *   知らせも出さない（次に断られたときに取り直す）
+ *   知らせも出さない（次に断られたときに取り直す）。画面のスレッドの窓口（watchedFetch）で断られたものは、
+ *   このタブが自分の版で送ったので、ほかのタブには聞かない
  *
  * 代表のタブだけが古い場合に気づけるよう、タブどうしで BroadcastChannel を使う。聞かれたタブは、自分も
  * /version.json を取り、自分の版と違えば（自分が古ければ）答える。少し待っても答えがなければ、古いタブは
@@ -88,9 +89,10 @@ export class ApiVersionNotice {
   }
 
   /**
-   * 断られた。どれが古いかを見分けて知らせる。/version.json を取れずに見分けられなかったら false を返す
+   * 断られた。どれが古いかを見分けて知らせる。/version.json を取れずに見分けられなかったら false を返す。
+   * askTabs が false なら（このタブが自分の版で送ったもの）、ほかのタブには聞かない
    */
-  async refused(refusal: ApiVersionRefusal): Promise<boolean> {
+  async refused(refusal: ApiVersionRefusal, askTabs = true): Promise<boolean> {
     const round = ++this.#round;
     const env = this.#env;
     if (refusal === "server_outdated") {
@@ -107,7 +109,7 @@ export class ApiVersionNotice {
       env.outdated();
       return true;
     }
-    const tab = await this.#askOld(env);
+    const tab = askTabs && (await this.#askOld(env));
     if (round === this.#round) {
       this.#set(tab ? "tab" : refusal === "client_outdated" ? "reader" : "bug");
     }
@@ -175,7 +177,10 @@ export async function watchedFetch(
       .clone()
       .json()
       .catch(() => null);
-    void apiVersionNotice.refused(refusalOf((body as { error?: { code?: unknown } })?.error?.code));
+    void apiVersionNotice.refused(
+      refusalOf((body as { error?: { code?: unknown } })?.error?.code),
+      false,
+    );
   } else if (response.status < 500) apiVersionNotice.passed();
   return response;
 }

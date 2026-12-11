@@ -106,6 +106,14 @@ describe("版が合わないと断られたときの見分け（docs/decisions/l
     expect(viewing.notice.visible).toBe("tab");
   });
 
+  test("このタブが自分の版で送ったもの（askTabs が false）は、ほかのタブが古くても聞かずに reader が古いとする", async () => {
+    const join = room();
+    const viewing = tab(() => OWN, { channel: join() });
+    tab(() => OWN, { channel: join(), version: { ...OWN, commit: "0000000" } });
+    await viewing.notice.refused("client_outdated", false);
+    expect(viewing.notice.visible).toBe("reader");
+  });
+
   test("同じ版のタブしかなければ、答えを待ってから reader のコンテナが古いとする", async () => {
     const join = room();
     const viewing = tab(() => OWN, { channel: join() });

@@ -69,7 +69,8 @@ function changeVisibility(page: Page, visibility: "visible" | "hidden"): Promise
 /** 読み込み直したかを見分ける印を置く */
 async function markPage(page: Page): Promise<() => Promise<boolean>> {
   await page.evaluate(() => Object.assign(window, { notReloaded: true }));
-  return () => page.evaluate(() => !("notReloaded" in window));
+  // 読み込み直している途中は、まだ分からない（ページが替わる間は evaluate が失敗する）
+  return () => page.evaluate(() => !("notReloaded" in window)).catch(() => false);
 }
 
 test("版が合うときは、何も出ない", async ({ page, context }) => {
@@ -190,7 +191,8 @@ test("reader のコンテナが古いと断られたら（/version.json が画�
   await signInFirst(page);
   server.oldestClientVersion = 2;
   await syncNow(page);
-  await expect(message(page)).toHaveText(READER_OLD + REMAINS);
+  // ほかのタブの答えを待ってから出す
+  await expect(message(page)).toHaveText(READER_OLD + REMAINS, { timeout: 15_000 });
   await expect(page.getByRole("status").filter({ hasText: "新しい版があります" })).toHaveCount(0);
 });
 
@@ -203,7 +205,7 @@ test("名乗った版の形が誤っていると断られたら（/version.json 
   await signInFirst(page);
   server.failNext({ status: 412, code: "invalid_api_version" });
   await syncNow(page);
-  await expect(message(page)).toHaveText(READER_BUG);
+  await expect(message(page)).toHaveText(READER_BUG, { timeout: 15_000 });
 });
 
 test("代表のタブだけが古く、見ているタブが新しいなら、ほかのタブを読み込み直すか閉じるよう知らせる", async ({
@@ -265,4 +267,35 @@ test("手元にユーザーがない起動で sendo に断られたら、ログ�
   await page.goto("/");
   await expect(page.getByRole("button", { name: "Google でログイン" })).toBeVisible();
   await expect(message(page)).toHaveText(SENDO_OLD);
+
+  // sendo を新しくしたあと、前に出たときに聞き直し、通ったら（ログインしていなくても）知らせを消す
+  server.apiVersion = 1;
+  await changeVisibility(page, "visible");
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Google でログイン" })).toBeVisible();
+});
+
+test("画面のスレッドの窓口（設定の画面）が断られても知らせ、通ったら消す", async ({
+  page,
+  context,
+}) => {
+  const server = seed();
+  await routeFakeSendo(context, server);
+  await signInFirst(page);
+  await page.getByRole("link", { name: "Settings" }).click();
+  await page.getByRole("tab", { name: "Connections", exact: true }).click();
+  await expect(page.getByText("発行したトークンはまだありません。")).toBeVisible();
+
+  server.oldestClientVersion = 2;
+  await page.getByRole("button", { name: "+ New token", exact: true }).click();
+  await page.getByLabel("Name", { exact: true }).fill("Claude Code");
+  await page.getByRole("button", { name: "Create token", exact: true }).click();
+  // このタブが自分の版で送ったので、ほかのタブには聞かずに見分ける
+  await expect(message(page)).toHaveText(READER_OLD + REMAINS);
+  expect(server.tokens.size).toBe(0);
+
+  server.oldestClientVersion = 1;
+  await page.getByRole("button", { name: "Create token", exact: true }).click();
+  await expect(page.locator(".secret")).toHaveText(/^sendo_/);
+  await expect(page.getByRole("alert")).toHaveCount(0);
 });

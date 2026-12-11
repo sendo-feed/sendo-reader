@@ -69,7 +69,8 @@ if (location.pathname === AUTHORIZE_PATH) {
     fetch: (path, init) => fetch(path, init),
     channel: "BroadcastChannel" in window ? new BroadcastChannel("sendo-reader:build") : null,
     outdated: () => checkUpdate(),
-    waitMs: 2_000,
+    // 聞かれたタブは /version.json を取ってから答える。取るのを待つ上限（5 秒）より長く待つ
+    waitMs: 6_000,
   });
   // 手元にユーザーがない起動で /me が版で断られていたら、同期の時機に聞き直す
   window.addEventListener("online", () => state.recheckSignIn());
