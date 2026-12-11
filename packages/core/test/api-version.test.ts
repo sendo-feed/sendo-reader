@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { createArticlePdfApi } from "../src";
 import { ApiError, apiVersionRefusal, errorFromBody } from "../src/api/errors";
 import spec from "../src/api/openapi.json";
 import { CURSOR_KEY } from "../src/db/synced";
@@ -69,20 +70,30 @@ describe("版の名乗り", () => {
     );
   });
 
-  test("ログアウトと記事の本文にも付ける", async () => {
+  test("ログアウト、記事の本文と PDF（画面のスレッドの窓口）にも付ける", async () => {
     const { server, core, scheduler } = await scheduled();
     const feed = server.subscribe({ url: "https://example.com/feed.xml" });
     const article = server.deliver(feed.id, { content: "<p>本文</p>" });
+    server.pdfs.set(article.id, new TextEncoder().encode("%PDF-1.4\n%%EOF\n"));
     await core.sync();
     server.apiVersionHeaders.length = 0;
     server.requests.length = 0;
 
     await core.fetchArticleContent(article.id);
+    const pdfApi = createArticlePdfApi({
+      baseUrl: "https://sendo.test/api/v1",
+      fetch: server.fetch,
+    });
+    expect(await pdfApi.fetch(article.id)).not.toBeNull();
     await core.signOut();
     await scheduler.syncNow();
 
     expect(server.requests).toEqual(
-      expect.arrayContaining([`GET /articles/${article.id}/content`, "POST /auth/logout"]),
+      expect.arrayContaining([
+        `GET /articles/${article.id}/content`,
+        `GET /articles/${article.id}/pdf`,
+        "POST /auth/logout",
+      ]),
     );
     expect(server.apiVersionHeaders).toEqual(server.requests.map(() => spec.info.version));
     scheduler.stop();
