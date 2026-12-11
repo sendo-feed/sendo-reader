@@ -1,13 +1,3 @@
 {
-  "files": {
-    "apps/web/src/components/ArticleView.svelte": 8,
-    "apps/web/src/components/SavedPages.svelte": 4,
-    "apps/web/src/components/SyncStatus.svelte": 1,
-    "apps/web/src/components/settings/Bells.svelte": 2,
-    "apps/web/src/components/settings/Discord.svelte": 3,
-    "apps/web/src/components/settings/OfflineStorage.svelte": 1,
-    "apps/web/src/routes/Add.svelte": 1,
-    "apps/web/src/routes/ManageTags.svelte": 6,
-    "apps/web/src/routes/Settings.svelte": 1
-  }
+  "files": {}
 }

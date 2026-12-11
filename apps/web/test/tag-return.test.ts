@@ -72,8 +72,8 @@ async function flush() {
 function setup() {
   const c = client();
   const onReturned = vi.fn();
-  const returner = new TagReturn(c.fake, onReturned);
-  return { ...c, returner, onReturned, returned: returnedTags(c.fake) };
+  const returner = new TagReturn({ client: c.fake }, onReturned);
+  return { ...c, returner, onReturned, returned: returnedTags({ client: c.fake }) };
 }
 
 const K8S = tag("Kubernetes");
@@ -238,7 +238,7 @@ describe("タグを消して候補に戻す", () => {
 describe("候補に戻したタグの覚え", () => {
   test("手元のタグの表から行が消えるまで隠し、行が残っている間は読み直しても隠したまま", () => {
     const { fake } = client();
-    const returned = returnedTags(fake);
+    const returned = returnedTags({ client: fake });
     returned.add(K8S.id);
     // 戻す前から流れていた同期の答えで、行が書き直されて残っている
     returned.tagsRead([K8S, tag("Go")]);
@@ -250,13 +250,13 @@ describe("候補に戻したタグの覚え", () => {
 
   test("タブごとに 1 つで、Manage semantic tags を離れても残る", async () => {
     const { fake, calls } = client();
-    const first = new TagReturn(fake, () => {});
+    const first = new TagReturn({ client: fake }, () => {});
     first.ask(K8S);
     const confirming = first.confirm(ME);
     calls[0]?.reply.resolve();
     await confirming;
     first.dispose();
     await flush();
-    expect(returnedTags(fake).has(K8S.id)).toBe(true);
+    expect(returnedTags({ client: fake }).has(K8S.id)).toBe(true);
   });
 });

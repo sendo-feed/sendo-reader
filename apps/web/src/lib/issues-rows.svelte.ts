@@ -106,7 +106,7 @@ export class IssuesRows {
   constructor(reader: IssuesRowsReader, loader: () => IssuesRowsLoader) {
     this.#reader = reader;
     this.#loader = loader;
-    this.#bellList = new BellList(reader.client);
+    this.#bellList = new BellList(reader);
   }
 
   /** 手元のベル */

@@ -109,7 +109,9 @@ export class ArticleTranslation {
   /** 頼んで、sendo の返事を待っている記事 */
   #translatingIds = $state<string[]>([]);
 
-  constructor(source: ArticleTranslationSource, view: ArticleTranslationView) {
+  /** 窓口（reader.client）は、部品が直に持たないように reader ごと受け取る（scripts/check-client-calls.mjs） */
+  constructor(reader: { readonly client: ArticleTranslationSource }, view: ArticleTranslationView) {
+    const source = reader.client;
     this.#source = source;
     this.#view = view;
     // つながったかは navigator.onLine で見る（つながった知らせは、部品の online の状態より先に届く）

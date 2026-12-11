@@ -9,7 +9,7 @@
    * （docs/decisions/local-first.md の「記事の本文」、docs/decisions/settings.md の 4）
    */
   const reader = useReader();
-  const state = new ContentStorageState(reader.client);
+  const state = new ContentStorageState(reader);
   /** 欄を開いている間、裏の先読みで増えた量を出すために読み直す間隔 */
   const REFRESH_MS = 5000;
 

@@ -268,8 +268,12 @@ function describeFailure(result: TagCandidateResult | undefined): string {
 
 const queues = new WeakMap<ReaderClient, TagCandidateQueue>();
 
-/** そのタブの並び（Manage semantic tags を離れても残す） */
-export function tagCandidateQueue(client: ReaderClient): TagCandidateQueue {
+/**
+ * そのタブの並び（Manage semantic tags を離れても残す）。窓口（reader.client）は、部品が直に持たないように
+ * reader ごと受け取る（scripts/check-client-calls.mjs）
+ */
+export function tagCandidateQueue(reader: { readonly client: ReaderClient }): TagCandidateQueue {
+  const client = reader.client;
   let queue = queues.get(client);
   if (queue === undefined) {
     queue = new TagCandidateQueue(client);

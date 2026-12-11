@@ -412,16 +412,16 @@ describe("今のリポジトリの、部品から core の窓口を直に呼ぶ�
     ]);
   });
 
-  it("ArticleView.svelte で 1 か所増やすと落ちる", () => {
+  it("一覧は空。最後まで一覧にあった ArticleView.svelte に 1 か所書き足すと、一覧にない部品として落ちる", () => {
     const { root, files } = copied();
+    expect(JSON.parse(files[BUDGET] ?? "").files).toEqual({});
     const view = "apps/web/src/components/ArticleView.svelte";
-    write(root, { [view]: `${files[view]}\n<script>void reader.client.syncNow();</script>\n` });
+    const original = readFileSync(join(repository, view), "utf8");
+    write(root, { [view]: `${original}\n<script>void reader.client.syncNow();</script>\n` });
     const result = check(["--root", root, "--base", "HEAD"]);
     expect(result.status).toBe(1);
     expect(result.stderr.trim().split("\n")).toEqual([
-      expect.stringMatching(
-        /^apps\/web\/src\/components\/ArticleView\.svelte: core の窓口（reader\.client）を直に呼ぶ箇所が \d+ か所で、一覧の値（\d+ か所）を超えた/,
-      ),
+      `${view}: core の窓口（reader.client）を直に呼んでいる（1 か所）。コントローラー（apps/web/src/lib/）を通す`,
     ]);
   });
 });

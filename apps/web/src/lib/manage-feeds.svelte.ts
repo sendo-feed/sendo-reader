@@ -63,7 +63,7 @@ export class ManageFeeds {
 
   constructor(reader: ManageFeedsReader) {
     this.#reader = reader;
-    this.bellList = new BellList(reader.client);
+    this.bellList = new BellList(reader);
   }
 
   /**

@@ -88,7 +88,7 @@ async function openedArticle(fromList = true) {
   const list = new ArticleListState(db.client);
   await list.show(fromList ? {} : null);
   let shown: Article | null = list.find("a");
-  const view = new OpenArticle(db.client, () => list, {
+  const view = new OpenArticle(db, () => list, {
     get: () => shown,
     set: (next) => {
       shown = next;
@@ -285,5 +285,33 @@ describe("開いた記事の切り替えと読み直しの順番", () => {
     reads.shift()?.();
     await reloaded;
     expect(shown()?.starredAt).toBeNull();
+  });
+});
+
+describe("開いたときに既読にする記事を探す（find）", () => {
+  test("一覧にあれば一覧のものを返し、手元の DB には聞かない", async () => {
+    const { view, reads, list } = await openedArticle();
+    list.patch("a", { starredAt: 7 });
+    const found = await view.find("a");
+    expect(found?.starredAt).toBe(7);
+    expect(reads).toHaveLength(0);
+  });
+
+  test("一覧になければ、選んでいるワークスペースの範囲で手元の DB から読む。なければ null", async () => {
+    const { view, reads, client, list } = await openedArticle(false);
+    expect(list.find("a")).toBeNull();
+    const asked: { id: string; workspaceIds: readonly string[] | undefined }[] = [];
+    const getArticle = client.getArticle;
+    client.getArticle = (id, workspaceIds) => {
+      asked.push({ id, workspaceIds });
+      return getArticle(id, workspaceIds);
+    };
+    const finding = view.find("a", ["w1"]);
+    expect(asked).toEqual([{ id: "a", workspaceIds: ["w1"] }]);
+    reads.shift()?.();
+    expect((await finding)?.id).toBe("a");
+    const missing = view.find("x");
+    reads.shift()?.();
+    expect(await missing).toBeNull();
   });
 });

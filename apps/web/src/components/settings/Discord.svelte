@@ -8,7 +8,9 @@
   import { onDestroy, onMount } from "svelte";
   import { account } from "../../lib/account";
   import { useReader } from "../../lib/context";
+  import { DiscordActions } from "../../lib/discord";
   import { DISCORD_UNAVAILABLE, describeDiscordError } from "../../lib/errors";
+  import { requestSync } from "../../lib/sync";
   import Dialog from "../Dialog.svelte";
   import Problem from "./Problem.svelte";
 
@@ -21,6 +23,7 @@
   } = $props();
 
   const reader = useReader();
+  const actions = new DiscordActions(reader);
   const controller = new AbortController();
   const { signal } = controller;
   onDestroy(() => controller.abort());
@@ -115,7 +118,7 @@
   }
 
   function sync() {
-    void reader.client.syncNow().catch(() => {});
+    requestSync(reader);
   }
 
   function subscribe(event: SubmitEvent) {
@@ -143,11 +146,11 @@
     if (userId === undefined) return;
     return run(async () => {
       if (subscription === null) {
-        await reader.client.disconnectDiscord(userId);
+        await actions.disconnect(userId);
         channelUrl = "";
         notice = "Discord の連携を解除しました。";
       } else {
-        await reader.client.unsubscribeDiscord(userId, subscription.feedId);
+        await actions.unsubscribe(userId, subscription.feedId);
         notice = "チャンネルの購読を解除しました。";
       }
       if (signal.aborted) return;

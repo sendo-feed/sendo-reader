@@ -19,6 +19,7 @@
   import { OpenArticle } from "../lib/open-article";
   import { prefs } from "../lib/prefs.svelte";
   import { router } from "../lib/router.svelte";
+  import { syncNow } from "../lib/sync";
   import { setXPostLoader, XPostLoader } from "../lib/x-post.svelte";
   import type { XPostSize } from "../lib/x-post-size";
   import ArticleActions from "./article/ArticleActions.svelte";
@@ -64,7 +65,7 @@
   );
   let article = $state<Article | null>(null);
   /** 読み直しと既読・スターの切り替え（古い読み直しの結果で、切り替えた表示を戻さない。#583） */
-  const opened = new OpenArticle(reader.client, () => list, {
+  const opened = new OpenArticle(reader, () => list, {
     get: () => article,
     set: (next) => (article = next),
   });
@@ -128,7 +129,7 @@
     syncRequestedFor = id;
     syncingFor = id;
     try {
-      await reader.client.syncNow();
+      await syncNow(reader);
     } catch {
       // 届かなくても、手元にあるかを読み直して決める
     }
@@ -143,7 +144,7 @@
    */
   const pdfApi = createArticlePdfApi({ baseUrl: "/api/v1" });
   const original = new ArticleContentController(
-    reader.client,
+    reader,
     new ArticlePdf<typeof PdfView>({
       fetch: (id, signal) => pdfApi.fetch(id, signal),
       loadView: () => import("./PdfView.svelte").then((module) => module.default),
@@ -195,7 +196,7 @@
    * （m）、そのままにする（記事が替わるまで、もう呼ばない）
    */
   async function markOnOpen(id: string) {
-    const found = list.find(id) ?? (await reader.client.getArticle(id, reader.workspaceIds));
+    const found = await opened.find(id, reader.workspaceIds);
     if (found === null) {
       if (id === articleId) unmarkedFor = id;
       return;
@@ -266,7 +267,7 @@
    * 記事の閲覧（docs/decisions/activity.md。../lib/article-viewing.svelte.ts）。見えている記事の画面に記事を
    * 出している間を閲覧にし、どこまで読んだかと、開いたリンクを積む
    */
-  const viewing = new ArticleViewing(reader.client, {
+  const viewing = new ArticleViewing(reader, {
     articleId: () => articleId,
     shownId: () => article?.id ?? null,
     scopeChecking: () => scopeChecking,
@@ -287,7 +288,7 @@
    * 翻訳（../lib/article-translation.svelte.ts。docs/decisions/translation.md）。開いたときの訳文と訳した
    * 本文、その場の翻訳と訳し直し、訳文と原文の切り替え
    */
-  const translation = new ArticleTranslation(reader.client, {
+  const translation = new ArticleTranslation(reader, {
     articleId: () => articleId,
     article: () => article,
     online: () => online,
@@ -358,7 +359,7 @@
    * 記事のタグ（../lib/article-tags.svelte.ts。docs/decisions/tags.md の 3・5）。記事を替えたときと、
    * 手元のタグか記事のタグが変わったときに読み直す
    */
-  const tags = new ArticleTags(reader.client, {
+  const tags = new ArticleTags(reader, {
     articleId: () => articleId,
     shownId: () => article?.id ?? null,
     version: () => reader.tagsVersion,
@@ -500,7 +501,7 @@
   }
 
   /** 書き出し（Download。../lib/article-export.svelte.ts） */
-  const exporter = new ArticleExport(reader.client, () => articleId);
+  const exporter = new ArticleExport(reader, () => articleId);
 
   /**
    * 書き出せるか。訳した本文を出していれば、それが手元にあるとき。原文の本文を出していれば（原文に

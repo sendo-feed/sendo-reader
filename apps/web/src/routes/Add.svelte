@@ -5,6 +5,7 @@
   import { useReader } from "../lib/context";
   import { describeError } from "../lib/errors";
   import { handleLink, router } from "../lib/router.svelte";
+  import { savePage as savePageTo } from "../lib/saved-pages.svelte";
 
   const reader = useReader();
   const url = $derived(capturedPageUrl(router.url));
@@ -37,7 +38,7 @@
     saving = true;
     error = null;
     try {
-      await reader.client.savePage(url);
+      await savePageTo(reader, url);
       clearCapturedPage();
       router.navigate("/starred");
     } catch (failure) {
