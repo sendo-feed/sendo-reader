@@ -6,6 +6,8 @@
     type User,
   } from "@sendo-reader/core";
   import { onMount } from "svelte";
+  import ApiVersionNotice from "../components/ApiVersionNotice.svelte";
+  import { apiVersionNotice } from "../lib/app/api-version-notice.svelte";
   import { describeError } from "../lib/errors";
   import { truncate } from "../lib/format";
   import { AUTHORIZE_PATH } from "../lib/reload-paths";
@@ -136,6 +138,10 @@
   }
 </script>
 
+<!-- sendo に版で断られたら知らせる（docs/decisions/local-first.md の 7。この画面には残す操作がない） -->
+{#if apiVersionNotice.visible !== null}
+  <ApiVersionNotice kind={apiVersionNotice.visible} signedIn={false} />
+{/if}
 <main class="authorize">
   {#if view.kind === "ready"}
     {@const client = view.request.client}

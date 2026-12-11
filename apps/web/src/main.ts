@@ -38,6 +38,17 @@ let onVisible: (reloading: boolean) => void = () => {};
 /** 新しい版を確かめる時と同じ確かめを、すぐ行う（手元の dev サーバーでは、版の切り替えを使わない） */
 let checkUpdate = () => {};
 
+// sendo に版で断られたら、どれが古いかを見分けて知らせる（docs/decisions/local-first.md の 7）。画面が
+// 古ければ、新しい版を確かめる時と同じ確かめに任せる。OAuth の許可の画面でも使う
+apiVersionNotice.connect({
+  version: __APP_VERSION__,
+  fetch: (path, init) => fetch(path, init),
+  channel: "BroadcastChannel" in window ? new BroadcastChannel("sendo-reader:build") : null,
+  outdated: () => checkUpdate(),
+  // 聞かれたタブは /version.json を取ってから答える。取るのを待つ上限（5 秒）より長く待つ
+  waitMs: 6_000,
+});
+
 if (location.pathname === AUTHORIZE_PATH) {
   // OAuth の許可の画面は、sendo のセッションだけで動き、手元のデータを使わない
   // （docs/decisions/account.md の 5）。DB のワーカーも起こさない
@@ -62,16 +73,6 @@ if (location.pathname === AUTHORIZE_PATH) {
     },
   });
   const state = new ReaderState(reader.client, page.leave);
-  // sendo に版で断られたら、どれが古いかを見分けて知らせる（docs/decisions/local-first.md の 7）。画面が
-  // 古ければ、新しい版を確かめる時と同じ確かめに任せる
-  apiVersionNotice.connect({
-    version: __APP_VERSION__,
-    fetch: (path, init) => fetch(path, init),
-    channel: "BroadcastChannel" in window ? new BroadcastChannel("sendo-reader:build") : null,
-    outdated: () => checkUpdate(),
-    // 聞かれたタブは /version.json を取ってから答える。取るのを待つ上限（5 秒）より長く待つ
-    waitMs: 6_000,
-  });
   // 手元にユーザーがない起動で /me が版で断られていたら、同期の時機に聞き直す
   window.addEventListener("online", () => state.recheckSignIn());
   setInterval(() => state.recheckSignIn(), 5 * 60_000);
