@@ -5,7 +5,8 @@ import { forgetCursorPositions, openMemoryDb, setup } from "./helpers";
 test("オフラインで保存し、同期した端末と新しい端末にも保存と解除が届く", async () => {
   const { server, core, db } = await setup();
   await core.sync();
-  // 保存を頼む前の版の reader が残したカーソル（保存の位置がない）を持った端末でも、保存の差分が届く
+  // 保存を同期に足す前の sendo が出したカーソル（保存の位置がない）を持った端末は、断られて最初から同期し直し、
+  // そのあとは保存の差分が届く
   await forgetCursorPositions(db, ["savedPages"]);
   const other = await ReaderCore.open({
     db: await openMemoryDb(),

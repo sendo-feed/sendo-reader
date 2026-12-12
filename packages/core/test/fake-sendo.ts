@@ -29,16 +29,19 @@ import { parseBellWords } from "../src/bell-words";
  *   same-origin のものだけを受ける
  * - 行はユーザーごとに分けない（どのユーザーでも同じ行を返す。手元を消すかの確かめに使う）
  *
+ * 同期（sendo の docs/decisions/sync.md の 2）は、送る表を選ぶ旗によらず、いつもすべての表を送る。旗が
+ * 来ても無視する。同期する表のどれかの位置を持たないカーソル（cursorWithout で作る）は invalid_cursor で断る。
+ *
  * 通知のベル（sendo の docs/decisions/notifications.md の 1〜7）は、付ける・外す・一覧と、同期の
- * includeBells に答える。購読をやめると、その購読のベルに外した印を付ける（sendo のトリガーと同じ）。
+ * bells に答える。購読をやめると、その購読のベルに外した印を付ける（sendo のトリガーと同じ）。
  * 言葉は sendo と同じ決まり（sendo と同じ値で確かめた src/bell-words.ts）で受け、同じ組かは
  * 照合用の言葉で見分ける
  *
- * タグと記事のタグ（sendo の docs/decisions/tags.md の 5〜7）は、同期の includeTags と、
+ * タグと記事のタグ（sendo の docs/decisions/tags.md の 5〜7）は、同期の tags と articleTags、
  * GET /articles?tagId に答える。タグを消すと、その記事のタグに消した印を付け、受信箱から消えた記事の
  * 記事のタグにも消した印を付ける（sendo のトリガーと同じ）。番号を振るのは、見える状態が変わった
- * ときだけ。タグの位置のないカーソルでは、タグは最初から、記事のタグは最初の同期と同じ範囲の記事の
- * 分だけを送る。受信箱と同じく、最初の同期をページに分けて送る間（続きがある間）は、消した印と
+ * ときだけ。最初の同期（カーソルなし）では、記事のタグは最初の同期と同じ範囲の記事の分だけを送る。
+ * 受信箱と同じく、最初の同期をページに分けて送る間（続きがある間）は、消した印と
  * 範囲の外の行を除き続ける（本物は、始めたときの番号までで区切り、そのあとの変化は差分として送る。
  * 偽のほうが、途中で消えた行の消した印を落とす側に違う）
  *
@@ -74,6 +77,19 @@ type TableName =
   | "bells"
   | "tags"
   | "articleTags";
+
+/** 同期する表。カーソルはすべての位置を持つ（sendo の sync.md の 2） */
+const SYNC_TABLES: readonly TableName[] = [
+  "folders",
+  "feeds",
+  "articles",
+  "settings",
+  "savedPages",
+  "workspaces",
+  "bells",
+  "tags",
+  "articleTags",
+];
 
 export interface TagRow {
   id: string;
@@ -219,13 +235,14 @@ interface Cursor {
   folders: number;
   feeds: number;
   articles: number;
-  /** 設定の位置。設定を配る前の版が出したカーソルには、ない */
+  /**
+   * 設定より後の表の位置。今の偽の sendo はいつも付ける。その表を同期に足す前の sendo が出した
+   * カーソルの代わり（cursorWithout）には、ない。ないカーソルは断る
+   */
   settings?: number;
   savedPages?: number;
   workspaces?: number;
-  /** ベルの位置。ベルを配る前のカーソルと、includeBells のないカーソルには、ない */
   bells?: number;
-  /** タグの位置。タグを配る前のカーソルと、includeTags のないカーソルには、ない */
   tags?: number;
   articleTags?: number;
   /** 記事のタグを最初の同期と同じ範囲で送っている途中なら、その範囲の起点 */
@@ -481,16 +498,6 @@ export class FakeSendo {
   readonly articleTagRequests: string[] = [];
   /** 受けた GET /articles の URL（パスとクエリ） */
   readonly articleListRequests: string[] = [];
-  /**
-   * GET /articles だけを、順に失敗させる（"network" なら届かない、数ならその状態コード。400 は
-   * sendo がカーソルを読めないときと同じ invalid_cursor）。null ならふつうに答える
-   */
-  readonly articleListFailures: ("network" | number | null)[] = [];
-  /**
-   * GET /articles の応答を作ってから、返す前に待つ（その時点の記事のタグを返すのが遅れた場面を作る）。
-   * 一度使ったら外す
-   */
-  articleListGate: Promise<void> | null = null;
   /** 受けた POST /bells の本文 */
   readonly bellRequests: Record<string, unknown>[] = [];
   /**
@@ -1797,14 +1804,8 @@ export class FakeSendo {
       return this.#authorize(request, path);
     }
     if (request.method === "GET" && path === "/sync") {
-      return this.#sync(
-        url.searchParams.get("cursor"),
-        url.searchParams.get("includeSaved") === "true",
-        url.searchParams.get("includeWorkspaces") === "true",
-        user.id,
-        url.searchParams.get("includeBells") === "true",
-        url.searchParams.get("includeTags") === "true",
-      );
+      // 送る表を選ぶ旗は持たない。送られても、ほかの知らない値と同じく無視する（sendo の sync.md の 2）
+      return this.#sync(url.searchParams.get("cursor"), user.id);
     }
     if (path.startsWith("/tags")) {
       const tagResponse = await this.#tagRequest(request, path);
@@ -1818,15 +1819,7 @@ export class FakeSendo {
     }
     if (request.method === "GET" && path === "/articles") {
       this.articleListRequests.push(`${url.pathname}${url.search}`);
-      const planned = this.articleListFailures.shift() ?? null;
-      if (planned === "network") throw new TypeError("fetch failed");
-      if (planned === 400) return failure(400, "invalid_cursor", "cursor is invalid");
-      if (planned !== null) return failure(planned, "injected", `failed with ${planned}`);
-      const response = this.#listArticles(url.searchParams);
-      const gate = this.articleListGate;
-      this.articleListGate = null;
-      if (gate !== null) await gate;
-      return response;
+      return this.#listArticles(url.searchParams);
     }
     if (request.method === "POST" && path === "/activity") {
       const { events } = (await request.json()) as { events: ActivityEvent[] };
@@ -2980,30 +2973,17 @@ export class FakeSendo {
     });
   }
 
-  #sync(
-    rawCursor: string | null,
-    includeSaved: boolean,
-    includeWorkspaces: boolean,
-    userId: string,
-    includeBells: boolean,
-    includeTags = false,
-  ): FakeResponse {
+  #sync(rawCursor: string | null, userId: string): FakeResponse {
     const cursor = rawCursor === null ? null : decodeCursor(rawCursor);
+    // 同期する表のどれかの位置を持たないカーソル（その表を同期に足す前の sendo が出したもの）と、回収した
+    // 消した印より古いカーソルは断る（sendo の sync.md の 2・3）
     if (
       (rawCursor !== null && cursor === null) ||
       (cursor !== null &&
-        (cursor.folders < this.#purgedUpTo.folders ||
-          cursor.feeds < this.#purgedUpTo.feeds ||
-          cursor.articles < this.#purgedUpTo.articles ||
-          (cursor.settings !== undefined && cursor.settings < this.#purgedUpTo.settings) ||
-          (includeSaved &&
-            cursor.savedPages !== undefined &&
-            cursor.savedPages < this.#purgedUpTo.savedPages) ||
-          (includeBells && cursor.bells !== undefined && cursor.bells < this.#purgedUpTo.bells) ||
-          (includeTags &&
-            ((cursor.tags !== undefined && cursor.tags < this.#purgedUpTo.tags) ||
-              (cursor.articleTags !== undefined &&
-                cursor.articleTags < this.#purgedUpTo.articleTags)))))
+        SYNC_TABLES.some((table) => {
+          const position = cursor[table];
+          return position === undefined || position < this.#purgedUpTo[table];
+        }))
     ) {
       return respond(
         "/sync",
@@ -3013,7 +2993,7 @@ export class FakeSendo {
       );
     }
 
-    // 設定の位置を持たない古いカーソルには、設定だけを最初から送る（全体の同期し直しはさせない）
+    // 断らなかったカーソルは、すべての表の位置を持つ
     const since: Required<Pick<Cursor, TableName>> & Cursor = {
       settings: 0,
       savedPages: 0,
@@ -3023,20 +3003,12 @@ export class FakeSendo {
       articleTags: 0,
       ...(cursor ?? { folders: 0, feeds: 0, articles: 0, done: false }),
     };
-    const settingsInitial = cursor === null || cursor.settings === undefined;
-    if (includeWorkspaces && cursor?.workspaces === undefined) since.feeds = 0;
-    const workspacesInitial = cursor?.workspaces === undefined;
-    const savedInitial = cursor === null || cursor.savedPages === undefined;
-    // ベルの位置のないカーソルには、有効なベルだけを最初から送る
-    const bellsInitial = cursor === null || cursor.bells === undefined;
+    // 最初の同期（カーソルなし）では、消した印を送らない
+    const fresh = cursor === null;
     const initialSince = cursor === null ? this.now - 30 * DAY : cursor.initialSince;
     const initial = initialSince !== undefined;
-    // タグの位置のないカーソルでは、タグは最初から、記事のタグは最初の同期と同じ範囲の記事の分だけ
-    const tagsInitial = cursor === null || cursor.tags === undefined;
-    const articleTagsSince =
-      cursor === null || cursor.articleTags === undefined
-        ? this.now - 30 * DAY
-        : cursor.articleTagsSince;
+    // 記事のタグは、最初の同期と同じ範囲の記事の分だけ
+    const articleTagsSince = cursor === null ? this.now - 30 * DAY : cursor.articleTagsSince;
     const inArticleTagsRange = (articleId: string) => {
       const row = this.inbox.get(articleId);
       return (
@@ -3070,41 +3042,28 @@ export class FakeSendo {
               .filter(([, seq]) => seq > since.articles)
               .map(([id, seq]) => ({ seq, removed: id }))),
       ].sort(bySeq),
-      workspaces: includeWorkspaces
-        ? [...this.workspaces.values()]
-            .filter(
-              (row) => row.seq > since.workspaces && !(workspacesInitial && row.deletedAt !== null),
-            )
-            .sort(bySeq)
-        : [],
-      savedPages: includeSaved
-        ? [...(this.#savedPages.get(userId)?.values() ?? [])]
-            .filter((row) => row.seq > since.savedPages && !(savedInitial && row.deleted))
-            .sort(bySeq)
-        : [],
-      settings: [...this.settings.values()]
-        .filter((row) => row.seq > since.settings && !(settingsInitial && row.deleted))
+      workspaces: [...this.workspaces.values()]
+        .filter((row) => row.seq > since.workspaces && !(fresh && row.deletedAt !== null))
         .sort(bySeq),
-      bells: includeBells
-        ? [...this.bells.values()]
-            .filter((row) => row.seq > since.bells && !(bellsInitial && row.deleted))
-            .sort(bySeq)
-        : [],
-      tags: includeTags
-        ? [...this.tags.values()]
-            .filter((row) => row.seq > since.tags && !(tagsInitial && row.deleted))
-            .sort(bySeq)
-        : [],
-      articleTags: includeTags
-        ? [...this.articleTags.values()]
-            .filter(
-              (row) =>
-                row.seq > since.articleTags &&
-                (articleTagsSince === undefined ||
-                  (!row.deleted && inArticleTagsRange(row.articleId))),
-            )
-            .sort(bySeq)
-        : [],
+      savedPages: [...(this.#savedPages.get(userId)?.values() ?? [])]
+        .filter((row) => row.seq > since.savedPages && !(fresh && row.deleted))
+        .sort(bySeq),
+      settings: [...this.settings.values()]
+        .filter((row) => row.seq > since.settings && !(fresh && row.deleted))
+        .sort(bySeq),
+      bells: [...this.bells.values()]
+        .filter((row) => row.seq > since.bells && !(fresh && row.deleted))
+        .sort(bySeq),
+      tags: [...this.tags.values()]
+        .filter((row) => row.seq > since.tags && !(fresh && row.deleted))
+        .sort(bySeq),
+      articleTags: [...this.articleTags.values()]
+        .filter(
+          (row) =>
+            row.seq > since.articleTags &&
+            (articleTagsSince === undefined || (!row.deleted && inArticleTagsRange(row.articleId))),
+        )
+        .sort(bySeq),
     };
 
     let room = this.pageSize;
@@ -3147,18 +3106,9 @@ export class FakeSendo {
     }
     if (hasMore && initialSince !== undefined) next.initialSince = initialSince;
     else delete next.initialSince;
-    if (includeTags && hasMore && articleTagsSince !== undefined) {
-      next.articleTagsSince = articleTagsSince;
-    } else delete next.articleTagsSince;
+    if (hasMore && articleTagsSince !== undefined) next.articleTagsSince = articleTagsSince;
+    else delete next.articleTagsSince;
     next.done = !hasMore;
-
-    if (!includeSaved) delete next.savedPages;
-    if (!includeWorkspaces) delete next.workspaces;
-    if (!includeBells) delete next.bells;
-    if (!includeTags) {
-      delete next.tags;
-      delete next.articleTags;
-    }
 
     return respond("/sync", "get", 200, {
       cursor: encodeCursor(next),
@@ -3173,42 +3123,32 @@ export class FakeSendo {
               deleted: false as const,
             },
       ),
-      ...(includeSaved
-        ? {
-            savedPages: page.savedPages.map((row) =>
-              row.deleted
-                ? { id: row.id, deleted: true as const }
-                : { ...savedPageJson(row), deleted: false as const },
-            ),
-          }
-        : {}),
-      ...(includeTags && {
-        tags: page.tags.map((row) =>
-          row.deleted
-            ? { id: row.id, deleted: true as const }
-            : { ...tagJson(row), deleted: false as const },
-        ),
-        articleTags: page.articleTags.map((row) =>
-          row.deleted
-            ? { id: row.id, deleted: true as const }
-            : { ...articleTagJson(row), deleted: false as const },
-        ),
-      }),
-      ...(includeBells && {
-        bells: page.bells.map((row) =>
-          row.deleted
-            ? { id: row.id, deleted: true as const }
-            : { ...bellJson(row), deleted: false as const },
-        ),
-      }),
-      ...(includeWorkspaces && {
-        defaultWorkspaceOnSubscribe: true as const,
-        workspaces: page.workspaces.map((row) =>
-          row.deletedAt === null
-            ? { ...this.#workspaceJson(row), deleted: false as const }
-            : { id: row.id, deleted: true as const },
-        ),
-      }),
+      savedPages: page.savedPages.map((row) =>
+        row.deleted
+          ? { id: row.id, deleted: true as const }
+          : { ...savedPageJson(row), deleted: false as const },
+      ),
+      tags: page.tags.map((row) =>
+        row.deleted
+          ? { id: row.id, deleted: true as const }
+          : { ...tagJson(row), deleted: false as const },
+      ),
+      articleTags: page.articleTags.map((row) =>
+        row.deleted
+          ? { id: row.id, deleted: true as const }
+          : { ...articleTagJson(row), deleted: false as const },
+      ),
+      bells: page.bells.map((row) =>
+        row.deleted
+          ? { id: row.id, deleted: true as const }
+          : { ...bellJson(row), deleted: false as const },
+      ),
+      defaultWorkspaceOnSubscribe: true as const,
+      workspaces: page.workspaces.map((row) =>
+        row.deletedAt === null
+          ? { ...this.#workspaceJson(row), deleted: false as const }
+          : { id: row.id, deleted: true as const },
+      ),
       folders: page.folders.map((row) => ({
         id: row.id,
         name: row.name,
@@ -3222,11 +3162,10 @@ export class FakeSendo {
         displayName: row.displayName,
         siteUrl: row.siteUrl,
         folderId: row.folderId,
-        ...(includeWorkspaces &&
-          row.deletedAt === null && {
-            workspaceId: row.workspaceId,
-            subscriptionId: row.subscriptionId,
-          }),
+        ...(row.deletedAt === null && {
+          workspaceId: row.workspaceId,
+          subscriptionId: row.subscriptionId,
+        }),
         autoTagging: row.autoTagging,
         ...row.fetchState,
         iconUrl: row.iconUrl,
@@ -3691,8 +3630,8 @@ function encodeCursor(cursor: Cursor): string {
 }
 
 /**
- * 前の版の reader が残したカーソルの代わりに、カーソルから表の位置を外す（その表を頼む前に同期した端末の
- * カーソル。sendo は、位置のない表を最初から送る）
+ * 前の版の reader が残したカーソルの代わりに、カーソルから表の位置を外す（その表を同期に足す前の sendo で
+ * 同期した端末のカーソル。sendo は invalid_cursor で断る）
  */
 export function cursorWithout(
   value: string,

@@ -73,7 +73,7 @@ describe("scripts/check-reader-state.mjs", () => {
     ],
   ])("%s を足すと落ちる", (_, member, message) => {
     const root = copied();
-    addMember(root, "packages/core/src/reader/tag-backfill.ts", member);
+    addMember(root, "packages/core/src/reader/translation.ts", member);
     const result = check(root);
     expect(result.status).toBe(1);
     expect(result.stderr).toContain(message);

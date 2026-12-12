@@ -20,15 +20,7 @@ import {
   RESYNC_KEY,
 } from "../db/synced";
 import { clearSyncedSettings, putSyncedSetting, removeSyncedSetting } from "../db/synced-settings";
-import {
-  clearTags,
-  fixTagBackfillTargets,
-  noteTagsPage,
-  putArticleTag,
-  putTag,
-  removeArticleTag,
-  removeTag,
-} from "../db/tags";
+import { clearTags, putArticleTag, putTag, removeArticleTag, removeTag } from "../db/tags";
 import {
   CONFIRMED_WORKSPACE_DEFAULT_KEY,
   finishWorkspaceDefaults,
@@ -104,7 +96,8 @@ export async function pull(db: Database, api: SendoApi, options: PullOptions): P
       page = await api.sync(cursor, options.signal);
     } catch (error) {
       if (error instanceof ApiError && error.kind === "cursor_invalid") {
-        // 消した印が回収されて差分を出せない、カーソルの形が変わった、など。最初から取り直す
+        // 消した印が回収されて差分を出せない、カーソルの形が変わった、手元に残ったカーソルが同期する表の
+        // 位置を持たない、など。最初から取り直す（sendo の sync.md の 2・3）
         await resync(db, api, options, result);
         break;
       }
@@ -116,8 +109,6 @@ export async function pull(db: Database, api: SendoApi, options: PullOptions): P
       // ので、ここで確かめれば、ログアウトの消去のあとに書き戻すことはない）
       options.signal?.throwIfAborted();
       const changed = await applyPage(tx, page);
-      // 古い記事の記事のタグを補うかは、タグが初めて載ったページの求め方で決める（tags.md の 2）
-      await noteTagsPage(tx, cursor !== null);
       if (await reconcilePendingMarkRead(tx, page.articles, !page.hasMore)) {
         changed.add("articles");
       }
@@ -128,7 +119,6 @@ export async function pull(db: Database, api: SendoApi, options: PullOptions): P
       await setSetting(tx, CURSOR_KEY, page.cursor);
       if (!page.hasMore) {
         await markSyncComplete(tx, page.cursor);
-        await fixTagBackfillTargets(tx);
         const more = await options.onComplete?.(tx);
         for (const table of more ?? []) changed.add(table);
       }
@@ -183,10 +173,8 @@ async function resync(
     await clearSyncedSettings(tx);
     await clearSavedPages(tx);
     await clearBells(tx);
-    // タグも置き換える（回収されて届かない消した印の行を残さない）。取り直しはカーソルなしで
-    // 始めるので、補う印がまだなければ補わない（tags.md の 2）
+    // タグも置き換える（回収されて届かない消した印の行を残さない。tags.md の 1）
     await clearTags(tx);
-    await noteTagsPage(tx, false);
     for (const page of pages) {
       await applyPage(tx, page);
       await reconcilePendingMarkRead(tx, page.articles);
@@ -205,7 +193,6 @@ async function resync(
     if (cursor !== null) {
       await setSetting(tx, CURSOR_KEY, cursor);
       await markSyncComplete(tx, cursor);
-      await fixTagBackfillTargets(tx);
       await options.onComplete?.(tx);
     }
     await deleteSetting(tx, RESYNC_KEY);

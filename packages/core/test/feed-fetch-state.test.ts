@@ -175,10 +175,8 @@ describe("同期で届いた取得の状態", () => {
 async function previousVersionDb(server: FakeSendo): Promise<Database> {
   const db = await openMemoryDb();
   await migrate(db, BEFORE_FETCH_STATE);
-  // 前の版の reader も、今と同じ項目を頼んでいた（頼まない表の位置のないカーソルだと、sendo は購読を送り直す）
-  const response = await server.fetch(
-    "https://sendo.test/api/v1/sync?includeSaved=true&includeWorkspaces=true&includeBells=true&includeTags=true",
-  );
+  // 前の版の reader も、すべての表の位置を持つカーソルで同期していた（位置のない表のあるカーソルは、sendo が断る）
+  const response = await server.fetch("https://sendo.test/api/v1/sync");
   const page = (await response.json()) as {
     cursor: string;
     feeds: { id: string; url: string; title: string | null }[];

@@ -15,9 +15,9 @@
  * 応答は外から来たデータなので、使う項目の形を確かめてから、生成した型（SyncChanges）を基に
  * 組み立てる。sendo が使う項目の形を変えたら、ここが型チェックで止まる。
  *
- * 相手は同じかそれより新しい sendo だけ（docs/decisions/container.md の 10）。reader が頼んだ項目
- * （includeSaved、includeWorkspaces、includeBells、includeTags の分と、defaultWorkspaceOnSubscribe）と、
- * 今の sendo が必ず返す項目がなければ、形の違う応答として失敗にする。sendo があとから足す項目は
+ * 相手は同じかそれより新しい sendo だけ（docs/decisions/container.md の 10）。sendo はいつもすべての表を
+ * 送るので（sendo の sync.md の 2）、OpenAPI で必須の項目（各表の配列と defaultWorkspaceOnSubscribe）
+ * がなければ、形の違う応答として失敗にする。sendo があとから足す項目は
  * 読まないので、届いても止まらない。記事の翻訳の中身だけは、崩れていても同期を止めず、その記事を
  * 翻訳なしとして扱う（parseTranslation）
  *
@@ -41,14 +41,7 @@ import type { SyncArticle, SyncPage, SyncSetting } from "../sync/page";
 import { toSameOriginUrl } from "../url";
 import { parseFeedFetchState } from "./feed-fetch-state";
 import type { components } from "./schema.gen";
-import {
-  type Fields,
-  type GetBody,
-  isNullableString,
-  shapeChecks,
-  type Unchecked,
-  unchecked,
-} from "./shape";
+import { type Fields, isNullableString, shapeChecks, type Unchecked, unchecked } from "./shape";
 
 type Schemas = components["schemas"];
 export type SyncChanges = Schemas["SyncChanges"];
@@ -194,7 +187,7 @@ function parseSyncChanges(body: Unchecked<SyncChanges>): Omit<
   articleTags: ((ArticleTag & { deleted: false }) | { id: string; deleted: true })[];
 } {
   const root = record(body, "(root)");
-  // includeWorkspaces=true には、差分の有無によらず付く（sendo の workspaces.md の 5）
+  // 差分の有無によらず、いつも付く（sendo の workspaces.md の 5）
   if (!boolean(root.defaultWorkspaceOnSubscribe, "defaultWorkspaceOnSubscribe")) {
     throw fail("defaultWorkspaceOnSubscribe");
   }
@@ -468,31 +461,6 @@ export function toArticleTag(body: unknown): ArticleTag {
     record(unchecked<Schemas["ArticleTag"]>(body), "articleTag"),
     "articleTag",
   );
-}
-
-/**
- * タグで絞った記事の一覧（GET /articles?tagId）の 1 ページから、記事ごとの記事のタグと、続きの
- * カーソルを取り出す（古い記事の記事のタグを補うのに使う。docs/decisions/tags.md の 2）。記事
- * そのものは使わないので、ID と記事のタグだけを確かめる
- */
-export function toTaggedArticlePage(body: unknown): {
-  items: { articleId: string; tags: ArticleTag[] }[];
-  nextCursor: string | null;
-} {
-  const root = record(unchecked<GetBody<"/articles">>(body), "(root)");
-  return {
-    items: list(root.items, "items").map((value, i) => {
-      const field = `items[${i}]`;
-      const row = record(value, field);
-      return {
-        articleId: text(row.id, `${field}.id`),
-        tags: list(row.tags, `${field}.tags`).map((tag, j) =>
-          parseArticleTag(record(tag, `${field}.tags[${j}]`), `${field}.tags[${j}]`),
-        ),
-      };
-    }),
-    nextCursor: nullableText(root.nextCursor, "nextCursor"),
-  };
 }
 
 function savedId(value: Unchecked<string>, field: string): string {

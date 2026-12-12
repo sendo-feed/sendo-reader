@@ -1,7 +1,7 @@
-import type { ArticleTag, User } from "../models";
+import type { User } from "../models";
 import type { SyncPage } from "../sync/page";
 import { ApiError, errorFromBody, toApiError } from "./errors";
-import { toSyncPage, toTaggedArticlePage } from "./sync-contract";
+import { toSyncPage } from "./sync-contract";
 import { createSendoTransport, fetchArticlePdf, fetchMe, type SendoApiOptions } from "./transport";
 
 export { ApiError, type ApiErrorKind, errorFromBody, toApiError } from "./errors";
@@ -32,13 +32,8 @@ export function createSendoApi(options: SendoApiOptions) {
     /** 差分を 1 ページ取る（sendo の docs/decisions/sync.md）。cursor が null なら最初の同期 */
     async sync(cursor: string | null, signal?: AbortSignal): Promise<SyncPage> {
       const url = new URL(`${baseUrl}/sync`);
+      // 送る表を選ぶ旗は送らない。sendo はいつもすべての表を送る（sendo の sync.md の 2）
       if (cursor !== null) url.searchParams.set("cursor", cursor);
-      url.searchParams.set("includeSaved", "true");
-      url.searchParams.set("includeWorkspaces", "true");
-      // ベルを手元に置いたまま外すと、外した印が届かなくなる（sendo の notifications.md の 4）
-      url.searchParams.set("includeBells", "true");
-      // タグも、手元に置いたまま外すと消した印が届かなくなる（docs/decisions/tags.md の 1）
-      url.searchParams.set("includeTags", "true");
       const response = await send(new Request(url), signal);
       if (!response.ok) throw await toApiError(response);
       let body: unknown;
@@ -126,23 +121,6 @@ export function createSendoApi(options: SendoApiOptions) {
           ? null
           : body.contentSource.slice(0, 100);
       return { html, source, translatedAt };
-    },
-
-    /**
-     * タグで絞った記事の一覧（GET /articles?tagId）の 1 ページの、記事ごとの記事のタグ
-     * （docs/decisions/tags.md の 2 で補うのに使う）。cursor が null なら最初のページ。タグがなければ
-     * ApiError（not_found）、カーソルを断られたら ApiError（status 400）
-     */
-    async taggedArticles(
-      tagId: string,
-      cursor: string | null,
-      signal?: AbortSignal,
-    ): Promise<{ items: { articleId: string; tags: ArticleTag[] }[]; nextCursor: string | null }> {
-      const { data, error, response } = await client(signal).GET("/articles", {
-        params: { query: { tagId, limit: 100, ...(cursor !== null && { cursor }) } },
-      });
-      if (data === undefined) throw errorFromBody(response.status, error);
-      return toTaggedArticlePage(data);
     },
 
     /** セッションのユーザー（GET /me）。ログインしていなければ ApiError("unauthorized") */

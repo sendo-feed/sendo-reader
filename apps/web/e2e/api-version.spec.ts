@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { SENDO_API_VERSION } from "../../../packages/core/src/api/api-version.gen";
 import { FakeSendo, routeFakeSendo, signIn } from "./fake-sendo";
 import { leading, openOtherVersion } from "./other-version";
 
@@ -20,6 +21,8 @@ const READER_BUG =
 const TAB_OLD =
   "古い版の sendo-reader のタブが開いているため、同期できません。ほかのタブを読み込み直すか閉じてください。";
 const OTHER_TAB = "古い版の画面が、ほかのタブで開いています";
+/** 画面が名乗る版（写した OpenAPI の info.version） */
+const VERSION = Number(SENDO_API_VERSION);
 
 function seed() {
   const server = new FakeSendo();
@@ -90,7 +93,7 @@ test("sendo が古いと断られたら知らせ、その間の既読は sendo �
   const server = seed();
   await routeFakeSendo(context, server);
   await signInFirst(page);
-  server.apiVersion = 0;
+  server.apiVersion = VERSION - 1;
   await syncNow(page);
   const alert = page.getByRole("alert");
   await expect(message(page)).toHaveText(SENDO_OLD + REMAINS);
@@ -102,7 +105,7 @@ test("sendo が古いと断られたら知らせ、その間の既読は sendo �
   await page.waitForTimeout(500);
   expect(readCount(server)).toBe(0);
 
-  server.apiVersion = 1;
+  server.apiVersion = VERSION;
   await syncNow(page);
   await expect.poll(() => readCount(server)).toBe(1);
   await expect(alert).toHaveCount(0);
@@ -112,7 +115,7 @@ test("Dismiss で閉じ、同じ種類で断られ直しても出し直さない
   const server = seed();
   await routeFakeSendo(context, server);
   await signInFirst(page);
-  server.apiVersion = 0;
+  server.apiVersion = VERSION - 1;
   await syncNow(page);
   const alert = page.getByRole("alert");
   await alert.getByRole("button", { name: "Dismiss" }).click();
@@ -130,7 +133,7 @@ test("画面が古いと断られたら、新しい版の知らせだけを出�
   await routeFakeSendo(context, server);
   await signInFirst(page);
   await serveNewerVersion(page);
-  server.oldestClientVersion = 2;
+  server.oldestClientVersion = VERSION + 1;
   await syncNow(page);
   await expect(page.getByRole("status").filter({ hasText: "新しい版があります" })).toBeVisible();
   // 送れないことを言う知らせは出さない（新しい版の知らせに任せる）
@@ -146,7 +149,7 @@ test("画面が古いと断られたら、新しい版の知らせだけを出�
   expect(readCount(server)).toBe(0);
 
   // 新しい版の画面に替わったことにする（sendo はその版を受け入れる）
-  server.oldestClientVersion = 1;
+  server.oldestClientVersion = VERSION;
   await changeVisibility(page, "hidden");
   await expect.poll(reloaded).toBe(true);
   await page.unroute("**/version.json");
@@ -161,10 +164,10 @@ test("画面が古いと断られても、読み込み直すと消えるもの�
   await routeFakeSendo(context, server);
   await signInFirst(page);
   await serveNewerVersion(page);
-  server.oldestClientVersion = 2;
+  server.oldestClientVersion = VERSION + 1;
   await syncNow(page);
   await expect(page.getByRole("status").filter({ hasText: "新しい版があります" })).toBeVisible();
-  server.oldestClientVersion = 1;
+  server.oldestClientVersion = VERSION;
 
   await page.getByRole("link", { name: "Settings" }).click();
   await page.getByRole("tab", { name: "Connections", exact: true }).click();
@@ -189,7 +192,7 @@ test("reader のコンテナが古いと断られたら（/version.json が画�
   const server = seed();
   await routeFakeSendo(context, server);
   await signInFirst(page);
-  server.oldestClientVersion = 2;
+  server.oldestClientVersion = VERSION + 1;
   await syncNow(page);
   // ほかのタブの答えを待ってから出す
   await expect(message(page)).toHaveText(READER_OLD + REMAINS, { timeout: 15_000 });
@@ -227,7 +230,7 @@ test("代表のタブだけが古く、見ているタブが新しいなら、�
   await viewing.goto("/");
   await expect(viewing.locator(".article-list .item", { hasText: "最初の記事" })).toBeVisible();
 
-  server.oldestClientVersion = 2;
+  server.oldestClientVersion = VERSION + 1;
   await syncNow(viewing);
   await expect(message(viewing)).toHaveText(TAB_OLD);
   // 古い代表のタブには、新しい版の知らせが出る
@@ -248,7 +251,7 @@ test("版の違うタブの知らせが出ている間は、画面の上には�
   await tab.goto("/");
   await tab.locator(".article-list .item", { hasText: "最初の記事" }).click();
 
-  server.apiVersion = 0;
+  server.apiVersion = VERSION - 1;
   await syncNow(tab);
   await expect(message(tab)).toHaveText(SENDO_OLD + REMAINS);
 
@@ -268,14 +271,14 @@ test("手元にユーザーがない起動で sendo に断られたら、ログ�
   context,
 }) => {
   const server = seed();
-  server.apiVersion = 0;
+  server.apiVersion = VERSION - 1;
   await routeFakeSendo(context, server);
   await page.goto("/");
   await expect(page.getByRole("button", { name: "Google でログイン" })).toBeVisible();
   await expect(message(page)).toHaveText(SENDO_OLD);
 
   // sendo を新しくしたあと、前に出たときに聞き直し、通ったら（ログインしていなくても）知らせを消す
-  server.apiVersion = 1;
+  server.apiVersion = VERSION;
   await changeVisibility(page, "visible");
   await expect(page.getByRole("alert")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Google でログイン" })).toBeVisible();
@@ -292,7 +295,7 @@ test("画面のスレッドの窓口（設定の画面）が断られても知�
   await page.getByRole("tab", { name: "Connections", exact: true }).click();
   await expect(page.getByText("発行したトークンはまだありません。")).toBeVisible();
 
-  server.oldestClientVersion = 2;
+  server.oldestClientVersion = VERSION + 1;
   await page.getByRole("button", { name: "+ New token", exact: true }).click();
   await page.getByLabel("Name", { exact: true }).fill("Claude Code");
   await page.getByRole("button", { name: "Create token", exact: true }).click();
@@ -300,7 +303,7 @@ test("画面のスレッドの窓口（設定の画面）が断られても知�
   await expect(message(page)).toHaveText(READER_OLD + REMAINS);
   expect(server.tokens.size).toBe(0);
 
-  server.oldestClientVersion = 1;
+  server.oldestClientVersion = VERSION;
   await page.getByRole("button", { name: "Create token", exact: true }).click();
   await expect(page.locator(".secret")).toHaveText(/^sendo_/);
   await expect(page.getByRole("alert")).toHaveCount(0);
