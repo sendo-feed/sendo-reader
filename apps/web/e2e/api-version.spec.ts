@@ -203,7 +203,13 @@ test("名乗った版の形が誤っていると断られたら（/version.json 
   const server = seed();
   await routeFakeSendo(context, server);
   await signInFirst(page);
-  server.failNext({ status: 412, code: "invalid_api_version" });
+  // 同期（GET /sync）にだけ断らせる。failNext は次のリクエストに当たるので、先に画像などが来ると同期は通る
+  await context.route("**/api/v1/sync?**", (route) =>
+    route.fulfill({
+      status: 412,
+      json: { error: { code: "invalid_api_version", message: "invalid api version" } },
+    }),
+  );
   await syncNow(page);
   await expect(message(page)).toHaveText(READER_BUG, { timeout: 15_000 });
 });
