@@ -58,7 +58,8 @@ sendo-reader は、[sendo のコンテナ版](https://github.com/sendo-feed/send
     - sendo の版の決まり（sendo の[API の版](https://github.com/sendo-feed/sendo/blob/main/docs/decisions/api-version.md)）より前の sendo は、版のヘッダーを読まずに処理するので、組み合わさっても見つけられない（sendo の[API の版](https://github.com/sendo-feed/sendo/blob/main/docs/decisions/api-version.md)の 8）。この組み合わせでは、画面は失敗を出すことがあり、手当てはしない
     - 次のものは、この決まりに当たらず、残す
       - 逆の向き：古い版の sendo-reader と新しい sendo の組み合わせ。ブラウザに残った古い版の画面（Service Worker。8 の最後の項目、[UI とツール](ui.md)の 5）と、自動の更新の例で新しい sendo-reader が healthy にならず前のイメージに戻したときの、古い sendo-reader のコンテナ（sendo の[コンテナ版](https://github.com/sendo-feed/sendo/blob/main/docs/decisions/container.md)の 13）
-        - 互換を持つのは sendo の側で、互換を消すときは、sendo が受け入れる最も古い画面の版を上げる（sendo の[API の版](https://github.com/sendo-feed/sendo/blob/main/docs/decisions/api-version.md)の 6）。そのあとは、古い版の sendo-reader のリクエストは断られる。ブラウザに残った古い画面は、新しい版に読み込み直せば直る。前のイメージに戻したコンテナは、「sendo-reader を新しくしてください」と知らせる（[ローカルファースト](local-first.md)の 7）
+        - 互換を持つのは sendo の側で、sendo が受け入れる最も古い画面の版を上げるのは、版を名乗る画面が頼っている互換を消すときと、同期する表を足すときだけ（sendo の[API の版](https://github.com/sendo-feed/sendo/blob/main/docs/decisions/api-version.md)の 6）。版を名乗る画面が頼っていない互換（同期で表を選ぶ旗、位置を持たない表のあるカーソルの扱い）を消すときは上げない。版を名乗る sendo-reader は、旗がなくてもすべての表を受け、位置の足りないカーソルを断られても最初から同期し直すだけで、操作キューの操作は残る（[ローカルファースト](local-first.md)の 3）
+        - 最も古い画面の版を上げたあとは、古い版の sendo-reader のリクエストは断られる。ブラウザに残った古い画面は、新しい版に読み込み直せば直る。前のイメージに戻したコンテナは、「sendo-reader を新しくしてください」と知らせる（[ローカルファースト](local-first.md)の 7）
       - 手元の DB に残った、前の版の sendo から受けた行（値が null の列など）の読み方。手元の DB のスキーマは足すだけ（[ローカルファースト](local-first.md)）なので、残った行はこれからも読む
       - 設定によって有無が分かれる機能の扱い（8）。sendo の版ではなく、設定の違い
 
