@@ -1,5 +1,6 @@
 import {
   ApiError,
+  apiVersionRefusal,
   type Feed,
   type Folder,
   feedName,
@@ -12,6 +13,7 @@ import {
 } from "@sendo-reader/core";
 import { ProtocolMismatchError, type ReaderClient } from "@sendo-reader/core/web";
 import { untrack } from "svelte";
+import { apiVersionNotice } from "./app/api-version-notice.svelte";
 import {
   chooseWorkspaceSelection,
   loadWorkspaceSelection,
@@ -19,6 +21,29 @@ import {
 } from "./app/workspace-selection";
 import { IssuesMark } from "./dashboard/issues-mark.svelte";
 import { takeLoginError } from "./settings/login";
+
+/** 手元にユーザーがない起動で /me が版で断られ、どれが古いかも見分けられなかったときの文 */
+const UNREACHABLE = "sendo とやり取りできませんでした。";
+
+/**
+ * sendo に届かないとできない操作のうち、通ったら版の知らせを消すもの（docs/decisions/ui.md の 5）。
+ * 候補をまとめて送る applyTagCandidates は、1 件ごとの結果で返すので外す
+ */
+const ONLINE_METHODS = new Set([
+  "discoverFeeds",
+  "previewSubscription",
+  "subscribe",
+  "importOpml",
+  "listTagCandidates",
+  "createNamedTag",
+  "returnTagToCandidates",
+  "requestTranslation",
+  "unsubscribeDiscord",
+  "disconnectDiscord",
+  // Dashboard と、その入口の印（docs/decisions/dashboard-issues.md の 6・7）
+  "summarizeReading",
+  "checkUserHealth",
+]);
 
 const emptyUnread = (): UnreadCounts => ({ total: 0, feeds: new Map(), folders: new Map() });
 
@@ -124,6 +149,13 @@ export class ReaderState {
   readonly issuesMark: IssuesMark;
   /** 起動の途中で、版の違うタブのために止まった。番号の合う代表に替わったら、起動し直す */
   #startBlocked = false;
+  /**
+   * 手元にユーザーがない起動で、/me が版で断られた。ログインしているかが分からないので、同期の時機に
+   * 聞き直す（recheckSignIn。docs/decisions/local-first.md の 7）
+   */
+  #signInRefused = false;
+  /** 聞き直している途中（時機が重なっても 1 つだけ聞く） */
+  #rechecking = false;
   #workspaceRead = 0;
   #unreadRead = 0;
   /**
@@ -172,8 +204,17 @@ export class ReaderState {
     client.onStatus((status) => {
       // 同期の様子は、番号の合う代表（か自分）からしか届かない
       this.versionMismatch = null;
-      const syncFinished = this.status?.syncing === true && !status.syncing;
+      const previous = this.status;
+      const syncFinished = previous?.syncing === true && !status.syncing;
       this.status = status;
+      // 代表のタブが版で断られたら見分けて知らせ、同期が通ったら消す（docs/decisions/local-first.md の 7）。
+      // 止めている間の同期の時機に断られ直したら、見分け直す。代表が替わったばかりの様子（まだ同期していない）
+      // では消さない
+      if (status.apiVersion !== null) {
+        if (previous?.apiVersion !== status.apiVersion || syncFinished)
+          void apiVersionNotice.refused(status.apiVersion);
+      } else if (status.lastSyncedAt !== null && status.lastSyncedAt !== previous?.lastSyncedAt)
+        apiVersionNotice.passed();
       const accountChanged = this.#setUser(status.user);
       if (this.#startBlocked) {
         // ログインしているかは、起動の続きで確かめる（Google のログインから戻ってきたときは、
@@ -240,8 +281,23 @@ export class ReaderState {
     let signedIn: boolean;
     try {
       signedIn = await this.client.restoreSession();
+      // 版で断られていた /me が通った（ログインしていなくても）。知らせを消す
+      if (this.#signInRefused) {
+        this.#signInRefused = false;
+        this.offline = false;
+        apiVersionNotice.passed();
+        if (this.loginError === UNREACHABLE) this.loginError = null;
+      }
     } catch (error) {
       if (error instanceof ProtocolMismatchError) throw error;
+      const refusal = apiVersionRefusal(error);
+      if (refusal !== null) {
+        // ログインの画面の上に、版の知らせを出す。見分けられなければ、やり取りできなかったことを出す
+        this.#signInRefused = true;
+        void apiVersionNotice.refused(refusal).then((known) => {
+          if (!known) this.loginError ??= UNREACHABLE;
+        });
+      }
       // 手元にユーザーがいれば restoreSession は待たずに答えるので、ここに来るのは、手元に
       // いなくて sendo に聞けなかったとき
       this.offline = error instanceof ApiError && error.kind === "network";
@@ -251,6 +307,18 @@ export class ReaderState {
     this.#setUser(signedIn ? await this.client.currentUser() : null);
     this.signedIn = signedIn;
     if (signedIn) await this.#loadAll();
+  }
+
+  /**
+   * 同期の時機（前に出たとき、オンラインに戻ったとき、一定の間隔）に呼ぶ。手元にユーザーがない起動で /me が
+   * 版で断られていたら、聞き直す（通るまで。届かなかったときも、次の時機にまた聞く）
+   */
+  recheckSignIn(): void {
+    if (!this.#signInRefused || this.signedIn !== false || this.#rechecking) return;
+    this.#rechecking = true;
+    void this.#start().finally(() => {
+      this.#rechecking = false;
+    });
   }
 
   /** ログアウトする。この端末のデータをすぐ消し、sendo へは裏で送る（ネットワークを待たない） */
@@ -428,7 +496,8 @@ export class ReaderState {
 }
 
 /**
- * 窓口の呼び出しの失敗のうち、版の違うタブのためのもの（ProtocolMismatchError）を知らせる。
+ * 窓口の呼び出しの失敗のうち、版の違うタブのためのもの（ProtocolMismatchError）を知らせる。sendo に版で
+ * 断られたもの（docs/decisions/local-first.md の 7）は、どれが古いかを見分けて知らせる。
  * 呼び出しの結果は変えない（呼んだ側は、今までどおり失敗を受ける。呼んだ側が失敗を受けなければ、
  * 今までどおり処理されなかった失敗として報告される）
  */
@@ -446,8 +515,15 @@ function watchVersionMismatch(
     watched[name] = (...args: unknown[]) => {
       const result = call(...args);
       if (!(result instanceof Promise)) return result;
+      if (ONLINE_METHODS.has(name))
+        void result.then(
+          () => apiVersionNotice.passed(),
+          () => {},
+        );
       return result.catch((error: unknown) => {
         if (error instanceof ProtocolMismatchError) onMismatch(error);
+        const refusal = apiVersionRefusal(error);
+        if (refusal !== null) void apiVersionNotice.refused(refusal);
         throw error;
       });
     };

@@ -3,6 +3,7 @@ import { leaderLockName } from "@sendo-reader/core/web";
 import { trimImageCache } from "@sendo-reader/core/web/image-cache";
 import { mount } from "svelte";
 import App from "./App.svelte";
+import { apiVersionNotice } from "./lib/app/api-version-notice.svelte";
 import { showUnreadBadge } from "./lib/app/app-badge";
 import { watchAppUpdate } from "./lib/app/app-update";
 import { watchBackForwardCache } from "./lib/app/back-forward-cache";
@@ -34,6 +35,19 @@ if (!target) throw new Error("#app が見つからない");
 
 /** 画面が前に出て、自動で読み込み直すかが決まったら呼ぶ（消えた通知を比べる） */
 let onVisible: (reloading: boolean) => void = () => {};
+/** 新しい版を確かめる時と同じ確かめを、すぐ行う（手元の dev サーバーでは、版の切り替えを使わない） */
+let checkUpdate = () => {};
+
+// sendo に版で断られたら、どれが古いかを見分けて知らせる（docs/decisions/local-first.md の 7）。画面が
+// 古ければ、新しい版を確かめる時と同じ確かめに任せる。OAuth の許可の画面でも使う
+apiVersionNotice.connect({
+  version: __APP_VERSION__,
+  fetch: (path, init) => fetch(path, init),
+  channel: "BroadcastChannel" in window ? new BroadcastChannel("sendo-reader:build") : null,
+  outdated: () => checkUpdate(),
+  // 聞かれたタブは /version.json を取ってから答える。取るのを待つ上限（5 秒）より長く待つ
+  waitMs: 6_000,
+});
 
 if (location.pathname === AUTHORIZE_PATH) {
   // OAuth の許可の画面は、sendo のセッションだけで動き、手元のデータを使わない
@@ -59,6 +73,9 @@ if (location.pathname === AUTHORIZE_PATH) {
     },
   });
   const state = new ReaderState(reader.client, page.leave);
+  // 手元にユーザーがない起動で /me が版で断られていたら、同期の時機に聞き直す
+  window.addEventListener("online", () => state.recheckSignIn());
+  setInterval(() => state.recheckSignIn(), 5 * 60_000);
   // 設定の正は手元の DB（docs/decisions/settings.md）。つないで、読み直す
   prefs.connect(state.client);
   // インストールしたアプリのアイコンに、未読の数を出す。Badging API のないブラウザーでは何もしない
@@ -80,6 +97,7 @@ if (location.pathname === AUTHORIZE_PATH) {
   // 選択の写し（docs/decisions/workspaces.md の 2）を消す（どのタブで起きても届く）
   state.client.onCleared(() => {
     notificationSuggestion.reset();
+    apiVersionNotice.passed();
     forgetLastWorkspaceSelections();
     void pushDevice.forget();
   });
@@ -120,7 +138,10 @@ if (location.pathname === AUTHORIZE_PATH) {
 
   // タブが前に出たら、しばらく同期していなければ同期してもらう
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible") state.client.notifyVisible();
+    if (document.visibilityState === "visible") {
+      state.client.notifyVisible();
+      state.recheckSignIn();
+    }
   });
 }
 
@@ -129,7 +150,7 @@ if (location.pathname === AUTHORIZE_PATH) {
 // 読み込み直し、前に出ている間は知らせる。手元の dev サーバーでは使わない
 if (import.meta.env.PROD) {
   const container = navigator.serviceWorker;
-  watchAppUpdate({
+  checkUpdate = watchAppUpdate({
     serviceWorker: container
       ? {
           get controller() {

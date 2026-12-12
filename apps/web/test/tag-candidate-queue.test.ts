@@ -7,6 +7,7 @@ import {
 } from "@sendo-reader/core";
 import { ProtocolMismatchError, type ReaderClient } from "@sendo-reader/core/web";
 import { describe, expect, test, vi } from "vitest";
+import { apiVersionNotice } from "../src/lib/app/api-version-notice.svelte";
 import { reloadGuard } from "../src/lib/app/reload-guard.svelte";
 import { describeError } from "../src/lib/errors";
 import { TagCandidateQueue } from "../src/lib/manage/tag-candidate-queue.svelte";
@@ -428,6 +429,44 @@ describe("401 で止めた並びを解く", () => {
     status({ lastSyncedAt: 2 });
     queue.push("exclude", candidate("share"), ME);
     expect(calls).toHaveLength(2);
+    close();
+  });
+});
+
+describe("版で断られたとき（docs/decisions/local-first.md の 7）", () => {
+  test("まとまりの残りと並んでいる分を送らずに戻し、どれが古いかを知らせる。同期が通ったら解いて送る", async () => {
+    const { fake, calls, status } = client();
+    const queue = new TagCandidateQueue(fake);
+    const close = queue.open();
+    status({ lastSyncedAt: 1 });
+    queue.push("exclude", candidate("share"), ME);
+    queue.push("promote", candidate("ai"), ME);
+    calls[0]?.reply.resolve([
+      { ok: false, kind: "api_version", code: "server_outdated", message: "412" },
+    ]);
+    await flush();
+    const refused = "sendo の版が古いため、送れませんでした。sendo を新しくしてください。";
+    // 並んでいた ai は送らない
+    expect(calls).toHaveLength(1);
+    expect(queue.returned).toEqual([
+      { candidate: candidate("share"), reason: refused },
+      { candidate: candidate("ai"), reason: refused },
+    ]);
+    expect(queue.remaining).toBe(0);
+    expect(apiVersionNotice.visible).toBe("sendo");
+
+    // 止めている間に押した分は、送らずに戻す
+    queue.push("exclude", candidate("click"), ME);
+    expect(calls).toHaveLength(1);
+
+    // sendo を新しくして、同期が通った
+    status({ lastSyncedAt: 2 });
+    queue.push("exclude", candidate("click"), ME);
+    expect(calls).toHaveLength(2);
+    calls[1]?.reply.resolve([OK]);
+    await flush();
+    // 通ったので、版の知らせも消える
+    expect(apiVersionNotice.visible).toBeNull();
     close();
   });
 });

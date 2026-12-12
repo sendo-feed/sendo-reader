@@ -101,6 +101,11 @@ export function describeError(error: unknown): string {
         return "この候補は除外できません。";
     }
     switch (error.kind) {
+      // 版の断り（docs/decisions/local-first.md の 7）。どれが古いかは、画面の上の知らせか新しい版の知らせで出す
+      case "api_version":
+        return error.code === "server_outdated"
+          ? "sendo の版が古いため、送れませんでした。sendo を新しくしてください。"
+          : "sendo-reader の版が合わないため、送れませんでした。";
       case "network":
         return "sendo に届きません。通信を確かめてください。";
       case "unauthorized":

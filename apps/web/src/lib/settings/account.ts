@@ -1,11 +1,13 @@
 import { createAccountApi, type User } from "@sendo-reader/core";
+import { watchedFetch } from "../app/api-version-notice.svelte";
 
 /**
  * アカウントの画面（設定、OAuth の許可）が使う sendo の API（docs/decisions/account.md）。
  * sendo にしかないものを扱うので、手元の DB を通さず、画面から core の API の窓口で直接呼ぶ。
- * 同じオリジンの /api（reader Worker が sendo に中継する）に送り、セッションのクッキーが付く。
+ * 同じオリジンの /api（reader Worker が sendo に中継する）に送り、セッションのクッキーが付く。版で断られたら
+ * 知らせる（watchedFetch）
  */
-export const account = createAccountApi({ baseUrl: "/api/v1" });
+export const account = createAccountApi({ baseUrl: "/api/v1", fetch: watchedFetch });
 
 /** 用途の名前 */
 export const PURPOSE_LABELS = {

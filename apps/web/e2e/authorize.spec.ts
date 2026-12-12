@@ -203,3 +203,16 @@ test("画面を出したあとにアカウントが替わっていたら、送�
   await page.waitForURL(/^https:\/\/agent\.example\/callback/);
   expect(server.grants.size).toBe(1);
 });
+
+test("sendo に版が古いと断られたら、許可の画面の上に知らせる（残す操作の文は除く）", async ({
+  page,
+  context,
+}) => {
+  const server = await setup(context);
+  await signInBrowser(context, server);
+  server.apiVersion = 0;
+  await page.goto(authorizeUrl());
+  await expect(page.getByRole("alert").locator("p")).toHaveText(
+    "sendo の版が古いため、同期できません。sendo を新しくしてください。",
+  );
+});

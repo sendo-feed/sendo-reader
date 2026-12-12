@@ -6,6 +6,7 @@ import {
   type TagCandidateResult,
 } from "@sendo-reader/core";
 import type { ReaderClient } from "@sendo-reader/core/web";
+import { apiVersionNotice, refusalOf } from "../app/api-version-notice.svelte";
 import { reloadGuard } from "../app/reload-guard.svelte";
 import { describeError } from "../errors";
 
@@ -34,6 +35,8 @@ export interface ReturnedCandidate {
  *   account_changed の、先に届いたほうで）
  * - 401（セッションが切れた）なら、まとまりの残りと並んでいる分を送らずに戻し、ログインし直すまで
  *   （候補の一覧を読めるか、読み込み直すか、手元を消すまで）押した分もその場で戻す
+ * - 版で断られた（412。docs/decisions/local-first.md の 7）ときも 401 と同じに止め、どれが古いかを見分けて
+ *   知らせる。止めたのを解くのも同じ（候補の一覧を読めるか、同期が通ったとき）
  */
 export class TagCandidateQueue {
   /** 並んでいて、まだ core に渡していない分 */
@@ -65,7 +68,7 @@ export class TagCandidateQueue {
   #open = 0;
   /** ログアウトとユーザーの切り替えで上げる。上がったら、待っていた結果を捨てる */
   #generation = 0;
-  /** 401 を受けた理由。ある間は送らない */
+  /** 401 か、版の断りを受けた理由。ある間は送らない */
   #stopped: string | null = null;
   #draining = false;
   #release: (() => void) | null = null;
@@ -182,6 +185,8 @@ export class TagCandidateQueue {
           this.queued = this.queued.filter((item) => item.userId !== userId);
           continue;
         }
+        // 1 件でも通れば、版の知らせを消す（docs/decisions/ui.md の 5）
+        if (results.some((result) => result.ok)) apiVersionNotice.passed();
         const failed: { item: QueuedCandidate; reason: string }[] = [];
         batch.forEach((item, i) => {
           const result = results[i];
@@ -198,9 +203,14 @@ export class TagCandidateQueue {
         });
         this.sending = [];
         for (const { item, reason } of failed) this.#giveBack([item], reason);
-        const expired = results.find((result) => !result.ok && result.kind === "unauthorized");
+        const expired = results.find(
+          (result) =>
+            !result.ok && (result.kind === "unauthorized" || result.kind === "api_version"),
+        );
         if (expired !== undefined) {
-          // セッションが切れた。並んでいる分も送らずに戻す
+          // セッションが切れたか、版で断られた。並んでいる分も送らずに戻す
+          if (!expired.ok && expired.kind === "api_version")
+            void apiVersionNotice.refused(refusalOf(expired.code));
           this.#stopped = describeFailure(expired);
           const rest = this.queued;
           this.queued = [];

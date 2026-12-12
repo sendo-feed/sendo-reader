@@ -56,3 +56,15 @@ describe("一覧のページの失敗の理由", () => {
     );
   });
 });
+
+describe("版の断り（docs/decisions/local-first.md の 7）", () => {
+  test("sendo が古いときと、そのほか（sendo-reader の側）を分けて書く", async () => {
+    const { ApiError } = await import("@sendo-reader/core");
+    const text = (code: string) => describeError(new ApiError("api_version", code, 412, code));
+    expect(text("server_outdated")).toBe(
+      "sendo の版が古いため、送れませんでした。sendo を新しくしてください。",
+    );
+    expect(text("client_outdated")).toBe("sendo-reader の版が合わないため、送れませんでした。");
+    expect(text("invalid_api_version")).toBe("sendo-reader の版が合わないため、送れませんでした。");
+  });
+});
