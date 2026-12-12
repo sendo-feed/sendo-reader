@@ -96,7 +96,7 @@ test("残った行は、今の sendo から新しく受けた行で上書きさ�
   expect(await core.listBells()).toMatchObject([{ id: bell.id, feedId: feed.id }]);
 });
 
-test("所属のない購読の行が残った端末（カーソルにワークスペースの位置がない）は、送り直された購読で所属が埋まる", async () => {
+test("所属のない購読の行が残った端末（カーソルにワークスペースの位置がない）は、カーソルを断られて最初から同期し直し、所属が埋まる", async () => {
   const { server, core, db, feed } = await setup().then(async (context) => {
     const feed = context.server.subscribe({ url: "https://blog.example/feed.xml" });
     await context.core.sync();
@@ -112,9 +112,14 @@ test("所属のない購読の行が残った端末（カーソルにワーク�
     "subscriptionId",
   );
 
+  server.requests.length = 0;
   const result = await core.sync();
-  expect(result.pull.reset).toBe(false);
-  expect(server.requests.filter((r) => r.startsWith("GET /sync"))).not.toHaveLength(0);
+  // 位置を持たないカーソルは断られる（sendo の sync.md の 2）
+  expect(result.pull.reset).toBe(true);
+  expect(server.requests.filter((r) => r.startsWith("GET /sync"))).toEqual([
+    expect.stringMatching(/^GET \/sync\?cursor=/),
+    "GET /sync",
+  ]);
   expect((await core.listFeeds()).find((row) => row.id === feed.id)).toMatchObject({
     workspaceId: null,
     subscriptionId: feed.subscriptionId,

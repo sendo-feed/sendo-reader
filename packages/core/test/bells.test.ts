@@ -365,7 +365,7 @@ describe("購読のベル", () => {
     expect(await core.countPending()).toBe(1);
   });
 
-  test("ベルを頼む前の版の reader が残したカーソル（ベルの位置がない）でも、有効なベルが最初から届く", async () => {
+  test("ベルを同期に足す前の sendo が出したカーソル（ベルの位置がない）は断られ、最初から同期し直して有効なベルが届く", async () => {
     const { server, core, db, feed } = await subscribed();
     const removed = server.addBell({ words: "removed" });
     server.removeBell(removed.id);
@@ -373,7 +373,8 @@ describe("購読のベル", () => {
     // 手元に残ったカーソルは、ベルの位置を持たない（ベルの行も手元にない）
     await db.run("delete from bells");
     await forgetCursorPositions(db, ["bells"]);
-    await core.sync();
+    const result = await core.sync();
+    expect(result.pull.reset).toBe(true);
     expect(await core.listBells()).toMatchObject([{ id: kept.id }]);
   });
 
@@ -740,10 +741,8 @@ describe("言葉のベル", () => {
 async function previousVersionDb(server: FakeSendo) {
   const db = await openMemoryDb();
   await migrate(db, BEFORE_BELL_MATCH_KEY);
-  // 前の版の reader も、今と同じ項目を頼んでいた（頼まない表の位置のないカーソルだと、sendo は購読を送り直す）
-  const response = await server.fetch(
-    "https://sendo.test/api/v1/sync?includeSaved=true&includeWorkspaces=true&includeBells=true&includeTags=true",
-  );
+  // 前の版の reader も、すべての表の位置を持つカーソルで同期していた（位置のない表のあるカーソルは、sendo が断る）
+  const response = await server.fetch("https://sendo.test/api/v1/sync");
   const page = (await response.json()) as {
     cursor: string;
     feeds: { id: string; url: string }[];

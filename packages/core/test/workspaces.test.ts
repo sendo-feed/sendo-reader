@@ -322,7 +322,6 @@ test("ワークスペースを頼む前の版の reader のカーソルを維持
   server.fetch = async (input, init) => {
     const url = new URL((input as Request).url);
     if (!url.pathname.endsWith("/sync")) return fake.fetch(input, init);
-    expect(url.searchParams.get("includeWorkspaces")).toBe("true");
     const cursor = url.searchParams.get("cursor");
     const page = EMPTY_SYNC_PAGE;
     if (cursor === oldCursor) {

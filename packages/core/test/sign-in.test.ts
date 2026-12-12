@@ -195,10 +195,7 @@ describe("送る前に、セッションのユーザーを確かめる", () => {
     server.requests.length = 0;
     await core.sync();
     expect(core.currentUser()).toEqual(USER_B);
-    expect(server.requests).toEqual([
-      "GET /me",
-      "GET /sync?includeSaved=true&includeWorkspaces=true&includeBells=true&includeTags=true",
-    ]);
+    expect(server.requests).toEqual(["GET /me", "GET /sync"]);
     expect(await core.listArticles()).toEqual([]);
     expect(await core.listFeeds()).toMatchObject([{ id: feed.id }]);
     expect(await core.countPending()).toBe(0);
@@ -249,11 +246,7 @@ describe("ログアウトと中断", () => {
     // /me は通り、差分の取り込みで止まる
     server.failNext(null, "hang");
     const syncing = core.sync();
-    await vi.waitFor(() =>
-      expect(server.requests.at(-1)).toBe(
-        "GET /sync?includeSaved=true&includeWorkspaces=true&includeBells=true&includeTags=true",
-      ),
-    );
+    await vi.waitFor(() => expect(server.requests.at(-1)).toBe("GET /sync"));
 
     await core.signOut();
     const error = await syncing.catch((e: unknown) => e);
@@ -326,11 +319,7 @@ describe("ログアウトと中断", () => {
     const { server, core } = await setup();
     server.failNext(null, "hang-body");
     const syncing = core.sync();
-    await vi.waitFor(() =>
-      expect(server.requests).toContain(
-        "GET /sync?includeSaved=true&includeWorkspaces=true&includeBells=true&includeTags=true",
-      ),
-    );
+    await vi.waitFor(() => expect(server.requests).toContain("GET /sync"));
 
     await core.signOut();
     const error = await syncing.catch((e: unknown) => e);

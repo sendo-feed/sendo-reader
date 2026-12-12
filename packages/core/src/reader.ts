@@ -20,7 +20,7 @@
  * - 通信が要る操作（購読、OPML の取り込み、Discord、取得時刻の更新）：online.ts
  * - sendo に直接頼んで答えを待つもの（タグの候補、タグを作る・戻す、Dashboard の読み出し）：sendo-requests.ts
  * - 読み出し（手元の DB だけ）：queries.ts
- * - 記事の翻訳を頼む：translation.ts。記事の本文：content.ts。古い記事の記事のタグを補う：tag-backfill.ts
+ * - 記事の翻訳を頼む：translation.ts。記事の本文：content.ts
  */
 import type { ReadingSummary, ReadingSummaryQuery } from "./activity-summary";
 import { createSendoApi } from "./api/client";
@@ -76,7 +76,6 @@ import { LocalQueries } from "./reader/queries";
 import { SendoRequests } from "./reader/sendo-requests";
 import { ReaderSettings } from "./reader/settings";
 import { ReaderSync, type SyncResult } from "./reader/sync";
-import { TagBackfill } from "./reader/tag-backfill";
 import { ArticleTranslations } from "./reader/translation";
 import type { ArticleTagState, MarkReadScope } from "./sync/ops";
 import type { RejectedOperation } from "./sync/queue";
@@ -130,7 +129,6 @@ export class ReaderCore {
   readonly #sync: ReaderSync;
   readonly #content: ArticleContents;
   readonly #translations: ArticleTranslations;
-  readonly #tagBackfill: TagBackfill;
   readonly #articles: ArticleWrites;
   readonly #feeds: FeedWrites;
   readonly #activity: ReadingActivity;
@@ -156,7 +154,6 @@ export class ReaderCore {
     this.#login = new ReaderLogin(this.#ctx, options.onDataCleared);
     this.#content = new ArticleContents(this.#ctx, options.prefetchContents ?? 0);
     this.#translations = new ArticleTranslations(this.#ctx);
-    this.#tagBackfill = new TagBackfill(this.#ctx);
     const folderIds = new FolderIdRemaps(this.#ctx, stored.folderIdRemaps);
     this.#articles = new ArticleWrites(this.#ctx);
     this.#feeds = new FeedWrites(this.#ctx, folderIds);
@@ -165,7 +162,6 @@ export class ReaderCore {
     this.#sync = new ReaderSync(this.#ctx, {
       content: this.#content,
       translations: this.#translations,
-      tagBackfill: this.#tagBackfill,
       folderIds,
     });
     this.#online = new OnlineActions(this.#ctx, folderIds);
@@ -506,7 +502,7 @@ export class ReaderCore {
     return this.#translations.requestTranslation(articleId, options);
   }
 
-  // --- 記事の本文（reader/content.ts）と、古い記事の記事のタグを補う（reader/tag-backfill.ts） ---
+  // --- 記事の本文（reader/content.ts） ---
 
   getArticleContent(articleId: string, source?: ContentSource): Promise<LocalArticleContent> {
     return this.#content.getArticleContent(articleId, source);
@@ -538,10 +534,6 @@ export class ReaderCore {
 
   setContentStorageLimit(limit: number): Promise<ContentStorage> {
     return this.#content.setContentStorageLimit(limit);
-  }
-
-  backfillArticleTags(): Promise<void> {
-    return this.#tagBackfill.backfillArticleTags();
   }
 
   // --- 変更の通知（reader/context.ts） ---
