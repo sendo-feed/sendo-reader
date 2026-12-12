@@ -22,7 +22,7 @@
     "e2e:performance": "pnpm --filter @sendo-reader/web e2e:performance"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.7",
+    "@biomejs/biome": "2.6.9",
     "typescript": "6.0.3"
   }
 }
