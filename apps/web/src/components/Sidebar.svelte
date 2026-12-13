@@ -3,6 +3,7 @@
   import { useReader } from "../lib/context";
   import { issuesMarkLabel } from "../lib/dashboard/issues-mark.svelte";
   import { SidebarMark } from "../lib/dashboard/sidebar-mark.svelte";
+  import { layout } from "../lib/layout.svelte";
   import type { ListProgress } from "../lib/list/list.svelte";
   import { prefs } from "../lib/prefs.svelte";
   import { handleLink, router, type View, viewHref } from "../lib/router.svelte";
@@ -58,6 +59,12 @@
   }
 
   const currentHref = $derived(viewHref(router.view));
+
+  /**
+   * アイコンだけのサイドバー（docs/decisions/tags.md の 6）。畳めるのは広い画面だけなので、狭い画面のメニューでは
+   * reader.sidebarCollapsed が true でも広げて出す（layout.pageScroll は、CSS の 56rem と同じ幅で切り替わる）
+   */
+  const compact = $derived(prefs.value.sidebarCollapsed && !layout.pageScroll);
 
   function unreadOf(feed: Feed): number {
     return reader.unread.feeds.get(feed.id) ?? 0;
@@ -136,8 +143,6 @@
   >
     {#if icon !== null}
       <Icon name={icon} />
-    {:else}
-      <span class="folder-icon"><Icon name="folder" /></span>
     {/if}
     <span class="name">{label}</span>
     {#if count > 0}
@@ -236,94 +241,98 @@
       {@render item({ kind: "search" }, "Search", 0, "search")}
     </div>
 
-    <!-- 出せるタグがあれば、どれも未読がなくて隠れても、切り替えを戻せるように見出しは出す -->
-    {#if scopedTags.length > 0}
+    <!-- アイコンだけのサイドバーでは、Tags と Feeds をまるごと出さない。見出しを畳んだ状態と未読の切り替えは
+         変えず、広げたときに当てる（docs/decisions/tags.md の 6） -->
+    {#if !compact}
+      <!-- 出せるタグがあれば、どれも未読がなくて隠れても、切り替えを戻せるように見出しは出す -->
+      {#if scopedTags.length > 0}
+        <div class="heading">
+          {@render sectionToggle("Tags", prefs.value.tagsCollapsed, () =>
+            prefs.set({ tagsCollapsed: !prefs.value.tagsCollapsed }),
+          )}
+          <button
+            type="button"
+            class="icon-button"
+            aria-pressed={prefs.value.hideReadTags}
+            aria-label="Unread tags only"
+            title="Unread tags only"
+            onclick={() => prefs.set({ hideReadTags: !prefs.value.hideReadTags })}
+          >
+            <Icon name="filter" />
+          </button>
+        </div>
+        {#if prefs.value.tagsCollapsed}
+          <!-- 畳んでいる間は、開いているタグの箱も出さない -->
+        {:else if tagBoxes.length > 0}
+          <div class="tags">
+            {#each tagBoxes as { tag, count } (tag.id)}
+              {@render item({ kind: "tag", id: tag.id }, tag.name, count?.unread ?? 0, "tag")}
+            {/each}
+          </div>
+        {:else}
+          <p class="empty">未読のあるタグはありません。</p>
+        {/if}
+      {/if}
+
       <div class="heading">
-        {@render sectionToggle("Tags", prefs.value.tagsCollapsed, () =>
-          prefs.set({ tagsCollapsed: !prefs.value.tagsCollapsed }),
+        {@render sectionToggle("Feeds", prefs.value.feedsCollapsed, () =>
+          prefs.set({ feedsCollapsed: !prefs.value.feedsCollapsed }),
         )}
         <button
           type="button"
           class="icon-button"
-          aria-pressed={prefs.value.hideReadTags}
-          aria-label="Unread tags only"
-          title="Unread tags only"
-          onclick={() => prefs.set({ hideReadTags: !prefs.value.hideReadTags })}
+          aria-pressed={prefs.value.hideReadFeeds}
+          aria-label="Unread feeds only"
+          title="Unread feeds only"
+          onclick={() => prefs.set({ hideReadFeeds: !prefs.value.hideReadFeeds })}
         >
           <Icon name="filter" />
         </button>
       </div>
-      {#if prefs.value.tagsCollapsed}
-        <!-- 畳んでいる間は、開いているタグの箱も出さない -->
-      {:else if tagBoxes.length > 0}
-        <div class="tags">
-          {#each tagBoxes as { tag, count } (tag.id)}
-            {@render item({ kind: "tag", id: tag.id }, tag.name, count?.unread ?? 0, "tag")}
-          {/each}
-        </div>
-      {:else}
-        <p class="empty">未読のあるタグはありません。</p>
-      {/if}
-    {/if}
 
-    <div class="heading">
-      {@render sectionToggle("Feeds", prefs.value.feedsCollapsed, () =>
-        prefs.set({ feedsCollapsed: !prefs.value.feedsCollapsed }),
-      )}
-      <button
-        type="button"
-        class="icon-button"
-        aria-pressed={prefs.value.hideReadFeeds}
-        aria-label="Unread feeds only"
-        title="Unread feeds only"
-        onclick={() => prefs.set({ hideReadFeeds: !prefs.value.hideReadFeeds })}
-      >
-        <Icon name="filter" />
-      </button>
-    </div>
+      <!-- 畳んでいる間は、開いているフィードと、フィードがないときの案内も出さない -->
+      {#if !prefs.value.feedsCollapsed}
+        {#each groups as { folder, feeds, unread } (folder.id)}
+          {@const collapsed = prefs.isCollapsed(folder.id)}
+          <section>
+            <div class="folder">
+              <button
+                type="button"
+                class="toggle"
+                aria-expanded={!collapsed}
+                aria-label={`${collapsed ? "Expand" : "Collapse"} ${folder.name}`}
+                onclick={() => prefs.toggleCollapsed(folder.id)}
+              >
+                <Icon name={collapsed ? "chevronRight" : "chevronDown"} />
+              </button>
+              {@render item({ kind: "folder", id: folder.id }, folder.name, unread, null)}
+            </div>
+            {#if !collapsed && feeds.length > 0}
+              <ul>
+                {#each feeds as feed (feed.id)}
+                  {@render feedItem(feed)}
+                {/each}
+              </ul>
+            {/if}
+          </section>
+        {/each}
 
-    <!-- 畳んでいる間は、開いているフィードと、フィードがないときの案内も出さない -->
-    {#if !prefs.value.feedsCollapsed}
-      {#each groups as { folder, feeds, unread } (folder.id)}
-        {@const collapsed = prefs.isCollapsed(folder.id)}
-        <section>
-          <div class="folder">
-            <button
-              type="button"
-              class="toggle"
-              aria-expanded={!collapsed}
-              aria-label={`${collapsed ? "Expand" : "Collapse"} ${folder.name}`}
-              onclick={() => prefs.toggleCollapsed(folder.id)}
-            >
-              <Icon name={collapsed ? "chevronRight" : "chevronDown"} />
-            </button>
-            {@render item({ kind: "folder", id: folder.id }, folder.name, unread, null)}
-          </div>
-          {#if !collapsed && feeds.length > 0}
-            <ul>
-              {#each feeds as feed (feed.id)}
-                {@render feedItem(feed)}
-              {/each}
-            </ul>
-          {/if}
-        </section>
-      {/each}
+        {#if loose.length > 0}
+          <ul class="loose">
+            {#each loose as feed (feed.id)}
+              {@render feedItem(feed)}
+            {/each}
+          </ul>
+        {/if}
 
-      {#if loose.length > 0}
-        <ul class="loose">
-          {#each loose as feed (feed.id)}
-            {@render feedItem(feed)}
-          {/each}
-        </ul>
-      {/if}
-
-      {#if reader.feeds.length === 0}
-        <p class="empty">
-          購読しているフィードはまだありません。
-          <a href="/manage" onclick={(e) => handleLink(e, "/manage")}>Add feed</a>
-        </p>
-      {:else if groups.length === 0 && loose.length === 0}
-        <p class="empty">未読のあるフィードはありません。</p>
+        {#if reader.feeds.length === 0}
+          <p class="empty">
+            購読しているフィードはまだありません。
+            <a href="/manage" onclick={(e) => handleLink(e, "/manage")}>Add feed</a>
+          </p>
+        {:else if groups.length === 0 && loose.length === 0}
+          <p class="empty">未読のあるフィードはありません。</p>
+        {/if}
       {/if}
     {/if}
   </div>
@@ -407,8 +416,7 @@
     font-size: 0.9375rem;
   }
 
-  .sidebar-toggle,
-  .folder-icon {
+  .sidebar-toggle {
     display: none;
   }
 
@@ -659,9 +667,7 @@
     }
 
     .compact .logo,
-    .compact .user,
-    .compact .empty,
-    .compact .toggle {
+    .compact .user {
       display: none;
     }
 
@@ -694,43 +700,6 @@
       padding: 0 0.25rem;
       font-size: 0.6875rem;
       line-height: 1rem;
-    }
-
-    .compact .folder-icon {
-      display: flex;
-    }
-
-    .compact .folder a {
-      padding-left: 0.5rem;
-    }
-
-    .compact ul {
-      padding-left: 0;
-    }
-
-    .compact section,
-    .compact .loose {
-      margin-top: 0.5rem;
-      border-top: 1px solid var(--border);
-    }
-
-    /* アイコンだけのときは、見出しの名前を出さず、矢印と切り替えを縦に並べる */
-    .compact .heading {
-      flex-direction: column;
-      justify-content: center;
-      gap: 0.25rem;
-      padding-left: 0;
-    }
-
-    .compact .section-toggle {
-      justify-content: center;
-      width: 1.75rem;
-      margin-left: 0;
-      padding: 0;
-    }
-
-    .compact .section-toggle .label {
-      display: none;
     }
 
     .compact .account {
