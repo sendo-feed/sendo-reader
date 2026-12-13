@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Locator, test } from "@playwright/test";
 import { FakeSendo, routeFakeSendo, signIn } from "./fake-sendo";
 
 function seed() {
@@ -19,7 +19,7 @@ test("PC のサイドバーをアイコンに畳み、オフラインでも操�
   page,
   context,
 }) => {
-  const { server, blog, folder } = seed();
+  const { server } = seed();
   await routeFakeSendo(context, server);
   await page.goto("/");
   await signIn(page);
@@ -40,14 +40,12 @@ test("PC のサイドバーをアイコンに畳み、オフラインでも操�
   expect(fullWidth).toBeGreaterThan(200);
   await page.screenshot({ path: test.info().outputPath("sidebar-compact.png") });
 
-  // 名前は読み上げとツールチップに残り、フォルダ・フィードもアイコンで開ける
-  await nav.getByRole("link", { name: /Tech/ }).click();
-  await expect(page).toHaveURL(new RegExp(`/folders/${folder.id}`));
-  const feed = nav.getByRole("link", { name: /Blog/ });
-  await expect(feed).toHaveAttribute("title", /Blog/);
-  await feed.click();
-  await expect(page).toHaveURL(new RegExp(`/feeds/${blog.id}`));
-  await expect(feed).toHaveAttribute("aria-current", "page");
+  // 名前は読み上げとツールチップに残り、上と下の入口はアイコンで開ける
+  const saved = nav.getByRole("link", { name: "Saved" });
+  await expect(saved).toHaveAttribute("title", "Saved");
+  await saved.click();
+  await expect(page).toHaveURL(/\/starred$/);
+  await expect(saved).toHaveAttribute("aria-current", "page");
   await nav.getByRole("link", { name: "Settings" }).click();
   await expect(page.getByRole("heading", { name: "Settings", level: 1 })).toBeVisible();
   await expect.poll(async () => (await nav.boundingBox())?.width ?? fullWidth).toBeLessThan(80);
@@ -183,18 +181,9 @@ test("Tags と Feeds の見出しを畳むと、開いているものも隠し�
   await expect(aiBox).toHaveCount(0);
   await expect(blogLink).toHaveCount(0);
 
-  // アイコンだけのサイドバーでも、名前を出さずに矢印で開ける
-  await nav.getByRole("button", { name: "Collapse sidebar" }).click();
-  await expect.poll(async () => (await nav.boundingBox())?.width ?? 1000).toBeLessThan(80);
-  await expect(expandTags.locator(".label")).toBeHidden();
-  await expect(unreadTagsOnly).toBeVisible();
-  await expect(blogLink).toHaveCount(0);
-  await page.screenshot({ path: test.info().outputPath("sections-compact.png") });
+  // 開くと戻り、既定に戻った項目は消す
   await expandTags.click();
   await expect(aiBox).toBeVisible();
-  await nav.getByRole("button", { name: "Expand sidebar" }).click();
-
-  // 開くと戻り、既定に戻った項目は消す
   await expandFeeds.click();
   await expect(folderLink).toBeVisible();
   await expect(blogLink).toBeVisible();
@@ -246,4 +235,248 @@ test("同じ種類の端末で畳んだ見出しは、同期で届くと畳む�
   await nav.getByRole("button", { name: "Collapse Feeds" }).click();
   await expect(guide).toHaveCount(0);
   await expect.poll(() => server.settingsOf("desktop")).toEqual({ "reader.feedsCollapsed": true });
+});
+
+/** アイコンだけのサイドバーでは、Tags と Feeds をまるごと出さない（docs/decisions/tags.md の 6） */
+function seedWithTag() {
+  const seeded = seed();
+  const article = seeded.server.deliver(seeded.blog.id, { title: "AI の記事" });
+  const ai = seeded.server.addTag("AI");
+  seeded.server.setArticleTag(article.id, ai.id, { kind: "auto", on: true });
+  return { ...seeded, ai };
+}
+
+/** Tags と Feeds の部分（見出し、矢印、未読の切り替え、タグ、フォルダ、フィード、空のときの文と案内） */
+function sections(nav: Locator) {
+  return [
+    nav.getByRole("button", { name: /^(Expand|Collapse) (Tags|Feeds)$/ }),
+    nav.getByRole("button", { name: /^Unread (tags|feeds) only$/ }),
+    nav.locator('a[href^="/tags/"], a[href^="/folders/"], a[href^="/feeds/"]'),
+    nav.getByText(
+      /^(未読のあるタグはありません。|未読のあるフィードはありません。|購読しているフィードはまだありません。)/,
+    ),
+  ];
+}
+
+async function expectNoSections(nav: Locator) {
+  for (const locator of sections(nav)) await expect(locator).toHaveCount(0);
+}
+
+test("アイコンだけのサイドバーでは Tags と Feeds を出さず、ほかの入口は押せる。広げると戻る", async ({
+  page,
+  context,
+}) => {
+  const { server, ai, folder, blog, news } = seedWithTag();
+  await routeFakeSendo(context, server);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto("/");
+  await signIn(page);
+  const nav = page.getByRole("navigation", { name: "Feeds", exact: true });
+  await expect(nav.locator(`a[href="/tags/${ai.id}"]`)).toBeVisible();
+
+  await nav.getByRole("button", { name: "Collapse sidebar" }).click();
+  await expectNoSections(nav);
+  await page.screenshot({ path: test.info().outputPath("sections-compact.png") });
+
+  for (const name of [
+    "All",
+    "Recently Read",
+    "Saved",
+    "Search",
+    "Manage feeds",
+    "Manage semantic tags",
+    "Dashboard",
+    "Settings",
+  ]) {
+    const link = nav.getByRole("link", { name: new RegExp(`^${name}`) });
+    await link.click();
+    await expect(link).toHaveAttribute("aria-current", "page");
+  }
+  await nav.getByRole("link", { name: "Add feed", exact: true }).click();
+  await expect(page).toHaveURL(/\/manage$/);
+  await nav.getByRole("link", { name: /^All/ }).click();
+  await nav.getByRole("button", { name: "Keyboard shortcuts" }).click();
+  await expect(page.getByRole("dialog")).toContainText("Keyboard shortcuts");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  server.deliver(news.id, { title: "あとで届いた記事" });
+  await nav.getByRole("button", { name: "Sync now" }).click();
+  await expect(page.locator(".article-list").getByText("あとで届いた記事")).toBeVisible();
+  await expectNoSections(nav);
+
+  await nav.getByRole("button", { name: "Expand sidebar" }).click();
+  await expect(nav.getByRole("button", { name: "Collapse Tags" })).toBeVisible();
+  await expect(nav.getByRole("button", { name: "Collapse Feeds" })).toBeVisible();
+  await expect(nav.locator(`a[href="/tags/${ai.id}"]`)).toBeVisible();
+  await expect(nav.locator(`a[href="/folders/${folder.id}"]`)).toBeVisible();
+  await expect(nav.locator(`a[href="/feeds/${blog.id}"]`)).toBeVisible();
+  await expect(nav.locator(`a[href="/feeds/${news.id}"]`)).toBeVisible();
+
+  await nav.getByRole("button", { name: "Collapse sidebar" }).click();
+  await nav.getByRole("button", { name: "Sign out" }).click();
+  await expect(page.getByRole("button", { name: "Google でログイン" })).toBeVisible();
+});
+
+test("アイコンだけにしても、畳んだ見出しと未読の切り替えは変えず、広げたときに当てる", async ({
+  page,
+  context,
+}) => {
+  const { server, folder } = seedWithTag();
+  await routeFakeSendo(context, server);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto("/");
+  await signIn(page);
+  const nav = page.getByRole("navigation", { name: "Feeds", exact: true });
+
+  await nav.getByRole("button", { name: "Collapse Tags" }).click();
+  await nav.getByRole("button", { name: "Unread feeds only" }).click();
+  const expected = { "reader.tagsCollapsed": true, "reader.hideReadFeeds": true };
+  await expect.poll(() => server.settingsOf("desktop")).toEqual(expected);
+
+  await nav.getByRole("button", { name: "Collapse sidebar" }).click();
+  await expectNoSections(nav);
+  await expect
+    .poll(() => server.settingsOf("desktop"))
+    .toEqual({ ...expected, "reader.sidebarCollapsed": true });
+
+  await nav.getByRole("button", { name: "Expand sidebar" }).click();
+  await expect(nav.getByRole("button", { name: "Expand Tags" })).toHaveAttribute(
+    "aria-expanded",
+    "false",
+  );
+  await expect(nav.getByRole("button", { name: "Unread feeds only" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(nav.locator('a[href^="/tags/"]')).toHaveCount(0);
+  await expect(nav.locator(`a[href="/folders/${folder.id}"]`)).toBeVisible();
+  await expect.poll(() => server.settingsOf("desktop")).toEqual(expected);
+});
+
+test("開いているフィードは、アイコンだけのときはサイドバーに出さず、一覧はそのまま。広げると選んだ印が付く", async ({
+  page,
+  context,
+}) => {
+  const { server, blog } = seedWithTag();
+  await routeFakeSendo(context, server);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto("/");
+  await signIn(page);
+  const nav = page.getByRole("navigation", { name: "Feeds", exact: true });
+  const blogLink = nav.locator(`a[href="/feeds/${blog.id}"]`);
+  await blogLink.click();
+  await expect(blogLink).toHaveAttribute("aria-current", "page");
+
+  await nav.getByRole("button", { name: "Collapse sidebar" }).click();
+  await expect(blogLink).toHaveCount(0);
+  await expectNoSections(nav);
+  await expect(page).toHaveURL(new RegExp(`/feeds/${blog.id}$`));
+  await expect(page.locator(".article-list h2")).toContainText("Blog");
+
+  await nav.getByRole("button", { name: "Expand sidebar" }).click();
+  await expect(blogLink).toHaveAttribute("aria-current", "page");
+});
+
+test("購読もタグもないアカウントでアイコンだけにすると、案内も見出しも出ず、上の Add feed は開ける", async ({
+  page,
+  context,
+}) => {
+  const server = new FakeSendo();
+  await routeFakeSendo(context, server);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto("/");
+  await signIn(page);
+  const nav = page.getByRole("navigation", { name: "Feeds", exact: true });
+  const guide = nav.getByText("購読しているフィードはまだありません。");
+  await expect(guide).toBeVisible();
+
+  await nav.getByRole("button", { name: "Collapse sidebar" }).click();
+  await expect(guide).toHaveCount(0);
+  await expectNoSections(nav);
+  const add = nav.getByRole("link", { name: "Add feed", exact: true });
+  await expect(add).toBeVisible();
+  await add.click();
+  await expect(page).toHaveURL(/\/manage$/);
+  await expect(page.getByRole("main").getByRole("heading", { level: 1 })).toHaveText(
+    "Manage feeds",
+  );
+});
+
+test("同じ種類の端末でアイコンだけにしたのが同期で届くと Tags と Feeds が消え、戻したのが届くと出る", async ({
+  page,
+  context,
+}) => {
+  const { server, ai, blog } = seedWithTag();
+  await routeFakeSendo(context, server);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto("/");
+  await signIn(page);
+  const nav = page.getByRole("navigation", { name: "Feeds", exact: true });
+  const aiBox = nav.locator(`a[href="/tags/${ai.id}"]`);
+  const blogLink = nav.locator(`a[href="/feeds/${blog.id}"]`);
+  await expect(aiBox).toBeVisible();
+  await expect(blogLink).toBeVisible();
+
+  server.putSetting("desktop", "reader.sidebarCollapsed", true);
+  await nav.getByRole("button", { name: "Sync now" }).click();
+  await expect(nav.getByRole("button", { name: "Expand sidebar" })).toBeVisible();
+  await expectNoSections(nav);
+
+  server.putSetting("desktop", "reader.sidebarCollapsed", false);
+  await nav.getByRole("button", { name: "Sync now" }).click();
+  await expect(nav.getByRole("button", { name: "Collapse sidebar" })).toBeVisible();
+  await expect(aiBox).toBeVisible();
+  await expect(blogLink).toBeVisible();
+  await expect(nav.getByRole("button", { name: "Collapse Tags" })).toBeVisible();
+});
+
+test("アイコンだけのままでも、狭い画面のメニューには Tags と Feeds を出す", async ({
+  page,
+  context,
+}) => {
+  const { server, ai, folder, blog, news } = seedWithTag();
+  server.putSetting("desktop", "reader.sidebarCollapsed", true);
+  await routeFakeSendo(context, server);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto("/");
+  await signIn(page);
+  const nav = page.getByRole("navigation", { name: "Feeds", exact: true });
+  await expect(nav.getByRole("button", { name: "Expand sidebar" })).toBeVisible();
+  await expectNoSections(nav);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("button", { name: "Menu", exact: true }).click();
+  await expect(nav.getByRole("button", { name: "Collapse Tags" })).toBeVisible();
+  await expect(nav.getByRole("button", { name: "Collapse Feeds" })).toBeVisible();
+  for (const href of [`/tags/${ai.id}`, `/folders/${folder.id}`, `/feeds/${blog.id}`]) {
+    await expect(nav.locator(`a[href="${href}"]`)).toBeVisible();
+  }
+  await expect(nav.locator(`a[href="/feeds/${news.id}"]`)).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath("sections-mobile-compact.png") });
+
+  // 広い画面に戻すと、また出さない
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await expectNoSections(nav);
+});
+
+test("アイコンだけのままでも、Next unread feed のキーで次の未読のあるフィードへ移る", async ({
+  page,
+  context,
+}) => {
+  const { server, blog, news } = seedWithTag();
+  await routeFakeSendo(context, server);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto("/");
+  await signIn(page);
+  const nav = page.getByRole("navigation", { name: "Feeds", exact: true });
+  await nav.locator(`a[href="/feeds/${blog.id}"]`).click();
+  await expect(page.locator(".article-list h2")).toContainText("Blog");
+
+  await nav.getByRole("button", { name: "Collapse sidebar" }).click();
+  await expectNoSections(nav);
+  await page.locator(".article-list .item").first().waitFor();
+  await page.keyboard.press("Shift+J");
+  await expect(page).toHaveURL(new RegExp(`/feeds/${news.id}$`));
+  await expect(page.locator(".article-list h2")).toContainText("News");
+  await expectNoSections(nav);
 });
