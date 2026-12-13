@@ -21,6 +21,7 @@
    * sendo のセッションだけで動き、reader の手元のデータ（ログインしたユーザー、同期）は使わない。
    * アプリの情報源を表示する。公開文書の照合は提供元の本人確認ではない。
    * 許可か拒否かは、毎回、利用者が押して決め、sendo が返したリダイレクト先へだけ移る。
+   * 読み取りには、閲覧の記録と開いたリンク先も含む（sendo の docs/decisions/mcp.md の 6）。
    */
   type View =
     | { kind: "loading" }
@@ -47,13 +48,6 @@
   let view = $state<View>(query === null ? { kind: "missing" } : { kind: "loading" });
   let busy = $state(false);
   let decideError = $state<string | null>(null);
-  /** 画面を出したあとに、ログインしているアカウントが替わった（送らずに、出し直した） */
-  let accountChanged = $state(false);
-
-  const SCOPES = {
-    read: "購読、フォルダ、記事、未読の数を読む",
-    write: "購読する・やめる、既読やスターを付けるなど、変更する",
-  } as const;
 
   const INVALID: Record<string, string> = {
     invalid_client: "つなごうとしているアプリを確かめられませんでした。",
@@ -82,7 +76,6 @@
     const shown = view;
     busy = true;
     decideError = null;
-    accountChanged = false;
     try {
       // 送る前に、ログインしているアカウントが、画面に出したものと同じかを確かめる（別のタブで
       // ログインし直していると、出したものと違うアカウントで許可してしまう）。替わっていたら
@@ -90,7 +83,8 @@
       const current = await account.me();
       if (current.id !== shown.user.id) {
         view = { ...shown, user: current };
-        accountChanged = true;
+        decideError =
+          "ログインしているアカウントが替わりました。許可するアカウントを確かめてから、もう一度選んでください。";
         busy = false;
         return;
       }
@@ -163,9 +157,13 @@
       <dt>許可すること</dt>
       <dd>
         <ul>
-          {#each view.request.scopes as scope (scope)}
-            <li>{SCOPES[scope]}</li>
-          {/each}
+          <!-- sendo が返す範囲は read または read write -->
+          <li>購読、フォルダ、ワークスペース、記事、未読の数を読む</li>
+          <li>記事を開いた日時、読書時間、どこまで読んだか、開いたリンク先を読む</li>
+          <li>ベルの設定、タグの候補と却下した候補を読む</li>
+          {#if view.request.scopes.includes("write")}
+            <li>購読する・やめる、既読やスターを付けるなど、変更する</li>
+          {/if}
         </ul>
       </dd>
       <dt>許可するアカウント</dt>
@@ -183,11 +181,6 @@
       </button>
       <button type="button" onclick={() => decide(false)} disabled={busy}>拒否する</button>
     </div>
-    {#if accountChanged}
-      <p class="error" role="alert">
-        ログインしているアカウントが替わりました。許可するアカウントを確かめてから、もう一度選んでください。
-      </p>
-    {/if}
     {#if decideError !== null}
       <p class="error" role="alert">{decideError}</p>
     {/if}
