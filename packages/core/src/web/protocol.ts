@@ -23,7 +23,7 @@ import type { SyncStatus } from "../sync/scheduler";
  * READER_METHODS か WRITE_METHODS を変えて上げなければ、scripts/check-protocol-version.mjs で落ちる。上げたら、
  * node scripts/check-protocol-version.mjs --write で記録（scripts/protocol-methods.json）を書き直す。
  */
-export const PROTOCOL_VERSION = 33;
+export const PROTOCOL_VERSION = 34;
 
 /** DB の名前、代表を決めるロックの名前、タブの間のチャンネルの名前の元の既定 */
 export const DEFAULT_NAMESPACE = "sendo-reader";
@@ -70,7 +70,6 @@ export const READER_METHODS = [
   "countPending",
   "listFolders",
   "listWorkspaces",
-  "workspacesAvailable",
   "workspaceData",
   "workspaceReadCounts",
   "listFeeds",

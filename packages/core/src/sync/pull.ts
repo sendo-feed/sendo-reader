@@ -8,7 +8,6 @@ import {
   hasUnknownAutoTagging,
   hasUnknownFetchState,
   putFeed,
-  setAutoTaggingAvailable,
 } from "../db/feeds";
 import { clearSavedPages, putSavedPage, removeSavedPage } from "../db/saved-pages";
 import { deleteSetting, getSetting, setSetting } from "../db/settings";
@@ -24,10 +23,9 @@ import { clearTags, putArticleTag, putTag, removeArticleTag, removeTag } from ".
 import {
   CONFIRMED_WORKSPACE_DEFAULT_KEY,
   finishWorkspaceDefaults,
+  markWorkspacesSynced,
   putWorkspace,
-  setDefaultWorkspaceOnSubscribe,
-  setWorkspacesAvailable,
-  workspacesAvailable,
+  workspacesSynced,
 } from "../db/workspaces";
 import { type Article, type FeedFetchState, TABLES, type Table } from "../models";
 import { readWorkspaceDefault } from "./ops";
@@ -83,7 +81,7 @@ export async function pull(db: Database, api: SendoApi, options: PullOptions): P
   // 印をまだ確かめていなければ、sendo の今のデフォルトを読んで補う
   const bootstrap =
     cursor !== null &&
-    (await workspacesAvailable(db)) &&
+    (await workspacesSynced(db)) &&
     (await getSetting(db, CONFIRMED_WORKSPACE_DEFAULT_KEY)) === null
       ? await readWorkspaceDefault(api, options.signal)
       : undefined;
@@ -218,15 +216,9 @@ async function applyPage(tx: Executor, page: SyncPage): Promise<Set<Table>> {
     if (workspace.deleted) await tx.run("delete from workspaces where id = ?", [workspace.id]);
     else await putWorkspace(tx, workspace);
   }
-  // ワークスペース、購読先の省略、自動のタグを付けないは、同期を受けたら使える（画面は、同期の
-  // 前には出さない）
-  const availabilityChanged = await setWorkspacesAvailable(tx, true);
-  const subscriptionDefaultChanged = await setDefaultWorkspaceOnSubscribe(tx, true);
-  if (availabilityChanged || subscriptionDefaultChanged || page.workspaces.length > 0) {
-    changed.add("workspaces");
-  }
+  // ワークスペースと購読先の省略は、同期を受けたら使える（画面は、同期の前には出さない）
+  if ((await markWorkspacesSynced(tx)) || page.workspaces.length > 0) changed.add("workspaces");
   for (const feed of page.feeds) await applyFeed(tx, feed);
-  if (await setAutoTaggingAvailable(tx, true)) changed.add("feeds");
   if (page.feeds.length > 0) {
     changed.add("feeds");
     // 見えるベルは購読の行にもよる。ベルが先のページに届き、購読があとのページに届くことがある

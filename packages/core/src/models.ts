@@ -32,7 +32,11 @@ export interface Feed {
   displayName: string | null;
   siteUrl: string | null;
   folderId: string | null;
-  /** 購読の所属。null は未割り当て。未対応の応答から取り込んだ購読では省く。 */
+  /**
+   * 購読の所属。null は未割り当て。subscriptionId と一緒に省く（消した印の購読）。
+   * check-old-sendo: 手元に残った行
+   * 購読の ID を受け取る前に手元に置いた購読でも省く（同期で届き直すまで）
+   */
   workspaceId?: string | null;
   /** 購読をやめて、購読し直すと変わる ID。 */
   subscriptionId?: string;

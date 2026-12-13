@@ -185,11 +185,8 @@ async function previousVersionDb(server: FakeSendo): Promise<Database> {
     JSON.stringify(USER),
     page.cursor,
   ]);
-  // 前の版でも、同期を受けたら置いていた印
-  await db.run(
-    `insert into settings (key, value) values ('sync.autoTaggingAvailable', '1'),
-       ('sync.workspacesAvailable', '1'), ('sync.defaultWorkspaceOnSubscribe', '1')`,
-  );
+  // 前の版でも、同期を受けたら置いていた印（同期を受けたか）
+  await db.run("insert into settings (key, value) values ('sync.workspacesAvailable', '1')");
   for (const feed of page.feeds) {
     await db.run(
       "insert into feeds (id, url, title, created_at, auto_tagging) values (?, ?, ?, 1, 1)",

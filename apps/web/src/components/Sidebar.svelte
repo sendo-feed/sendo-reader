@@ -231,7 +231,7 @@
   />
 
   <div class="scroll">
-    {#if reader.workspacesAvailable || reader.workspaceIds !== undefined}
+    {#if reader.workspacesSynced || reader.workspaceIds !== undefined}
       <WorkspaceSelector compact={prefs.value.sidebarCollapsed} />
     {/if}
     <div class="views">

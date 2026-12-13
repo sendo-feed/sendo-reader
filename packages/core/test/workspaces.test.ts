@@ -52,9 +52,9 @@ test("購読先を省くと、サーバーがデフォルトに入れた所属�
   fake.createWorkspace("default", DEFAULT);
   fake.createWorkspace("Personal", PRIVATE);
   fake.setDefaultWorkspace(DEFAULT);
-  expect((await core.workspaceData()).defaultWorkspaceOnSubscribe).toBe(false);
+  expect((await core.workspaceData()).synced).toBe(false);
   await core.sync();
-  expect((await core.workspaceData()).defaultWorkspaceOnSubscribe).toBe(true);
+  expect((await core.workspaceData()).synced).toBe(true);
 
   fake.fetchable.set(FEED.url, "Blog");
   fake.setDefaultWorkspace(PRIVATE);
@@ -310,11 +310,9 @@ test("ワークスペースを頼む前の版の reader のカーソルを維持
   await db.run(
     "update feeds set workspace_id = null, synced_workspace_id = null, subscription_id = null",
   );
-  await db.run(
-    "delete from settings where key in ('sync.workspacesAvailable', 'sync.defaultWorkspaceOnSubscribe')",
-  );
+  await db.run("delete from settings where key = 'sync.workspacesAvailable'");
   const oldCursor = await getCompleteCursor(db);
-  expect(await core.workspacesAvailable()).toBe(false);
+  expect((await core.workspaceData()).synced).toBe(false);
   expect(await core.listFeeds()).toMatchObject([{ id: feed.id }]);
   expect((await core.listFeeds())[0]?.workspaceId).toBeUndefined();
 
@@ -344,7 +342,7 @@ test("ワークスペースを頼む前の版の reader のカーソルを維持
   };
 
   await expect(core.sync()).rejects.toMatchObject({ kind: "network" });
-  expect(await core.workspacesAvailable()).toBe(true);
+  expect((await core.workspaceData()).synced).toBe(true);
   expect(await core.listWorkspaces()).toEqual([]);
   expect(await core.listFeeds()).toMatchObject([
     { id: feed.id, workspaceId: DEFAULT, subscriptionId: SUBSCRIPTION },

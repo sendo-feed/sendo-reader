@@ -8,7 +8,6 @@
 
 import { listBells } from "../db/bells";
 import { getStoredFeedFetchTimes } from "../db/feed-fetch-times";
-import { autoTaggingAvailable } from "../db/feeds";
 import {
   type ArticleQuery,
   countReadSince,
@@ -25,12 +24,7 @@ import { getSavedPage, listSavedPages } from "../db/saved-pages";
 import { getSetting } from "../db/settings";
 import { CURSOR_KEY } from "../db/synced";
 import { listArticleTagViews, listTags } from "../db/tags";
-import {
-  defaultWorkspaceOnSubscribe,
-  effectiveWorkspaceDefault,
-  listWorkspaces,
-  workspacesAvailable,
-} from "../db/workspaces";
+import { effectiveWorkspaceDefault, listWorkspaces, workspacesSynced } from "../db/workspaces";
 import type {
   Article,
   ArticleTagView,
@@ -66,21 +60,10 @@ export class LocalQueries {
   workspaceData() {
     return this.#ctx.db.transaction(async (tx) => {
       const defaultWorkspaceId = await effectiveWorkspaceDefault(tx);
-      const [
-        workspaces,
-        available,
-        useDefaultOnSubscribe,
-        feeds,
-        autoTagging,
-        folders,
-        cursor,
-        completeCursor,
-      ] = await Promise.all([
+      const [workspaces, synced, feeds, folders, cursor, completeCursor] = await Promise.all([
         listWorkspaces(tx, defaultWorkspaceId),
-        workspacesAvailable(tx),
-        defaultWorkspaceOnSubscribe(tx),
+        workspacesSynced(tx),
         listFeeds(tx),
-        autoTaggingAvailable(tx),
         listFolders(tx),
         getSetting(tx, CURSOR_KEY),
         getCompleteCursor(tx),
@@ -88,11 +71,9 @@ export class LocalQueries {
       return {
         workspaces,
         defaultWorkspaceId,
-        defaultWorkspaceOnSubscribe: useDefaultOnSubscribe,
-        available,
+        /** 同期のページを一度受けたか（受けるまでは、ワークスペースと購読先の選び方を出さない） */
+        synced,
         feeds,
-        /** 購読ごとに、自動のタグを付けないを選べるか */
-        autoTaggingAvailable: autoTagging,
         folders,
         complete: cursor !== null && cursor === completeCursor,
       };
@@ -101,10 +82,6 @@ export class LocalQueries {
 
   listWorkspaces(): Promise<Workspace[]> {
     return listWorkspaces(this.#ctx.db);
-  }
-
-  workspacesAvailable(): Promise<boolean> {
-    return workspacesAvailable(this.#ctx.db);
   }
 
   listFeeds(): Promise<Feed[]> {

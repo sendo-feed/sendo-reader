@@ -62,7 +62,7 @@
 
   const reader = useReader();
   const workspaceMenuAvailable = $derived(
-    layout.pageScroll && (reader.workspacesAvailable || reader.workspaceIds !== undefined),
+    layout.pageScroll && (reader.workspacesSynced || reader.workspaceIds !== undefined),
   );
   let article = $state<Article | null>(null);
   /** 読み直しと既読・スターの切り替え（古い読み直しの結果で、切り替えた表示を戻さない。#583） */

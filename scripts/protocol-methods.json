@@ -1,5 +1,5 @@
 {
-  "version": 33,
+  "version": 34,
   "readerMethods": [
     "applyTagCandidates",
     "beginArticleView",
@@ -79,8 +79,7 @@
     "unsubscribe",
     "unsubscribeDiscord",
     "workspaceData",
-    "workspaceReadCounts",
-    "workspacesAvailable"
+    "workspaceReadCounts"
   ],
   "writeMethods": [
     "changeSettings",

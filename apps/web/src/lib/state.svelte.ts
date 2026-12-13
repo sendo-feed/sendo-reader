@@ -74,10 +74,8 @@ export class ReaderState {
   #tagCountRead = 0;
   workspaces = $state.raw<Workspace[]>([]);
   defaultWorkspaceId = $state<string | null>(null);
-  defaultWorkspaceOnSubscribe = $state(false);
-  workspacesAvailable = $state(false);
-  /** 購読ごとに、自動のタグを付けないを選べる sendo か（sendo の auto-tagging.md の 9） */
-  autoTaggingAvailable = $state(false);
+  /** 同期のページを一度受けたか（受けるまでは、ワークスペースと購読先の選び方を出さない） */
+  workspacesSynced = $state(false);
   workspaceIds = $state.raw<readonly string[] | undefined>([]);
   workspaceDataReady = $state(false);
   workspaceScopeComplete = $state(false);
@@ -356,11 +354,9 @@ export class ReaderState {
       this.workspaceDataReady = false;
       this.workspaceScopeComplete = false;
       this.workspaceReadCursor = null;
-      this.workspacesAvailable = false;
-      this.autoTaggingAvailable = false;
+      this.workspacesSynced = false;
       this.workspaces = [];
       this.defaultWorkspaceId = null;
-      this.defaultWorkspaceOnSubscribe = false;
       this.#folders = [];
       this.#createdFolderIds = [];
       this.allFeeds = [];
@@ -445,24 +441,14 @@ export class ReaderState {
       ++this.#tagCountRead;
       this.tagCounts = new Map();
     }
-    const {
-      workspaces,
-      available,
-      defaultWorkspaceId,
-      defaultWorkspaceOnSubscribe,
-      feeds,
-      autoTaggingAvailable,
-      folders,
-      complete,
-    } = await this.client.workspaceData();
+    const { workspaces, synced, defaultWorkspaceId, feeds, folders, complete } =
+      await this.client.workspaceData();
     if (read !== this.#workspaceRead) return;
     // 範囲が揃ったと知らせる前に照らす（照らす前の範囲で、範囲の外の詳細を外さない）
     if (this.#inheritedSelection && complete) this.#settleInheritedSelection(user, workspaces);
     this.workspaces = workspaces;
     this.defaultWorkspaceId = defaultWorkspaceId;
-    this.defaultWorkspaceOnSubscribe = defaultWorkspaceOnSubscribe;
-    this.workspacesAvailable = available;
-    this.autoTaggingAvailable = autoTaggingAvailable;
+    this.workspacesSynced = synced;
     this.allFeeds = feeds;
     this.#folders = folders;
     this.workspaceScopeComplete = complete;

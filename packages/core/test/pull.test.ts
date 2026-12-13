@@ -258,9 +258,9 @@ describe("変更の通知", () => {
     const changes: string[][] = [];
     core.onChange((tables) => changes.push([...tables].sort()));
 
-    // 最初の同期では、ワークスペースと自動のタグを付けないが使えるようになったことを知らせる
+    // 最初の同期では、ワークスペースが使えるようになったことを知らせる
     await core.sync();
-    expect(changes).toEqual([["feeds", "workspaces"]]);
+    expect(changes).toEqual([["workspaces"]]);
     changes.length = 0;
     await core.sync();
     expect(changes).toEqual([]);

@@ -85,7 +85,7 @@
         <option value="folders">フォルダごと</option>
         <option value="oldest">最新記事が古い順</option>
       </select>
-      {#if reader.workspacesAvailable}
+      {#if reader.workspacesSynced}
         <button type="button" onclick={() => (workspacesOpen = true)}>Workspaces</button>
       {/if}
       <button type="button" class="new-folder" onclick={() => editFolder(null)}>
@@ -113,7 +113,7 @@
 </main>
 
 <Dialog bind:open={workspacesOpen} title="Workspaces">
-  {#if workspacesOpen && reader.workspacesAvailable}
+  {#if workspacesOpen && reader.workspacesSynced}
     <Workspaces />
     {#if workspaceError != null}
       <p class="error" role="alert">{syncMessage}</p>

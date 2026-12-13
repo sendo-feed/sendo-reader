@@ -247,6 +247,22 @@ describe("形の違う応答の失敗の種類と文（api/shape.ts）", () => {
       (body: Record<string, unknown>) => ({ ...body, articles: "none" }),
       "sendo の読書の記録の集計の応答の形が違う（articles）",
     ],
+    // 切り口の外の項目は null で返る（null なら受ける）。項目がないのは今の sendo の応答ではない
+    [
+      "articles の項目がない",
+      ({ articles: _, ...rest }: Record<string, unknown>) => rest,
+      "sendo の読書の記録の集計の応答の形が違う（articles）",
+    ],
+    [
+      "feeds の項目がない",
+      ({ feeds: _, ...rest }: Record<string, unknown>) => rest,
+      "sendo の読書の記録の集計の応答の形が違う（feeds）",
+    ],
+    [
+      "slots の項目がない",
+      ({ slots: _, ...rest }: Record<string, unknown>) => rest,
+      "sendo の読書の記録の集計の応答の形が違う（slots）",
+    ],
   ])("%s", async (_, change, message) => {
     const { server, core } = await setup();
     breakResponseBody(server, "GET /activity/summary", change);

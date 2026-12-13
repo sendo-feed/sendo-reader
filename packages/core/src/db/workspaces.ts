@@ -1,34 +1,24 @@
 import type { Workspace } from "../models";
 import type { Executor } from "./database";
-import { deleteSetting, getSetting, setSetting } from "./settings";
+import { getSetting, setSetting } from "./settings";
 
-const WORKSPACES_AVAILABLE_KEY = "sync.workspacesAvailable";
-const DEFAULT_WORKSPACE_ON_SUBSCRIBE_KEY = "sync.defaultWorkspaceOnSubscribe";
+// 名前は、版で分けていたころのまま（前の版の reader が置いた印を、そのまま読む）
+const WORKSPACES_SYNCED_KEY = "sync.workspacesAvailable";
 // 空文字はデフォルトが分からなかった（手元の行にデフォルトの印が 1 つでない）、設定なしはまだ確かめていない。
 export const CONFIRMED_WORKSPACE_DEFAULT_KEY = "sync.confirmedWorkspaceDefault";
 
-export async function workspacesAvailable(db: Executor): Promise<boolean> {
-  return (await getSetting(db, WORKSPACES_AVAILABLE_KEY)) === "1";
+/**
+ * sendo から同期のページを一度受けたか（ワークスペースの表と、購読先の省略を使える）。受けるまでは、画面に
+ * ワークスペースを出さない。ログアウトで消え、最初から同期し直しても消さない
+ */
+export async function workspacesSynced(db: Executor): Promise<boolean> {
+  return (await getSetting(db, WORKSPACES_SYNCED_KEY)) === "1";
 }
 
-export async function setWorkspacesAvailable(db: Executor, available: boolean): Promise<boolean> {
-  if (available === (await workspacesAvailable(db))) return false;
-  if (available) await setSetting(db, WORKSPACES_AVAILABLE_KEY, "1");
-  else await deleteSetting(db, WORKSPACES_AVAILABLE_KEY);
-  return true;
-}
-
-export async function defaultWorkspaceOnSubscribe(db: Executor): Promise<boolean> {
-  return (await getSetting(db, DEFAULT_WORKSPACE_ON_SUBSCRIBE_KEY)) === "1";
-}
-
-export async function setDefaultWorkspaceOnSubscribe(
-  db: Executor,
-  available: boolean,
-): Promise<boolean> {
-  if (available === (await defaultWorkspaceOnSubscribe(db))) return false;
-  if (available) await setSetting(db, DEFAULT_WORKSPACE_ON_SUBSCRIBE_KEY, "1");
-  else await deleteSetting(db, DEFAULT_WORKSPACE_ON_SUBSCRIBE_KEY);
+/** 同期のページを受けたと置く。変わったら true */
+export async function markWorkspacesSynced(db: Executor): Promise<boolean> {
+  if (await workspacesSynced(db)) return false;
+  await setSetting(db, WORKSPACES_SYNCED_KEY, "1");
   return true;
 }
 

@@ -48,22 +48,14 @@
   let folderId = $state<string>("");
   let chosenWorkspaceId = $state<string | undefined>(undefined);
   let rejectedWorkspaceIds = $state.raw<string[]>([]);
-  const supportsDefault = $derived(
-    reader.workspacesAvailable && reader.defaultWorkspaceOnSubscribe,
-  );
-  const useDefault = $derived(supportsDefault && chosenWorkspaceId === undefined);
-  const preferredWorkspaceId = $derived(
-    chosenWorkspaceId ??
-      (!supportsDefault && reader.visibleWorkspaceIds?.length === 1
-        ? reader.visibleWorkspaceIds[0]
-        : undefined),
-  );
+  // 同期のあとは、選ばなければ sendo のデフォルトに入れる（購読先の省略）
+  const useDefault = $derived(reader.workspacesSynced && chosenWorkspaceId === undefined);
   const destinations = $derived(
-    reader.workspacesAvailable
+    reader.workspacesSynced
       ? reader.workspaces.filter((item) => !rejectedWorkspaceIds.includes(item.id))
       : [],
   );
-  const workspace = $derived(destinations.find((item) => item.id === preferredWorkspaceId));
+  const workspace = $derived(destinations.find((item) => item.id === chosenWorkspaceId));
   const defaultWorkspace = $derived(
     destinations.find((item) => item.id === reader.defaultWorkspaceId),
   );
@@ -299,10 +291,8 @@
           <option value={folder.id}>{folder.name}</option>
         {/each}
       </select>
-      {#if !reader.workspacesAvailable}
+      {#if !reader.workspacesSynced}
         <p>購読するには、先に Sendo と同期してください。</p>
-      {:else if destinations.length === 0 && !supportsDefault}
-        <p>購読するには、Manage feeds の Workspaces で先にワークスペースを作成してください。</p>
       {:else}
         <details>
           <summary>{useDefault ? "Use default" : (workspace?.name ?? "Choose workspace")}</summary>
@@ -316,11 +306,9 @@
             }}
           >
             <option value="" disabled>Choose workspace</option>
-            {#if supportsDefault}
-              <option value={DEFAULT_WORKSPACE_OPTION}>
-                Use default{defaultWorkspace ? ` (${defaultWorkspace.name})` : ""}
-              </option>
-            {/if}
+            <option value={DEFAULT_WORKSPACE_OPTION}>
+              Use default{defaultWorkspace ? ` (${defaultWorkspace.name})` : ""}
+            </option>
             {#each destinations as item (item.id)}
               <option value={item.id}>{item.name}</option>
             {/each}

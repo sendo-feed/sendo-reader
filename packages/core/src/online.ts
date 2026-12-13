@@ -4,7 +4,7 @@ import { parseFeedFetchState } from "./api/feed-fetch-state";
 import { type GetBody, shapeChecks, type Unchecked, unchecked } from "./api/shape";
 import { toTag } from "./api/sync-contract";
 import type { Database, Executor } from "./db/database";
-import { putFeed, setAutoTaggingAvailable } from "./db/feeds";
+import { putFeed } from "./db/feeds";
 import { listFeeds } from "./db/queries";
 import type { Feed, FeedFetchTimes, SitemapBaseline, Tag } from "./models";
 import { reapplyPending } from "./sync/queue";
@@ -286,11 +286,11 @@ export async function subscribe(
     id: feed.id,
     url: feed.url,
     title: feed.title,
-    displayName: feed.displayName ?? null,
+    displayName: feed.displayName,
     siteUrl: feed.siteUrl,
     folderId: feed.folderId,
     subscriptionId,
-    workspaceId: feed.workspaceId ?? null,
+    workspaceId: feed.workspaceId,
     autoTagging,
     fetchState,
     // 購読したばかりのフィードには、まだアイコンがないことが多い（あとから、同期で届く）
@@ -300,7 +300,6 @@ export async function subscribe(
   return db.transaction(async (tx) => {
     signal.throwIfAborted();
     await putFeed(tx, received);
-    await setAutoTaggingAvailable(tx, true);
     await afterWrite(tx, received);
     const workspacesChanged = await reapplyPending(tx);
     const feed = (await listFeeds(tx)).find((local) => local.id === received.id) ?? null;
