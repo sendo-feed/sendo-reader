@@ -246,12 +246,15 @@ function seedWithTag() {
   return { ...seeded, ai };
 }
 
-/** Tags と Feeds の部分（見出し、矢印、未読の切り替え、タグ、フォルダ、フィード） */
+/** Tags と Feeds の部分（見出し、矢印、未読の切り替え、タグ、フォルダ、フィード、空のときの文と案内） */
 function sections(nav: Locator) {
   return [
     nav.getByRole("button", { name: /^(Expand|Collapse) (Tags|Feeds)$/ }),
     nav.getByRole("button", { name: /^Unread (tags|feeds) only$/ }),
     nav.locator('a[href^="/tags/"], a[href^="/folders/"], a[href^="/feeds/"]'),
+    nav.getByText(
+      /^(未読のあるタグはありません。|未読のあるフィードはありません。|購読しているフィードはまだありません。)/,
+    ),
   ];
 }
 
