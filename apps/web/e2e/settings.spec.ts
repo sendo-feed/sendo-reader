@@ -146,10 +146,13 @@ test("OAuth で許可したクライアントを見て、取り消す", async ({
   const grants = page.getByRole("table", { name: "Connected apps", exact: true });
   const agent = grants.locator("tbody tr", { hasText: "Agent" });
   await expect(agent).toContainText("agent.example");
+  await expect(agent).toContainText("許可時に公開文書で ID と戻り先を照合");
+  await expect(agent).toContainText("提供元の本人確認はしていません");
   await expect(agent).toContainText("Read & write");
   // クライアントが名乗っただけの名前は、そうと分かるように、プレーンテキストで出す
   const registered = grants.locator("tbody tr", { hasText: "<img src=x" });
-  await expect(registered).toContainText("クライアントが名乗った名前");
+  await expect(registered).toContainText("動的登録。名前は自己申告で、提供元は未確認です");
+  await expect(registered).not.toContainText("公開文書");
   await expect(page.locator("main img")).toHaveCount(0);
 
   await agent.getByRole("checkbox").check();
