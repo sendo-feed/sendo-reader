@@ -7,9 +7,9 @@
   } from "@sendo-reader/core";
   import { onDestroy, onMount } from "svelte";
   import { useReader } from "../../lib/context";
-  import { DISCORD_UNAVAILABLE, describeDiscordError } from "../../lib/errors";
   import { account } from "../../lib/settings/account";
   import { DiscordActions } from "../../lib/settings/discord";
+  import { DISCORD_UNAVAILABLE, describeDiscordError } from "../../lib/settings/discord-errors";
   import { requestSync } from "../../lib/sync";
   import Dialog from "../Dialog.svelte";
   import Problem from "./Problem.svelte";

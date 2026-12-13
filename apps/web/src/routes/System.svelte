@@ -4,9 +4,10 @@
   import History from "../components/system/History.svelte";
   import JobRuns from "../components/system/JobRuns.svelte";
   import RecentIssues from "../components/system/RecentIssues.svelte";
-  import { formatDateTime, formatDuration, fromNow, truncate } from "../lib/format";
+  import { formatDateTime, fromNow, truncate } from "../lib/format";
   import { formatBytes } from "../lib/settings/content-storage.svelte";
   import { admin } from "../lib/system/admin";
+  import { formatDuration } from "../lib/system/duration";
   import { DEFAULT_PERIOD, PERIODS, type Period, periodRange } from "../lib/system/system-charts";
   import {
     STATUS_INTERVAL_MS,

@@ -103,6 +103,12 @@ export interface SitemapBaseline {
   prefixes: string[];
 }
 
+/**
+ * 購読するときに選べる区切りの数の上限（sendo の page-feed-sitemaps.md の 3。下限は 1）。購読の画面
+ * （最初の画面の JS に入る）が使うので、online.ts ではなくここに置く（online.ts を最初の画面の JS に入れない）
+ */
+export const MAX_SITEMAP_PREFIXES = 5;
+
 export interface Article {
   id: string;
   feedId: string;

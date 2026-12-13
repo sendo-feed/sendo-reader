@@ -1,8 +1,7 @@
-import createClient from "openapi-fetch";
 import type { User } from "../models";
 import { SENDO_API_VERSION } from "./api-version.gen";
 import { ApiError, errorFromBody, toApiError } from "./errors";
-import type { paths } from "./schema.gen";
+import { createApiClient } from "./typed-client";
 
 /**
  * sendo に送る土台（送る、待つ上限、中断、型付きのクライアント）と、画面のスレッドでも使う小さな問い合わせ。
@@ -95,11 +94,11 @@ export function createSendoTransport(options: SendoApiOptions) {
   }
 
   /**
-   * 生成した型付きのクライアント。中断の合図を結び付けて、呼び出しごとに作る
-   * （openapi-fetch は Request しか渡さないので、合図をここで結び付ける）
+   * 生成した型付きのクライアント（typed-client.ts）。中断の合図を結び付けて、呼び出しごとに作る
+   * （クライアントは Request しか渡さないので、合図をここで結び付ける）
    */
   function client(signal?: AbortSignal, timeoutMs?: number) {
-    return createClient<paths>({ baseUrl, fetch: (request) => send(request, signal, timeoutMs) });
+    return createApiClient(baseUrl, (request) => send(request, signal, timeoutMs));
   }
 
   /** options で渡した待つ上限（テスト用）。なければ問い合わせごとの既定の上限で待つ */

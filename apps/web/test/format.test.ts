@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { formatCardDate, formatDuration } from "../src/lib/format";
+import { formatCardDate } from "../src/lib/format";
+import { formatDuration } from "../src/lib/system/duration";
 
 const MINUTE = 60_000;
 

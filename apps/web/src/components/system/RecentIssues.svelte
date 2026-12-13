@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { AdminHealthEvent } from "@sendo-reader/core";
-  import { formatDateTime, formatDuration, fromNow, truncate } from "../../lib/format";
+  import { formatDateTime, fromNow, truncate } from "../../lib/format";
+  import { formatDuration } from "../../lib/system/duration";
   import { formatWorst, metricLabel } from "../../lib/system/health-events";
   import type { StatusPoller } from "../../lib/system-status.svelte";
   import Problem from "../settings/Problem.svelte";

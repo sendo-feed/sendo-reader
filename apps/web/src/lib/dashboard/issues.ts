@@ -6,7 +6,8 @@ import type {
   UserHealthTarget,
 } from "@sendo-reader/core";
 import { feedName } from "@sendo-reader/core";
-import { formatDuration, truncate } from "../format";
+import { truncate } from "../format";
+import { formatDuration } from "../system/duration";
 import { formatWorst } from "../system/health-events";
 
 export { issueCount } from "./issues-mark.svelte";

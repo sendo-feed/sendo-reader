@@ -107,7 +107,14 @@ export interface ShapeChecks {
   nullableTimeText(value: Unchecked<string | null | undefined>, what: string): string | null;
 }
 
-/** message は、確かめた項目の名前から失敗の文を作る（文はファイルごとに決める） */
+/**
+ * message は、確かめた項目の名前から失敗の文を作る（文はファイルごとに決める）。
+ *
+ * 呼ぶ側はモジュールの先頭で呼ぶので、副作用がないことをバンドラーに伝える（NO_SIDE_EFFECTS）。
+ * 伝えないと、確かめを使わないモジュール（画面のスレッドで import する online.ts など）でも呼び出しが残り、
+ * このファイルが最初の画面の JS に入る（docs/decisions/performance.md の 1）
+ */
+/* @__NO_SIDE_EFFECTS__ */
 export function shapeChecks(message: (what: string) => string): ShapeChecks {
   const fail = (what: string) => new ShapeError(message(what));
   const raw = (value: Unchecked<unknown>) => value as unknown;

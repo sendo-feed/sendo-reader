@@ -145,9 +145,6 @@ export interface SitemapPreview {
   groups: SitemapGroup[];
 }
 
-/** 購読するときに選べる区切りの数の上限（sendo の page-feed-sitemaps.md の 3。下限は 1） */
-export const MAX_SITEMAP_PREFIXES = 5;
-
 /**
  * URL を購読したときに入るもの。feed はふつうのフィード、page はフィードのないサイトを記事の一覧の
  * ページとして読んだもの（購読すると、一覧のページから作るフィードになる）。page の sitemap は、

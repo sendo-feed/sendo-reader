@@ -8,7 +8,8 @@
   } from "@sendo-reader/core";
   import { useReader } from "../../lib/context";
   import { describeError } from "../../lib/errors";
-  import { formatArticleAge, formatDate, formatDateTime } from "../../lib/format";
+  import { formatDateTime } from "../../lib/format";
+  import { formatArticleAge, formatDate } from "../../lib/manage/feed-dates";
   import { ManageFeeds } from "../../lib/manage/manage-feeds.svelte";
   import { sitemapBaselineText } from "../../lib/manage/sitemap-baseline";
   import { unsubscribeConfirmText } from "../../lib/manage/unsubscribe";

@@ -7,6 +7,7 @@ import { svelte } from "@sveltejs/vite-plugin-svelte";
 import { createLogger, defineConfig, type Logger, type Plugin } from "vite";
 import { VitePWA } from "vite-plugin-pwa";
 import { applyEmbedOrigin, isEmbedHost, readEmbedOrigin, withEmbedMeta } from "./embed-origin.ts";
+import { mainThreadChunkPlugin } from "./main-thread-chunk.ts";
 import { pdfjsDataPlugin } from "./pdfjs-data.ts";
 import { contentSecurityPolicy, embedPageHeaders, securityHeaders } from "./security-headers.ts";
 import { isSendoPath, SENDO_NAVIGATION_DENYLIST } from "./sendo-paths.ts";
@@ -206,6 +207,8 @@ export default defineConfig({
     ...securityHeadersPlugin(),
     // PDF.js の付属のデータ（docs/decisions/pdf.md の 2）
     pdfjsDataPlugin(),
+    // 最初の画面が読む JS を 1 つのチャンクにまとめる（docs/decisions/performance.md の 1）
+    mainThreadChunkPlugin(),
     {
       name: "sendo-reader:app-version",
       apply: "build",
@@ -261,6 +264,10 @@ export default defineConfig({
       },
     }),
   ],
+  // modulepreload に対応しないブラウザーのための読み込みの補い（polyfill）は入れない。対応しないブラウザーでも、
+  // 先読みしないだけで、読み込みは import のときに行う。入れると、入口のチャンクが別に要り、最初の画面の JS が
+  // 増える（docs/decisions/performance.md の 1）
+  build: { modulePreload: { polyfill: false } },
   // DB のワーカー（src/db.worker.ts）は ES モジュールで作る。sqlite-wasm は wasm を自分の場所から
   // 読むので、Vite の事前バンドルに入れない
   worker: { format: "es" },
