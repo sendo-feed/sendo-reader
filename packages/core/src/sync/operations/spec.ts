@@ -68,7 +68,7 @@ export async function resync(_op: unknown, { write }: UndoContext): Promise<void
 /** 手元の行を書き換えていない操作の undo。操作が消えれば、sendo の状態に戻る */
 export async function nothingToUndo(): Promise<void> {}
 
-/** openapi-fetch の結果から、成功ならデータを返し、失敗なら ApiError を投げる */
+/** 型付きのクライアント（api/typed-client.ts）の結果から、成功ならデータを返し、失敗なら ApiError を投げる */
 export function check<T>(result: { data?: T; error?: unknown; response: Response }): T {
   if (result.response.ok && result.data !== undefined) return result.data;
   if (result.response.ok) return undefined as T;

@@ -1,4 +1,5 @@
-import { formatDuration, truncate } from "../format";
+import { truncate } from "../format";
+import { formatDuration } from "./duration";
 
 /**
  * 健全性の指標の直近の記録（Recent issues）の書き方（docs/decisions/system.md の 7）。呼び名は sendo の決定

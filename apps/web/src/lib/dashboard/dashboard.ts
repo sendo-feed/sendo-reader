@@ -1,5 +1,5 @@
 import type { ActivitySlot } from "@sendo-reader/core";
-import { formatDuration } from "../format";
+import { formatDuration } from "../system/duration";
 import { type DashboardScope, MAX_SCOPE_WORKSPACES } from "./dashboard-scope";
 
 export {

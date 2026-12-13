@@ -135,7 +135,7 @@ export type {
   User,
   Workspace,
 } from "./models";
-export { feedName } from "./models";
+export { feedName, MAX_SITEMAP_PREFIXES } from "./models";
 export type {
   CreatedTag,
   FeedCandidate,
@@ -148,7 +148,7 @@ export type {
   TagCandidateAction,
   TagCandidateResult,
 } from "./online";
-export { ACCOUNT_CHANGED, MAX_SITEMAP_PREFIXES } from "./online";
+export { ACCOUNT_CHANGED } from "./online";
 export {
   type ArticleViewStart,
   type ArticleViewValues,

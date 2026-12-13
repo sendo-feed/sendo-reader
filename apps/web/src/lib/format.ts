@@ -34,10 +34,6 @@ export function dayLabel(ms: number, now = Date.now()): string {
   return month.format(ms);
 }
 
-export function formatDate(ms: number): string {
-  return longDate.format(ms);
-}
-
 const utcDate = new Intl.DateTimeFormat("ja", { dateStyle: "medium", timeZone: "UTC" });
 const DAY = 86_400_000;
 
@@ -51,37 +47,6 @@ export function formatCardDate(ms: number, timeZone?: string): string {
   if (((ms % DAY) + DAY) % DAY === 0) return utcDate.format(ms);
   if (timeZone === undefined) return longDate.format(ms);
   return new Intl.DateTimeFormat("ja", { dateStyle: "medium", timeZone }).format(ms);
-}
-
-/** 公開日から過ぎた日数、月数、年数。未来の公開日には経過期間を出さない */
-export function formatArticleAge(ms: number, now = Date.now()): string | null {
-  const days = Math.round((startOfDay(now) - startOfDay(ms)) / 86_400_000);
-  if (days < 0) return null;
-  if (days === 0) return "今日";
-  const today = new Date(now);
-  const published = new Date(ms);
-  const months =
-    (today.getFullYear() - published.getFullYear()) * 12 +
-    today.getMonth() -
-    published.getMonth() -
-    (today.getDate() < published.getDate() ? 1 : 0);
-  if (months >= 12) return `${Math.floor(months / 12)}年以上前`;
-  if (months > 0) return `${months}か月前`;
-  return `${days}日前`;
-}
-
-/**
- * 長さ（System の画面の Waited。docs/decisions/system.md の 3）。分に切り捨て、1 時間未満は「45m」（1 分未満と
- * 負は「<1m」）、1 日未満は「1h 20m」、それより長ければ「2d 3h」。0 の部分は書かない（「2h」「7d」）
- */
-export function formatDuration(ms: number): string {
-  const minutes = Math.floor(ms / 60_000);
-  if (minutes < 1) return "<1m";
-  if (minutes < 60) return `${minutes}m`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return minutes % 60 === 0 ? `${hours}h` : `${hours}h ${minutes % 60}m`;
-  const days = Math.floor(hours / 24);
-  return hours % 24 === 0 ? `${days}d` : `${days}d ${hours % 24}h`;
 }
 
 export function formatDateTime(ms: number): string {
