@@ -28,7 +28,7 @@
    | `reader.markReadOnScroll` | 真偽（一覧を動かして通り過ぎた記事を既読にする。[UI とツール](ui.md)の 9） | `true` |
    | `reader.hideReadFeeds` | 真偽 | `false` |
    | `reader.hideReadTags` | 真偽（サイドバーで、未読のないタグの箱を隠す。[タグ](tags.md)の 6） | `true` |
-   | `reader.sidebarCollapsed` | 真偽（広い画面のサイドバーを、アイコンだけで出す） | `false` |
+   | `reader.sidebarCollapsed` | 真偽（広い画面のサイドバーを、アイコンだけで出す。Tags と Feeds は出さない。[タグ](tags.md)の 6） | `false` |
    | `reader.tagsCollapsed` ／ `feedsCollapsed` | 真偽（サイドバーの Tags ／ Feeds の見出しを畳む。[タグ](tags.md)の 6） | `false` ／ `false` |
    | `reader.collapsed` | 畳んでいるフォルダの ID の配列（200 個まで） | `[]` |
    | `reader.swipe.listLeft` ／ `listRight` | `"none"` ／ `"read"` ／ `"star"` | `"read"` ／ `"star"` |
