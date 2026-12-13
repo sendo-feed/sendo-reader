@@ -164,6 +164,23 @@ test("OAuth で許可したクライアントを見て、取り消す", async ({
   expect([...server.grants.values()].map((g) => g.clientId)).toEqual(["registered-client"]);
 });
 
+test("名前のない動的登録の ID を一覧と取り消しの確認に示す", async ({ page, context }) => {
+  const server = new FakeSendo();
+  server.addGrant({ clientId: "unnamed", clientName: null, clientKind: "registered" });
+  await routeFakeSendo(context, server);
+  await page.goto("/settings");
+  await signIn(page);
+  await page.getByRole("tab", { name: "Connections", exact: true }).click();
+  const grants = page.getByRole("table", { name: "Connected apps", exact: true });
+  await expect(grants).toContainText("ID: unnamed");
+  await expect(grants).toContainText("動的登録");
+  await grants.getByRole("checkbox", { name: "Select ID: unnamed" }).check();
+  await page.getByRole("button", { name: "Revoke 1…", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "Revoke connections" })).toContainText(
+    "ID: unnamed",
+  );
+});
+
 test("設定の画面は、sendo に届かなければその旨を出し、読み込み直せる", async ({
   page,
   context,
