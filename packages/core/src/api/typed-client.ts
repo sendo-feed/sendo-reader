@@ -24,7 +24,7 @@ export type ApiClient = Client<paths>;
 interface CallInit extends Omit<RequestInit, "body" | "headers" | "method"> {
   params?: { path?: Record<string, unknown>; query?: Record<string, unknown> };
   body?: unknown;
-  headers?: Record<string, string>;
+  headers?: HeadersInit;
   bodySerializer?: (body: never) => BodyInit;
 }
 
@@ -42,7 +42,7 @@ export function createApiClient(
           : JSON.stringify(body);
     const finalHeaders = new Headers();
     if (serialized !== undefined) finalHeaders.set("Content-Type", "application/json");
-    for (const [name, value] of Object.entries(headers ?? {})) finalHeaders.set(name, value);
+    for (const [name, value] of new Headers(headers)) finalHeaders.set(name, value);
     const request = new Request(toUrl(baseUrl, path, params), {
       redirect: "follow",
       ...rest,

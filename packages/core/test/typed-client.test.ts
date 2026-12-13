@@ -39,6 +39,31 @@ describe("リクエストの組み立て", () => {
     expect(requests[0]?.url).toBe(`${BASE}/admin/job-runs?type=fetch%20%26%20parse&limit=20`);
   });
 
+  test("クエリの null は送らず、配列は名前を繰り返し、空の配列は送らない（form、explode）", async () => {
+    const { transport, requests } = recording(() => json(200, { items: [] }));
+    await transport.client().GET("/admin/job-runs", {
+      params: { query: { type: null, jobId: ["a", "b"], cursor: [] } as never },
+    });
+    expect(requests[0]?.url).toBe(`${BASE}/admin/job-runs?jobId=a&jobId=b`);
+  });
+
+  test("パスの {名前} に値がなければ、そのまま残す", async () => {
+    const { transport, requests } = recording(() => new Response(null, { status: 204 }));
+    await transport.client().DELETE("/tokens/{id}", { params: { path: {} } as never });
+    // Request は URL の { } を %7B %7D にする（openapi-fetch と同じ）
+    expect(requests[0]?.url).toBe(`${BASE}/tokens/%7Bid%7D`);
+  });
+
+  test("headers は Headers のインスタンスでも渡せる", async () => {
+    const { transport, requests } = recording(() => json(200, { imported: 0 }));
+    await transport.client().POST("/opml", {
+      body: "<opml/>" as never,
+      headers: new Headers({ "content-type": "text/x-opml" }) as never,
+      bodySerializer: (body: string) => body,
+    });
+    expect(requests[0]?.headers.get("content-type")).toBe("text/x-opml");
+  });
+
   test("クエリが空なら ? を付けない", async () => {
     const { transport, requests } = recording(() => json(200, { items: [] }));
     await transport.client().GET("/admin/job-runs", { params: { query: {} } });
@@ -80,6 +105,15 @@ describe("応答の読み方", () => {
     expect(data).toEqual({ items: [{ id: "t1" }] });
     expect(error).toBeUndefined();
     expect(response.status).toBe(200);
+  });
+
+  test("成功で Content-Length があれば、本文を JSON として読む", async () => {
+    const body = JSON.stringify({ items: [] });
+    const { transport } = recording(
+      () => new Response(body, { status: 200, headers: { "content-length": String(body.length) } }),
+    );
+    const { data } = await transport.client().GET("/tokens");
+    expect(data).toEqual({ items: [] });
   });
 
   test("204 は data も error も undefined", async () => {
