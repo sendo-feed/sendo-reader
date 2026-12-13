@@ -65,7 +65,9 @@ test("ログインしていなければログインに回し、戻ったら同�
   const main = page.locator("main");
   await expect(main).toContainText("Agent");
   await expect(main).toContainText("agent.example");
-  await expect(main).toContainText("購読、フォルダ、記事、未読の数を読む");
+  await expect(main).toContainText("購読、フォルダ、ワークスペース、記事、未読の数を読む");
+  await expect(main).toContainText("記事を開いた日時、読書時間、どこまで読んだか、開いたリンク先");
+  await expect(main).toContainText("ベルの設定、タグの候補と却下した候補");
   await expect(main).toContainText("既読やスターを付けるなど、変更する");
   await expect(main).toContainText(USER.email);
 
@@ -123,6 +125,7 @@ test("名乗っただけの名前と、手元への戻る先には注意を出�
   await expect(main.locator("img")).toHaveCount(0);
   await expect(main).toContainText("アプリが名乗ったもので、sendo は確かめていません");
   await expect(main).toContainText("この端末で動いているほかのアプリも、許可を受け取れます");
+  await expect(main).toContainText("記事を開いた日時、読書時間、どこまで読んだか、開いたリンク先");
   await expect(main).not.toContainText("変更する");
 });
 

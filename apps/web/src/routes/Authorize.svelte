@@ -20,6 +20,7 @@
    *
    * sendo のセッションだけで動き、reader の手元のデータ（ログインしたユーザー、同期）は使わない。
    * 許可か拒否かは、毎回、利用者が押して決め、sendo が返したリダイレクト先へだけ移る。
+   * 読み取りには、閲覧の記録と開いたリンク先も含む（sendo の docs/decisions/mcp.md の 6）。
    */
   type View =
     | { kind: "loading" }
@@ -50,8 +51,12 @@
   let accountChanged = $state(false);
 
   const SCOPES = {
-    read: "購読、フォルダ、記事、未読の数を読む",
-    write: "購読する・やめる、既読やスターを付けるなど、変更する",
+    read: [
+      "購読、フォルダ、ワークスペース、記事、未読の数を読む",
+      "記事を開いた日時、読書時間、どこまで読んだか、開いたリンク先を読む",
+      "ベルの設定、タグの候補と却下した候補を読む",
+    ],
+    write: ["購読する・やめる、既読やスターを付けるなど、変更する"],
   } as const;
 
   const INVALID: Record<string, string> = {
@@ -164,7 +169,9 @@
       <dd>
         <ul>
           {#each view.request.scopes as scope (scope)}
-            <li>{SCOPES[scope]}</li>
+            {#each SCOPES[scope] as description (description)}
+              <li>{description}</li>
+            {/each}
           {/each}
         </ul>
       </dd>
