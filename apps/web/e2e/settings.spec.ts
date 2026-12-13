@@ -146,10 +146,13 @@ test("OAuth で許可したクライアントを見て、取り消す", async ({
   const grants = page.getByRole("table", { name: "Connected apps", exact: true });
   const agent = grants.locator("tbody tr", { hasText: "Agent" });
   await expect(agent).toContainText("agent.example");
+  await expect(agent).toContainText("許可時に公開文書で ID と戻り先を照合");
+  await expect(agent).toContainText("提供元の本人確認はしていません");
   await expect(agent).toContainText("Read & write");
   // クライアントが名乗っただけの名前は、そうと分かるように、プレーンテキストで出す
   const registered = grants.locator("tbody tr", { hasText: "<img src=x" });
-  await expect(registered).toContainText("クライアントが名乗った名前");
+  await expect(registered).toContainText("動的登録。名前は自己申告で、提供元は未確認です");
+  await expect(registered).not.toContainText("公開文書");
   await expect(page.locator("main img")).toHaveCount(0);
 
   await agent.getByRole("checkbox").check();
@@ -159,6 +162,23 @@ test("OAuth で許可したクライアントを見て、取り消す", async ({
   await confirmation.getByRole("button", { name: "Revoke 1", exact: true }).click();
   await expect(grants.locator("tbody tr", { hasText: "Agent" })).toHaveCount(0);
   expect([...server.grants.values()].map((g) => g.clientId)).toEqual(["registered-client"]);
+});
+
+test("名前のない動的登録の ID を一覧と取り消しの確認に示す", async ({ page, context }) => {
+  const server = new FakeSendo();
+  server.addGrant({ clientId: "unnamed", clientName: null, clientKind: "registered" });
+  await routeFakeSendo(context, server);
+  await page.goto("/settings");
+  await signIn(page);
+  await page.getByRole("tab", { name: "Connections", exact: true }).click();
+  const grants = page.getByRole("table", { name: "Connected apps", exact: true });
+  await expect(grants).toContainText("ID: unnamed");
+  await expect(grants).toContainText("動的登録");
+  await grants.getByRole("checkbox", { name: "Select ID: unnamed" }).check();
+  await page.getByRole("button", { name: "Revoke 1…", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "Revoke connections" })).toContainText(
+    "ID: unnamed",
+  );
 });
 
 test("設定の画面は、sendo に届かなければその旨を出し、読み込み直せる", async ({

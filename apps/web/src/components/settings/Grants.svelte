@@ -4,6 +4,7 @@
   import { account } from "../../lib/settings/account";
   import ConnectionTable from "./ConnectionTable.svelte";
 
+  // 許可時のアプリ情報の出所を示す。表示のために文書を取り直さない。
   let { confirm }: { confirm: (signal?: AbortSignal) => Promise<void> } = $props();
   const controller = new AbortController();
   onDestroy(() => controller.abort());
@@ -13,9 +14,12 @@
   const rows = $derived(
     grants?.map((grant) => ({
       ...grant,
-      name: grant.clientName ?? grant.clientId,
+      name: grant.clientName ?? `ID: ${grant.clientId}`,
       detail: clientHost(grant),
-      note: grant.clientKind === "registered" ? "クライアントが名乗った名前" : undefined,
+      note:
+        grant.clientKind === "registered"
+          ? "動的登録。名前は自己申告で、提供元は未確認です。"
+          : "許可時に公開文書で ID と戻り先を照合しました。提供元の本人確認はしていません。",
       access: grant.scopes.includes("write") ? "Read & write" : "Read only",
     })) ?? null,
   );

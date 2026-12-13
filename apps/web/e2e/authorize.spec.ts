@@ -64,6 +64,8 @@ test("ログインしていなければログインに回し、戻ったら同�
   expect(await page.evaluate(() => sessionStorage.length)).toBe(0);
   const main = page.locator("main");
   await expect(main).toContainText("Agent");
+  await expect(main).toContainText("agent.example の公開文書で ID と戻り先を照合");
+  await expect(main).not.toContainText("自己申告");
   await expect(main).toContainText("agent.example");
   await expect(main).toContainText("購読、フォルダ、ワークスペース、記事、未読の数を読む");
   await expect(main).toContainText("記事を開いた日時、読書時間、どこまで読んだか、開いたリンク先");
@@ -123,7 +125,9 @@ test("名乗っただけの名前と、手元への戻る先には注意を出�
   const main = page.locator("main");
   await expect(main).toContainText("<img src=x onerror=alert(1)>");
   await expect(main.locator("img")).toHaveCount(0);
-  await expect(main).toContainText("アプリが名乗ったもので、sendo は確かめていません");
+  await expect(main).toContainText("動的登録。名前は自己申告で未確認です");
+  await expect(main).toContainText("127.0.0.1:33418");
+  await expect(main).not.toContainText("公開文書");
   await expect(main).toContainText("この端末で動いているほかのアプリも、許可を受け取れます");
   await expect(main).toContainText("記事を開いた日時、読書時間、どこまで読んだか、開いたリンク先");
   await expect(main).not.toContainText("変更する");
@@ -145,6 +149,19 @@ test("クライアントか戻る先を確かめられなければ、誤りを�
   await page.goto(authorizeUrl({ response_type: "token" }));
   await page.waitForURL(/^https:\/\/agent\.example\/callback/);
   expect(new URL(page.url()).searchParams.get("error")).toBe("unsupported_response_type");
+});
+
+test("名前のないアプリには ID と情報源を示す", async ({ page, context }) => {
+  const server = await setup(context);
+  server.oauthClients.set("unnamed", {
+    name: null,
+    kind: "registered",
+    redirectUris: ["https://agent.example/callback"],
+  });
+  await signInBrowser(context, server);
+  await page.goto(authorizeUrl({ client_id: "unnamed" }));
+  await expect(page.locator("main")).toContainText("ID: unnamed");
+  await expect(page.locator("main")).toContainText("動的登録");
 });
 
 test("OAuth の設定がない、リクエストがないときは、その旨を出す", async ({ page, context }) => {

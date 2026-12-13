@@ -19,6 +19,7 @@
    * OAuth の許可の画面（docs/decisions/account.md の 5、sendo の docs/decisions/mcp.md の 4）。
    *
    * sendo のセッションだけで動き、reader の手元のデータ（ログインしたユーザー、同期）は使わない。
+   * アプリの情報源を表示する。公開文書の照合は提供元の本人確認ではない。
    * 許可か拒否かは、毎回、利用者が押して決め、sendo が返したリダイレクト先へだけ移る。
    * 読み取りには、閲覧の記録と開いたリンク先も含む（sendo の docs/decisions/mcp.md の 6）。
    */
@@ -141,16 +142,15 @@
     {@const client = view.request.client}
     <h1>sendo へのアクセスを許可しますか？</h1>
     <p class="lead">
-      <strong class="client">{truncate(client.name ?? client.id)}</strong>
+      <strong class="client">{truncate(client.name ?? `ID: ${client.id}`)}</strong>
       が、あなたの sendo を使おうとしています。
     </p>
-    {#if client.kind === "registered"}
-      <p class="warn">この名前は、アプリが名乗ったもので、sendo は確かめていません。</p>
-    {/if}
     <dl>
-      {#if client.host !== null}
-        <dt>アプリ</dt>
-        <dd>{truncate(client.host)}</dd>
+      <dt>アプリ情報</dt>
+      {#if client.kind === "registered"}
+        <dd class="warn">動的登録。名前は自己申告で未確認です。</dd>
+      {:else}
+        <dd>{truncate(client.host ?? "")} の公開文書で ID と戻り先を照合</dd>
       {/if}
       <dt>許可したあとに戻る先</dt>
       <dd>{truncate(view.request.redirectHost)}</dd>
@@ -171,12 +171,10 @@
     </dl>
     {#if view.request.loopbackRedirect}
       <p class="warn">
-        戻る先は、この端末（{truncate(
-          view.request.redirectHost,
-        )}）です。この端末で動いているほかのアプリも、許可を受け取れます。心当たりがなければ、拒否してください。
+        戻る先はこの端末です。この端末で動いているほかのアプリも、許可を受け取れます。心当たりがなければ拒否してください。
       </p>
     {/if}
-    <p class="hint">許可は、あとから設定の画面で取り消せます。</p>
+    <p class="hint">許可は設定で取り消せます。</p>
     <div class="actions">
       <button type="button" class="primary" onclick={() => decide(true)} disabled={busy}>
         許可する
@@ -199,13 +197,13 @@
       </div>
     {:else if view.kind === "invalid"}
       <p class="error" role="alert">{view.message}</p>
-      <p class="hint">つなごうとしたアプリに戻って、やり直してください。</p>
+      <p class="hint">アプリに戻ってやり直してください。</p>
     {:else if view.kind === "disabled"}
       <p class="error" role="alert">この sendo では、OAuth でつなぐ設定がされていません。</p>
       <p class="hint">MCP 用のトークンを、sendo-reader の設定の画面で発行して使ってください。</p>
     {:else if view.kind === "missing"}
       <p class="error" role="alert">許可のリクエストがありません。</p>
-      <p class="hint">つなごうとしたアプリから、もう一度始めてください。</p>
+      <p class="hint">アプリに戻ってやり直してください。</p>
     {:else if view.kind === "failed"}
       <p class="error" role="alert">{view.message}</p>
       <div class="actions">
