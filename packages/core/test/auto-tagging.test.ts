@@ -32,16 +32,11 @@ function feedListRequests(server: FakeSendo): number {
   return server.requests.filter((request) => request === "GET /feeds").length;
 }
 
-async function available(core: ReaderCore): Promise<boolean> {
-  return (await core.workspaceData()).autoTaggingAvailable;
-}
-
 describe("購読ごとの自動のタグを付けない", () => {
   test("手元にすぐ反映して積み、同期で送る。続けて切り替えても 1 つにまとめる", async () => {
     const { server, core, db } = await setup();
     const feed = server.subscribe({ url: "https://example.com/feed" });
     await core.sync();
-    expect(await available(core)).toBe(true);
     expect(await core.listFeeds()).toMatchObject([{ id: feed.id, autoTagging: true }]);
 
     await core.setFeedAutoTagging(feed.id, false);
@@ -124,11 +119,9 @@ describe("購読ごとの自動のタグを付けない", () => {
     expect(await core.listFeeds()).toEqual([]);
   });
 
-  test("同期を受けたら、購読が 1 つもなくても切り替えを出す。購読したときの応答の値も入る", async () => {
+  test("購読が 1 つもない同期では確かめに行かない。購読したときの応答の値も入る", async () => {
     const { server, core } = await setup();
-    expect(await available(core)).toBe(false);
     await core.sync();
-    expect(await available(core)).toBe(true);
     // 値のない購読がなければ、確かめに行かない
     expect(feedListRequests(server)).toBe(0);
 

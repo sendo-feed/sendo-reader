@@ -1,8 +1,5 @@
 import type { Feed, FeedFetchState } from "../models";
 import type { Executor } from "./database";
-import { deleteSetting, getSetting, setSetting } from "./settings";
-
-const AUTO_TAGGING_AVAILABLE_KEY = "sync.autoTaggingAvailable";
 
 /** 同期や購読の応答で受け取った購読を置く。 */
 export async function putFeed(tx: Executor, feed: Feed): Promise<void> {
@@ -102,22 +99,6 @@ export async function fillFetchState(
     [JSON.stringify(items.map(({ id, fetchState }) => [id, ...fetchStateColumns(fetchState)]))],
   );
   return rows.length > 0;
-}
-
-/**
- * 接続先の sendo が、購読ごとに自動のタグを付けないを選べるか（sendo の auto-tagging.md の 9）。
- * 同期の購読の項目か、フィードの応答に autoTagging があれば選べる。選べなければ切り替えを出さない
- */
-export async function autoTaggingAvailable(db: Executor): Promise<boolean> {
-  return (await getSetting(db, AUTO_TAGGING_AVAILABLE_KEY)) === "1";
-}
-
-/** 選べるかを置く。変わったら true */
-export async function setAutoTaggingAvailable(db: Executor, available: boolean): Promise<boolean> {
-  if (available === (await autoTaggingAvailable(db))) return false;
-  if (available) await setSetting(db, AUTO_TAGGING_AVAILABLE_KEY, "1");
-  else await deleteSetting(db, AUTO_TAGGING_AVAILABLE_KEY);
-  return true;
 }
 
 /** sendo から autoTagging を受け取っていない購読があるか */

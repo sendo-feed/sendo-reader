@@ -13,8 +13,9 @@ import { toSafeHttpUrl } from "./url";
  *
  * 応答は外から来たデータとして、ここで形を確かめる。記事のタイトルと URL、フィードとワークスペースの名前は
  * 信頼できないデータで、画面はプレーンテキストで出す。URL は http ／ https のものだけを残す。知らない項目は
- * 無視する。時刻はミリ秒の数にする。今の sendo が必ず返す項目（workspaces など）がなければ、形の違う応答として
- * 失敗にする（docs/decisions/container.md の 10）。
+ * 無視する。時刻はミリ秒の数にする。今の sendo が必ず返す項目（workspaces、articles、feeds、slots など）が
+ * なければ、形の違う応答として失敗にする（docs/decisions/container.md の 10）。null を返してよい項目は、null
+ * なら受ける。
  *
  * 切り口ごとの 3 回を 1 つの読み込みにし、失敗が混ざったら 401、400、届かないの順で 1 つを返す。
  * 画面は ReaderCore の summarizeReading で読み、読む前に /me で同じユーザーかを確かめる（違えば手元を消して
@@ -202,7 +203,6 @@ const {
   fail,
   record,
   nullableList,
-  nullishList,
   text,
   nullableText,
   nonEmptyText,
@@ -226,13 +226,13 @@ function toSummaryPart(body: Unchecked<GetBody<"/activity/summary">>): SummaryPa
     },
     workspaces: nullableList(value.workspaces, "workspaces")?.map(toWorkspace) ?? null,
     articles: unique(
-      nullishList(value.articles, "articles")?.map(toArticle),
+      nullableList(value.articles, "articles")?.map(toArticle),
       (a) => a.articleId,
       "articles",
     ),
-    feeds: unique(nullishList(value.feeds, "feeds")?.map(toFeed), (f) => f.feedId, "feeds"),
+    feeds: unique(nullableList(value.feeds, "feeds")?.map(toFeed), (f) => f.feedId, "feeds"),
     slots: unique(
-      nullishList(value.slots, "slots")?.map(toSlot),
+      nullableList(value.slots, "slots")?.map(toSlot),
       (slot) => `${slot.weekday}:${slot.hour}`,
       "slots",
     ),

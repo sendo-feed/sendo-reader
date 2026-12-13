@@ -82,11 +82,6 @@ export interface ShapeChecks {
     value: Unchecked<readonly T[] | null | undefined>,
     what: string,
   ): Unchecked<T>[] | null;
-  /** null か、項目がない（undefined）なら null。それ以外は list と同じ */
-  nullishList<T>(
-    value: Unchecked<readonly T[] | null | undefined>,
-    what: string,
-  ): Unchecked<T>[] | null;
   /** 文字（空の文字も受ける） */
   text(value: Unchecked<string | null | undefined>, what: string): string;
   nullableText(value: Unchecked<string | null | undefined>, what: string): string | null;
@@ -165,7 +160,6 @@ export function shapeChecks(message: (what: string) => string): ShapeChecks {
     record,
     list,
     nullableList: (value, what) => (isNull(value) ? null : list(value, what)),
-    nullishList: (value, what) => (raw(value) == null ? null : list(value, what)),
     text,
     nullableText: (value, what) => (isNull(value) ? null : text(value, what)),
     nonEmptyText(value, what) {

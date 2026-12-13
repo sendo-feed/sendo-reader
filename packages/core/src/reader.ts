@@ -424,10 +424,6 @@ export class ReaderCore {
     return this.#queries.listWorkspaces();
   }
 
-  workspacesAvailable(): Promise<boolean> {
-    return this.#queries.workspacesAvailable();
-  }
-
   listFeeds(): Promise<Feed[]> {
     return this.#queries.listFeeds();
   }
