@@ -1,11 +1,11 @@
 import { ApiError } from "../../api/client";
 import type { OpSpec } from "./spec";
-import { check, resync } from "./spec";
+import { check, nothingAfterSend, resync, undoByRequest } from "./spec";
 
 /** 購読をやめる */
 export type UnsubscribeOp = { kind: "unsubscribe"; feedId: string };
 
-export const unsubscribe: OpSpec<UnsubscribeOp> = {
+export const unsubscribe: OpSpec<UnsubscribeOp, null> = {
   key: (op) => op.feedId,
   merge: null,
   applyLocally: async (tx, op) => {
@@ -26,4 +26,9 @@ export const unsubscribe: OpSpec<UnsubscribeOp> = {
     return {};
   },
   undo: resync,
+  afterSend: nothingAfterSend,
+  sentTables: [],
+  undoByResponse: undoByRequest,
+  rejectedTables: ["folders", "feeds", "articles"],
+  rejectionNotice: null,
 };

@@ -18,7 +18,7 @@ import { type SetDefaultWorkspaceOp, setDefaultWorkspace } from "./set-default-w
 import { type SetFeedAutoTaggingOp, setFeedAutoTagging } from "./set-feed-auto-tagging";
 import { type SetSavedPageOp, setSavedPage } from "./set-saved-page";
 import { type SetSettingsOp, setSettings } from "./set-settings";
-import type { OpSpec } from "./spec";
+import type { OpSpec, RejectionNotice } from "./spec";
 import { type UnsubscribeOp, unsubscribe } from "./unsubscribe";
 
 /**
@@ -27,8 +27,10 @@ import { type UnsubscribeOp, unsubscribe } from "./unsubscribe";
  *
  * 1 つの操作は、このディレクトリの 1 つのファイルに置く。そのファイルが、操作の型（手元の DB の
  * pending_ops.payload に積む JSON の形）と、OpSpec（spec.ts）の項目を持つ：重ねる鍵（key）、まとめ方
- * （merge）、手元への反映（applyLocally）、送り方（send）、断られたときの戻し方（undo）。ここでは
- * kind で分けない。表を引いて呼ぶのは ../ops.ts、積む・まとめる・送る順は ../queue.ts。
+ * （merge）、手元への反映（applyLocally）、送り方（send）、受け付けられたあとに手元に書くこと
+ * （afterSend）と知らせる表（sentTables）、断られたときの戻し方（undo、undoByResponse）と知らせる表
+ * （rejectedTables）、断られたことを画面に出すか（rejectionNotice）。項目はどれも省けない（型の検査で
+ * 落ちる）。ここでは kind で分けない。表を引いて呼ぶのは ../ops.ts、積む・まとめる・送る順は ../queue.ts。
  *
  * どの操作も、何度送っても同じ結果になる（冪等）ようにする。送ったかどうか分からないままやり直しても
  * 壊れない。
@@ -36,10 +38,13 @@ import { type UnsubscribeOp, unsubscribe } from "./unsubscribe";
  * 操作を足すときに直す場所：
  * 1. このディレクトリに、操作のファイルを足す（型と OpSpec）
  * 2. このファイルの Operation に型を、OP_TABLE に項目を足す。どちらかだけだと型の検査で落ちる
- * 3. ワークスペースへの操作なら、WorkspaceOperation と WORKSPACE_KINDS にも足す（どちらかだけだと
- *    型の検査で落ちる。同期の頼み方と、断られたときに知らせる表が変わる）
- * 4. 積む側（../../reader/ の書き込みのファイルのメソッドと、../../reader.ts の 1 行の窓口）を足し、
- *    断られたときに知らせる表（../queue.ts の push の changed）を見直す
+ * 3. ワークスペースへの操作なら、WorkspaceOperation にも足し、rejectionNotice を "workspace" にする
+ *    （食い違うと型の検査で落ちる）。積む側のメソッドの名前は kind と同じにする（../../web/worker.ts が
+ *    WORKSPACE_KINDS で、書いたあとにワークスペースの失敗の知らせを消す。名前が頼める処理にないと
+ *    型の検査で落ちる）
+ * 4. 積む側（../../reader/ の書き込みのファイルのメソッドと、../../reader.ts の 1 行の窓口）を足す。
+ *    タブから呼ぶなら ../../web/protocol.ts の READER_METHODS と WRITE_METHODS にも足し、PROTOCOL_VERSION を
+ *    上げる（上げないと scripts/check-protocol-version.mjs で落ちる）
  *
  * 表にない kind の行に出会うことがある。版の違うタブが混ざると（docs/decisions/local-first.md の 5）、
  * 手元の DB は共有され、新しい版のタブが足した kind の操作を、古い版のタブが代表になって読む（kind を
@@ -78,20 +83,17 @@ export type WorkspaceOperation =
   | DeleteWorkspaceOp
   | MoveFeedToWorkspaceOp;
 
-const WORKSPACE_KINDS: Record<WorkspaceOperation["kind"], true> = {
-  createWorkspace: true,
-  renameWorkspace: true,
-  setDefaultWorkspace: true,
-  deleteWorkspace: true,
-  moveFeedToWorkspace: true,
+/**
+ * 種類ごとの決まりの表。Operation のどの種類にも、ちょうど 1 つの項目がある。ワークスペースへの操作
+ * （WorkspaceOperation）の rejectionNotice は "workspace"、ほかの操作は "workspace" にしない
+ */
+export type OpTable = {
+  [K in Operation["kind"]]: OpSpec<Extract<Operation, { kind: K }>> & {
+    rejectionNotice: [Extract<Operation, { kind: K }>] extends [WorkspaceOperation]
+      ? "workspace"
+      : Exclude<RejectionNotice, "workspace"> | null;
+  };
 };
-
-export function isWorkspaceOperation(op: Operation): op is WorkspaceOperation {
-  return Object.hasOwn(WORKSPACE_KINDS, op.kind);
-}
-
-/** 種類ごとの決まりの表。Operation のどの種類にも、ちょうど 1 つの項目がある */
-type OpTable = { [K in Operation["kind"]]: OpSpec<Extract<Operation, { kind: K }>> };
 
 const OP_TABLE: OpTable = {
   setArticleState,
@@ -116,6 +118,17 @@ const OP_TABLE: OpTable = {
   setArticleTag,
   setSettings,
 };
+
+/** ワークスペースへの操作の種類（表の rejectionNotice が "workspace" のもの） */
+export const WORKSPACE_KINDS: ReadonlySet<WorkspaceOperation["kind"]> = new Set(
+  (Object.keys(OP_TABLE) as Operation["kind"][]).filter(
+    (kind): kind is WorkspaceOperation["kind"] => OP_TABLE[kind].rejectionNotice === "workspace",
+  ),
+);
+
+export function isWorkspaceOperation(op: Operation): op is WorkspaceOperation {
+  return (WORKSPACE_KINDS as ReadonlySet<string>).has(op.kind);
+}
 
 /**
  * 操作の種類の決まりを引く。表にない kind（新しい版のタブが積んだもの）なら undefined

@@ -1,5 +1,5 @@
 import type { OpSpec } from "./spec";
-import { check } from "./spec";
+import { check, undoByRequest } from "./spec";
 
 /** 購読をワークスペースに入れる（null はどこにも入れない） */
 export type MoveFeedToWorkspaceOp = {
@@ -9,7 +9,7 @@ export type MoveFeedToWorkspaceOp = {
   workspaceId: string | null;
 };
 
-export const moveFeedToWorkspace: OpSpec<MoveFeedToWorkspaceOp> = {
+export const moveFeedToWorkspace: OpSpec<MoveFeedToWorkspaceOp, "workspace"> = {
   key: (op) => op.feedId,
   merge: (previous, next) => (previous.subscriptionId === next.subscriptionId ? next : null),
   applyLocally: async (tx, op) => {
@@ -51,4 +51,16 @@ export const moveFeedToWorkspace: OpSpec<MoveFeedToWorkspaceOp> = {
       }
     });
   },
+  afterSend: async (tx, op) => {
+    await tx.run("update feeds set synced_workspace_id = ? where id = ? and subscription_id = ?", [
+      op.workspaceId,
+      op.feedId,
+      op.subscriptionId,
+    ]);
+    return {};
+  },
+  sentTables: [],
+  undoByResponse: undoByRequest,
+  rejectedTables: ["workspaces", "feeds"],
+  rejectionNotice: "workspace",
 };

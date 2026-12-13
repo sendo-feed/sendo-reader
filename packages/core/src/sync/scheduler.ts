@@ -6,7 +6,7 @@ import {
 } from "../api/errors";
 import type { User } from "../models";
 import type { ReaderCore } from "../reader";
-import { isWorkspaceOperation } from "./ops";
+import { rejectionNoticeOf } from "./ops";
 
 /** 同期の様子。画面の「オフライン」「未送信 N 件」などの表示に使う */
 export interface SyncStatus {
@@ -119,8 +119,10 @@ export class SyncScheduler {
       this.#update({ error: "api_version", apiVersion: refusal });
       this.#waitAfterRefusal();
     });
+    // どの失敗として出すかは、操作の表（operations/ の rejectionNotice）で決める
     this.#offReject = core.onReject(({ op, error }) => {
-      if (isWorkspaceOperation(op)) {
+      const notice = rejectionNoticeOf(op);
+      if (notice === "workspace") {
         let workspaceError: SyncStatus["workspaceError"] = "rejected";
         if (error.code === "workspace_not_empty") workspaceError = "not_empty";
         if (error.code === "workspace_exists") workspaceError = "exists";
@@ -131,7 +133,7 @@ export class SyncScheduler {
         this.#update({ user: core.currentUser(), workspaceError });
         return;
       }
-      if (op.kind !== "setSavedPage") return;
+      if (notice !== "savedPage") return;
       const savedPageError = error.code === "saved_limit_reached" ? "limit" : "rejected";
       this.#update({ user: core.currentUser(), savedPageError });
     });

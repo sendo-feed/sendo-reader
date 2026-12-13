@@ -1,13 +1,14 @@
 import { ApiError } from "../../api/client";
 import { toSavedPage } from "../../api/sync-contract";
+import { putSavedPage, removeSavedPage } from "../../db/saved-pages";
 import type { SavedPage } from "../../models";
 import type { OpSpec } from "./spec";
-import { check, noLocalChange, nothingToUndo } from "./spec";
+import { check, noLocalChange, nothingToUndo, undoByRequest } from "./spec";
 
 /** あとで読むページを置く（page が null なら消す） */
 export type SetSavedPageOp = { kind: "setSavedPage"; id: string; page: SavedPage | null };
 
-export const setSavedPage: OpSpec<SetSavedPageOp> = {
+export const setSavedPage: OpSpec<SetSavedPageOp, "savedPage"> = {
   key: (op) => op.id,
   merge: null,
   // 操作キューの行を visible_saved_pages が読む。同期で届いた行は上書きしない。
@@ -28,4 +29,13 @@ export const setSavedPage: OpSpec<SetSavedPageOp> = {
     return { savedPage };
   },
   undo: nothingToUndo,
+  afterSend: async (tx, op, sent) => {
+    if (sent.savedPage === undefined) await removeSavedPage(tx, op.id);
+    else await putSavedPage(tx, sent.savedPage);
+    return {};
+  },
+  sentTables: ["savedPages"],
+  undoByResponse: undoByRequest,
+  rejectedTables: ["savedPages"],
+  rejectionNotice: "savedPage",
 };

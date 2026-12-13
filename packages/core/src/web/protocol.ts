@@ -20,6 +20,8 @@ import type { SyncStatus } from "../sync/scheduler";
  * 意味を変えたときに、1 つ上げる。上げないと、版の混ざったタブが黙って誤った動きをする。
  * 上げると、番号の違うタブどうしは、読み込み直すまでやり取りしない（「版が合わない」失敗を返す）。
  * ふつうの配備では上げない（版の混ざったタブも、そのまま使える）。
+ * READER_METHODS か WRITE_METHODS を変えて上げなければ、scripts/check-protocol-version.mjs で落ちる。上げたら、
+ * node scripts/check-protocol-version.mjs --write で記録（scripts/protocol-methods.json）を書き直す。
  */
 export const PROTOCOL_VERSION = 33;
 

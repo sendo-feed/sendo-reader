@@ -1,5 +1,5 @@
 import type { OpSpec } from "./spec";
-import { check } from "./spec";
+import { check, nothingAfterSend, undoByRequest } from "./spec";
 import { undoWorkspaceChange } from "./undo-workspace";
 
 /** ワークスペースを作る。ID はこの端末が決める */
@@ -10,7 +10,7 @@ export type CreateWorkspaceOp = {
   at: number;
 };
 
-export const createWorkspace: OpSpec<CreateWorkspaceOp> = {
+export const createWorkspace: OpSpec<CreateWorkspaceOp, "workspace"> = {
   key: (op) => op.workspaceId,
   merge: null,
   applyLocally: async (tx, op) => {
@@ -24,4 +24,9 @@ export const createWorkspace: OpSpec<CreateWorkspaceOp> = {
     return {};
   },
   undo: (op, context) => undoWorkspaceChange(op.workspaceId, context),
+  afterSend: nothingAfterSend,
+  sentTables: [],
+  undoByResponse: undoByRequest,
+  rejectedTables: ["workspaces", "feeds"],
+  rejectionNotice: "workspace",
 };

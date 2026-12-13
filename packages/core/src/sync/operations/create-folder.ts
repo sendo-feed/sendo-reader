@@ -1,11 +1,11 @@
 import { errorFromBody, type SendoApi } from "../../api/client";
 import type { OpSpec } from "./spec";
-import { check } from "./spec";
+import { check, nothingAfterSend, undoByRequest } from "./spec";
 
 /** フォルダを作る。ID は reader が決めた小文字の UUID（../ops.ts の FOLDER_ID_PATTERN） */
 export type CreateFolderOp = { kind: "createFolder"; folderId: string; name: string; at: number };
 
-export const createFolder: OpSpec<CreateFolderOp> = {
+export const createFolder: OpSpec<CreateFolderOp, null> = {
   key: (op) => op.folderId,
   merge: null,
   applyLocally: async (tx, op) => {
@@ -39,6 +39,11 @@ export const createFolder: OpSpec<CreateFolderOp> = {
       await tx.run("update feeds set folder_id = null where folder_id = ?", [op.folderId]);
     });
   },
+  afterSend: nothingAfterSend,
+  sentTables: [],
+  undoByResponse: undoByRequest,
+  rejectedTables: ["folders", "feeds", "articles"],
+  rejectionNotice: null,
 };
 
 async function findFolderByName(

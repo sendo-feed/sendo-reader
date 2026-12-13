@@ -1,6 +1,6 @@
 import { ApiError } from "../../api/client";
 import type { OpSpec } from "./spec";
-import { check, resync } from "./spec";
+import { check, nothingAfterSend, resync, undoByRequest } from "./spec";
 
 /** まとめて既読の範囲 */
 export type MarkReadScope = { all: true } | { feedId: string } | { folderId: string };
@@ -30,7 +30,7 @@ export type MarkReadOp = {
   at: number;
 };
 
-export const markRead: OpSpec<MarkReadOp> = {
+export const markRead: OpSpec<MarkReadOp, null> = {
   key: (op) =>
     "all" in op.scope ? "all" : "feedId" in op.scope ? op.scope.feedId : op.scope.folderId,
   merge: null,
@@ -66,6 +66,11 @@ export const markRead: OpSpec<MarkReadOp> = {
     return {};
   },
   undo: resync,
+  afterSend: nothingAfterSend,
+  sentTables: [],
+  undoByResponse: undoByRequest,
+  rejectedTables: ["folders", "feeds", "articles"],
+  rejectionNotice: null,
 };
 
 /** まとめて既読のカーソルを sendo が受け付けなかった */

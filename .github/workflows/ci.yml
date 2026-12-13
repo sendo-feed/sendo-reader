@@ -122,6 +122,11 @@ jobs:
       - name: Check reader facade
         run: node scripts/check-reader-facade.mjs
 
+      # 頼める処理の一覧（READER_METHODS、WRITE_METHODS）を変えたのに、PROTOCOL_VERSION を上げ忘れていないか
+      # （scripts/protocol-methods.json と比べる）。構文を読むのに typescript を使うので、依存を入れたこのジョブで動かす
+      - name: Check protocol version
+        run: node scripts/check-protocol-version.mjs
+
       # OpenAPI から生成した型と版を手で直していないか（写した openapi.json から作り直して比べる）
       - name: Check generated API types
         run: |
