@@ -3,6 +3,7 @@ import type { Database } from "../db/database";
 import { TABLES, type Table } from "../models";
 import { ACCOUNT_CHANGED, type TagCandidateAction, type TagCandidateResult } from "../online";
 import { DEFAULT_PREFETCH_CONTENTS, ReaderCore } from "../reader";
+import { WORKSPACE_KINDS } from "../sync/ops";
 import { SyncScheduler, type SyncStatus } from "../sync/scheduler";
 import { SyncUpdates, syncUpdatesUrl, type WebSocketLike } from "../sync/updates";
 import { openWebDatabase } from "./database";
@@ -24,6 +25,13 @@ import {
   type WorkerMessage,
   WRITE_METHODS,
 } from "./protocol";
+
+/**
+ * 書いたあとに、ワークスペースの失敗の知らせを消す書き込み。ワークスペースへの操作を積むメソッドは、名前を
+ * 操作の kind と同じにしている（sync/operations/table.ts）ので、操作の表から作る。kind が頼める処理の
+ * 名前にないと、型の検査で落ちる
+ */
+const WORKSPACE_METHODS: ReadonlySet<string> = WORKSPACE_KINDS satisfies ReadonlySet<ReaderMethod>;
 
 export interface ReaderWorkerOptions {
   /** DB の名前、代表を決めるロックの名前、タブの間のチャンネルの名前の元。既定は "sendo-reader" */
@@ -376,11 +384,7 @@ async function dispatch(
       if (WRITE_METHODS.has(method)) {
         leader.scheduler.requestSoon(
           method === "savePage" || method === "unsavePage",
-          method === "createWorkspace" ||
-            method === "renameWorkspace" ||
-            method === "setDefaultWorkspace" ||
-            method === "deleteWorkspace" ||
-            method === "moveFeedToWorkspace",
+          WORKSPACE_METHODS.has(method),
         );
       }
       if (SYNC_NOW_METHODS.has(method)) leader.scheduler.requestNow();

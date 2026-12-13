@@ -2,7 +2,7 @@ import { putSyncedSetting, removeSyncedSetting } from "../../db/synced-settings"
 import type { DeviceType, JsonValue, SettingItem } from "../../models";
 import { MAX_SETTINGS_PER_REQUEST } from "../../settings";
 import type { OpSpec } from "./spec";
-import { check } from "./spec";
+import { check, nothingAfterSend, undoByRequest } from "./spec";
 
 /**
  * 設定を置く ／ 消す（docs/decisions/settings.md）。同じ名前は、put と remove のどちらか一方に
@@ -15,7 +15,7 @@ export type SetSettingsOp = {
   remove: string[];
 };
 
-export const setSettings: OpSpec<SetSettingsOp> = {
+export const setSettings: OpSpec<SetSettingsOp, null> = {
   key: (op) => `settings:${op.deviceType}`,
   merge: (previous, next) => {
     if (previous.deviceType !== next.deviceType) return null;
@@ -72,4 +72,9 @@ export const setSettings: OpSpec<SetSettingsOp> = {
       }
     });
   },
+  afterSend: nothingAfterSend,
+  sentTables: [],
+  undoByResponse: undoByRequest,
+  rejectedTables: ["settings"],
+  rejectionNotice: null,
 };

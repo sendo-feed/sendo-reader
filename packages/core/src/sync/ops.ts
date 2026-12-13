@@ -1,23 +1,29 @@
 import type { ApiError, SendoApi } from "../api/client";
 import type { Executor } from "../db/database";
 import { getSetting, setSetting } from "../db/settings";
+import type { Table } from "../models";
 import type { MarkReadScope } from "./operations/mark-read";
-import { check, type SendResult } from "./operations/spec";
+import { type AfterSend, check, type RejectionNotice, type SendResult } from "./operations/spec";
 import { type Operation, specOf } from "./operations/table";
 
 /**
  * 手元にすぐ反映して、あとで sendo に送る操作の窓口（docs/decisions/local-first.md、sendo の sync.md）。
  *
- * 操作ごとの「鍵・まとめ方・手元への反映・送り方・戻し方」は operations/ の操作ごとのファイルにあり、
+ * 操作ごとの「鍵・まとめ方・手元への反映・送り方・戻し方・知らせる表」は operations/ の操作ごとのファイルにあり、
  * operations/table.ts の表で種類から引く（操作を足すときに直す場所も、そこの先頭のコメント）。ここは
- * 表を引いて呼ぶだけで、kind で分けない。ほかに、フォルダとベルの ID の付け替えなど、操作をまたぐ
+ * 表を引いて呼ぶだけで、kind で分けない。ほかに、フォルダの ID の付け替えなど、操作をまたぐ
  * 道具を持つ。積む・まとめる・送るのは queue.ts、差分同期（取り込み）は pull.ts。
  */
 export type { MarkReadScope } from "./operations/mark-read";
 export { dropWorkspaceReadOverlay } from "./operations/mark-workspace-read";
 export type { ArticleTagState } from "./operations/set-article-tag";
-export type { SendResult } from "./operations/spec";
-export { isWorkspaceOperation, type Operation, type WorkspaceOperation } from "./operations/table";
+export type { AfterSend, RejectionNotice, SendResult } from "./operations/spec";
+export {
+  isWorkspaceOperation,
+  type Operation,
+  WORKSPACE_KINDS,
+  type WorkspaceOperation,
+} from "./operations/table";
 
 /**
  * フォルダの ID の形（小文字の UUID）。手元で作るフォルダの ID は reader が決め、そのまま sendo に
@@ -97,6 +103,42 @@ export async function undo(
   await knownSpecOf(op).undo(op, { api, error, write, signal });
 }
 
+/**
+ * sendo が受け付けたあと、操作の行を消すのと同じトランザクションで手元に書く。
+ * 表にない kind は送れない（send が先に投げる）ので、ここには来ない
+ */
+export function afterSend(
+  tx: Executor,
+  op: Operation,
+  sent: SendResult,
+  pending: { id: number; rev: number },
+): Promise<AfterSend> {
+  return knownSpecOf(op).afterSend(tx, op, sent, pending);
+}
+
+/** sendo が受け付けたあとに、変わったと知らせる表 */
+export function sentTablesOf(op: Operation): readonly Table[] {
+  return knownSpecOf(op).sentTables;
+}
+
+/** 断られたとき、応答だけで手元を戻せるなら、戻す書き込み。戻せないなら null（undo を呼ぶ） */
+export function undoByResponse(
+  op: Operation,
+  error: ApiError,
+): ((tx: Executor) => Promise<void>) | null {
+  return knownSpecOf(op).undoByResponse(op, error);
+}
+
+/** 断られて戻したあとに、変わったと知らせる表 */
+export function rejectedTablesOf(op: Operation): readonly Table[] {
+  return knownSpecOf(op).rejectedTables;
+}
+
+/** 断られたことを、同期の様子のどの失敗として画面に出すか。出さないか、表にない kind なら null */
+export function rejectionNoticeOf(op: Operation): RejectionNotice | null {
+  return specOf(op)?.rejectionNotice ?? null;
+}
+
 /** 表にある kind の決まり。表にない kind なら、ApiError ではない失敗を投げる */
 function knownSpecOf<O extends Operation>(op: O) {
   const spec = specOf(op);
@@ -127,19 +169,6 @@ export async function remapFolderId(tx: Executor, from: string, to: string): Pro
     `update pending_ops set payload = json_set(payload, '$.scope.folderId', ?1),
        key = case key when ?2 then ?1 else key end
      where json_extract(payload, '$.scope.folderId') = ?2`,
-    [to, from],
-  );
-}
-
-/**
- * 付けたベルの ID が、sendo にあった同じ組のベルの ID と違った。まだ送っていない外す操作が、
- * sendo のベルを外すように付け替える（付けている間に外すと、外す操作は手元で決めた ID を持つ）
- */
-export async function remapBellId(tx: Executor, from: string, to: string): Promise<void> {
-  if (from === to) return;
-  await tx.run(
-    `update pending_ops set payload = json_set(payload, '$.bellId', ?1)
-     where kind = 'setBell' and json_extract(payload, '$.bellId') = ?2`,
     [to, from],
   );
 }

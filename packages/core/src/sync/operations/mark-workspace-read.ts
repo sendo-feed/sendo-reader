@@ -1,7 +1,7 @@
 import type { Executor } from "../../db/database";
 import { MAX_MARK_READ_IDS } from "./mark-read";
 import type { OpSpec } from "./spec";
-import { check } from "./spec";
+import { check, undoByRequest } from "./spec";
 
 /** ワークスペースの記事をまとめて既読にする */
 export type MarkWorkspaceReadOp = {
@@ -18,7 +18,7 @@ export type MarkWorkspaceReadOp = {
   at: number;
 };
 
-export const markWorkspaceRead: OpSpec<MarkWorkspaceReadOp> = {
+export const markWorkspaceRead: OpSpec<MarkWorkspaceReadOp, null> = {
   key: () => "workspaces",
   merge: null,
   applyLocally: async (tx, op) => {
@@ -53,6 +53,25 @@ export const markWorkspaceRead: OpSpec<MarkWorkspaceReadOp> = {
       await dropWorkspaceReadOverlay(tx, op);
     });
   },
+  // 送ったあとも、同期が sendo の確定した状態を受け取るまで、行を残して手元の表示を保つ
+  // （../queue.ts の reconcilePendingMarkRead が消す）。sendo でも既読だった記事は外す
+  afterSend: async (tx, op, _sent, pending) => {
+    const serverRead = new Set(op.serverReadArticleIds);
+    await tx.run("update pending_ops set payload = ? where id = ? and rev = ?", [
+      JSON.stringify({
+        ...op,
+        articleIds: op.articleIds.filter((articleId) => !serverRead.has(articleId)),
+        acknowledged: true,
+      }),
+      pending.id,
+      pending.rev,
+    ]);
+    return { keptRow: true };
+  },
+  sentTables: [],
+  undoByResponse: undoByRequest,
+  rejectedTables: ["folders", "feeds", "articles"],
+  rejectionNotice: null,
 };
 
 /** 同期が Sendo の確定状態を受け取れるよう、送信を終えた操作の分だけ楽観表示を外す。 */

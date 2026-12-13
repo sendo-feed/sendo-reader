@@ -1,6 +1,7 @@
 import { toArticleTag } from "../../api/sync-contract";
+import { putArticleTag, removeManualArticleTag } from "../../db/tags";
 import type { OpSpec } from "./spec";
-import { check, noLocalChange, nothingToUndo } from "./spec";
+import { check, noLocalChange, nothingToUndo, undoByRequest } from "./spec";
 
 /** 記事のタグへの手の操作。on／off は手で付ける／外す、auto は手直しを取り消す */
 export type ArticleTagState = "on" | "off" | "auto";
@@ -17,7 +18,7 @@ export type SetArticleTagOp = {
   state: ArticleTagState;
 };
 
-export const setArticleTag: OpSpec<SetArticleTagOp> = {
+export const setArticleTag: OpSpec<SetArticleTagOp, null> = {
   key: (op) => `${op.articleId} ${op.tagId}`,
   // 次が手の付け外し（PUT で状態をそのまま送る）なら、次だけにまとめてよい。
   // 次が取り消しならまとめない。付けてから取り消したのを取り消すだけにすると、sendo に自動で
@@ -43,4 +44,16 @@ export const setArticleTag: OpSpec<SetArticleTagOp> = {
     return { articleTag: toArticleTag(data?.articleTag) };
   },
   undo: nothingToUndo,
+  // 操作を外すと重ねるものがなくなるので、次の同期を待たずに、手元の行を sendo の状態にする
+  // （docs/decisions/tags.md の 3）。取り消しの応答には中身がないので、手で付け外しした行だけを消す
+  // （自動の行は、送る前に届いた sendo の今の状態）
+  afterSend: async (tx, op, sent) => {
+    if (sent.articleTag !== undefined) await putArticleTag(tx, sent.articleTag);
+    else await removeManualArticleTag(tx, op.articleId, op.tagId);
+    return {};
+  },
+  sentTables: ["tags"],
+  undoByResponse: undoByRequest,
+  rejectedTables: ["tags"],
+  rejectionNotice: null,
 };

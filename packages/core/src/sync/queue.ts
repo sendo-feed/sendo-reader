@@ -1,22 +1,20 @@
 import { ApiError, type SendoApi } from "../api/client";
-import { putBell, removeBell } from "../db/bells";
 import type { Database, Executor } from "../db/database";
-import { putSavedPage, removeSavedPage } from "../db/saved-pages";
-import { putArticleTag, removeManualArticleTag } from "../db/tags";
-import { putWorkspaceDefault } from "../db/workspaces";
 import type { Table } from "../models";
 import {
+  afterSend,
   applyLocally,
   dropWorkspaceReadOverlay,
   isRetryable,
-  isWorkspaceOperation,
   keyOf,
   merge,
   type Operation,
-  remapBellId,
+  rejectedTablesOf,
   remapFolderId,
   send,
+  sentTablesOf,
   undo,
+  undoByResponse,
 } from "./ops";
 import type { SyncPage } from "./page";
 
@@ -25,8 +23,9 @@ import type { SyncPage } from "./page";
  *
  * 操作は、手元の DB への反映と一緒に、同じトランザクションで積む。送るのは積んだ順に 1 つずつで、
  * 届かない・版が合わないと断られたなどならそこで止め、次の同期でその操作からやり直す（順番を入れ替えない）。ここは積む・まとめる・
- * 送るを受け持ち、操作ごとの手元への反映・送り方・戻し方は operations/ の操作ごとのファイル（窓口は
- * ops.ts）。送っていない操作は、同期で届いた行の上に重ね直す。
+ * 送るを受け持ち、操作ごとの手元への反映・送り方・送ったあとに書くこと・戻し方・知らせる表は operations/ の
+ * 操作ごとのファイル（窓口は ops.ts。ここで kind を見て分けない）。送っていない操作は、同期で届いた行の上に
+ * 重ね直す。
  */
 
 interface PendingRow {
@@ -261,62 +260,15 @@ export async function push(
       const workspacesChanged = await db.transaction(async (tx) => {
         // 送っている間にログアウトしていたら、手元には書かない
         signal.throwIfAborted();
-        let visibleWorkspaceRemoved = false;
-        if (op.kind === "setSavedPage") {
-          if (sent.savedPage === undefined) await removeSavedPage(tx, op.id);
-          else await putSavedPage(tx, sent.savedPage);
-        }
-        if (op.kind === "setBell") {
-          if (sent.bell === undefined) await removeBell(tx, op.bellId);
-          else {
-            await putBell(tx, sent.bell);
-            await remapBellId(tx, op.bellId, sent.bell.id);
-          }
-        }
-        if (op.kind === "setArticleTag") {
-          // 操作を外すと重ねるものがなくなるので、次の同期を待たずに、手元の行を sendo の状態に
-          // する（docs/decisions/tags.md の 3）。取り消しの応答には中身がないので、手で付け外しした
-          // 行だけを消す（自動の行は、送る前に届いた sendo の今の状態）
-          if (sent.articleTag !== undefined) await putArticleTag(tx, sent.articleTag);
-          else await removeManualArticleTag(tx, op.articleId, op.tagId);
-        }
-        if (op.kind === "deleteWorkspace") {
-          const [removed] = await tx.all<{ deleted_locally: number }>(
-            "delete from workspaces where id = ? returning deleted_locally",
-            [op.workspaceId],
-          );
-          visibleWorkspaceRemoved = removed?.deleted_locally === 0;
-        }
-        if (op.kind === "setDefaultWorkspace") await putWorkspaceDefault(tx, op.workspaceId);
-        if (op.kind === "moveFeedToWorkspace") {
-          await tx.run(
-            "update feeds set synced_workspace_id = ? where id = ? and subscription_id = ?",
-            [op.workspaceId, op.feedId, op.subscriptionId],
-          );
-        }
-        if (op.kind === "markWorkspaceRead") {
-          const serverRead = new Set(op.serverReadArticleIds);
-          await tx.run("update pending_ops set payload = ? where id = ? and rev = ?", [
-            JSON.stringify({
-              ...op,
-              articleIds: op.articleIds.filter((articleId) => !serverRead.has(articleId)),
-              acknowledged: true,
-            }),
-            next.id,
-            next.rev,
-          ]);
-        } else {
-          await complete(tx, next.id, next.rev);
-        }
+        const after = await afterSend(tx, op, sent, { id: next.id, rev: next.rev });
+        const visibleWorkspaceRemoved = after.workspacesChanged === true;
+        if (after.keptRow !== true) await complete(tx, next.id, next.rev);
         if (sent.remap === undefined) return visibleWorkspaceRemoved;
         await remapFolderId(tx, sent.remap.from, sent.remap.to);
         return (await reapplyPending(tx)) || visibleWorkspaceRemoved;
       });
       result.sent += 1;
-      const changed = new Set<Table>();
-      if (op.kind === "setSavedPage") changed.add("savedPages");
-      if (op.kind === "setBell") changed.add("bells");
-      if (op.kind === "setArticleTag") changed.add("tags");
+      const changed = new Set<Table>(sentTablesOf(op));
       if (workspacesChanged) changed.add("workspaces");
       if (sent.remap !== undefined) {
         result.remapped.push(sent.remap);
@@ -340,12 +292,9 @@ export async function push(
       // やり直しても変わらない。ただし、送っている間に同じものへの操作がまとめられていたら
       // （rev が変わっていたら）、まとめた新しい操作を送り直す（戻さない、捨てない）
       if ((await currentRev(db, next.id)) !== next.rev) continue;
-      const rejectedProtectedDeletion =
-        op.kind === "deleteWorkspace" &&
-        (error.code === "workspace_is_default" || error.code === "workspace_not_empty");
-      const rejectedDefaultChange = op.kind === "setDefaultWorkspace";
-      // デフォルトの拒否は応答だけで戻せる。取り直しに失敗しても拒否済みの操作は再送しない。
-      if (!rejectedProtectedDeletion && !rejectedDefaultChange) {
+      // 応答だけで戻せるものは、行を消すのと同じトランザクションで戻す（読み直しに失敗しても再送しない）
+      const undoInTransaction = undoByResponse(op, error);
+      if (undoInTransaction === null) {
         await undo(
           api,
           op,
@@ -360,32 +309,13 @@ export async function push(
       }
       const workspacesChanged = await db.transaction(async (tx) => {
         signal.throwIfAborted();
-        if (rejectedProtectedDeletion && error.code === "workspace_is_default") {
-          await putWorkspaceDefault(tx, op.workspaceId);
-        }
-        if (rejectedDefaultChange && error.kind === "not_found") {
-          await tx.run("delete from workspaces where id = ?", [op.workspaceId]);
-        }
+        await undoInTransaction?.(tx);
         // 戻している間にまとめられたら残す（次の同期で、重ね直してから送る）
         await complete(tx, next.id, next.rev);
         // 戻したところに、残りの操作を重ね直す（このあと届かなくても、手元は最新の操作のまま）
         return reapplyPending(tx);
       });
-      const changed = new Set<Table>(
-        op.kind === "recordArticleOpens" || op.kind === "recordActivity"
-          ? []
-          : op.kind === "setSavedPage"
-            ? ["savedPages"]
-            : op.kind === "setBell"
-              ? ["bells"]
-              : op.kind === "setArticleTag"
-                ? ["tags"]
-                : op.kind === "setSettings"
-                  ? ["settings"]
-                  : isWorkspaceOperation(op)
-                    ? ["workspaces", "feeds"]
-                    : ["folders", "feeds", "articles"],
-      );
+      const changed = new Set<Table>(rejectedTablesOf(op));
       if (workspacesChanged) changed.add("workspaces");
       if (changed.size > 0) options.onChange?.(changed);
       const rejection = { op, error };

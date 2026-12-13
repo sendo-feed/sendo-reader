@@ -1,8 +1,10 @@
 import { ApiError } from "../../api/client";
 import { toBell } from "../../api/sync-contract";
 import type { BellTarget } from "../../bells";
+import { putBell, removeBell } from "../../db/bells";
+import type { Executor } from "../../db/database";
 import type { OpSpec } from "./spec";
-import { check, noLocalChange, nothingToUndo } from "./spec";
+import { check, noLocalChange, nothingToUndo, undoByRequest } from "./spec";
 
 /**
  * ベルを付ける ／ 外す（sendo の docs/decisions/notifications.md の 1〜7）。ベルは購読と言葉の組で、
@@ -12,7 +14,7 @@ import { check, noLocalChange, nothingToUndo } from "./spec";
  */
 export type SetBellOp = { kind: "setBell"; bellId: string; on: boolean; at: number } & BellTarget;
 
-export const setBell: OpSpec<SetBellOp> = {
+export const setBell: OpSpec<SetBellOp, null> = {
   // 購読と言葉の組。購読だけの組はフィードの ID（前の版の setFeedBell と同じ鍵）
   key: (op) => `${op.feedId ?? ""}${op.words === null ? "" : ` ${op.words.matchKey}`}`,
   // まとめない。付けてすぐ外したのを外すだけにすると、ほかの端末が同じ組に付けた、まだ取り込んで
@@ -44,4 +46,29 @@ export const setBell: OpSpec<SetBellOp> = {
     return {};
   },
   undo: nothingToUndo,
+  afterSend: async (tx, op, sent) => {
+    if (sent.bell === undefined) await removeBell(tx, op.bellId);
+    else {
+      await putBell(tx, sent.bell);
+      await remapBellId(tx, op.bellId, sent.bell.id);
+    }
+    return {};
+  },
+  sentTables: ["bells"],
+  undoByResponse: undoByRequest,
+  rejectedTables: ["bells"],
+  rejectionNotice: null,
 };
+
+/**
+ * 付けたベルの ID が、sendo にあった同じ組のベルの ID と違った。まだ送っていない外す操作が、
+ * sendo のベルを外すように付け替える（付けている間に外すと、外す操作は手元で決めた ID を持つ）
+ */
+async function remapBellId(tx: Executor, from: string, to: string): Promise<void> {
+  if (from === to) return;
+  await tx.run(
+    `update pending_ops set payload = json_set(payload, '$.bellId', ?1)
+     where kind = 'setBell' and json_extract(payload, '$.bellId') = ?2`,
+    [to, from],
+  );
+}

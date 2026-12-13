@@ -1,10 +1,10 @@
 import type { OpSpec } from "./spec";
-import { check } from "./spec";
+import { check, nothingAfterSend, undoByRequest } from "./spec";
 
 /** フォルダの名前を変える */
 export type RenameFolderOp = { kind: "renameFolder"; folderId: string; name: string };
 
-export const renameFolder: OpSpec<RenameFolderOp> = {
+export const renameFolder: OpSpec<RenameFolderOp, null> = {
   key: (op) => op.folderId,
   merge: (previous, next) => (previous.folderId === next.folderId ? next : null),
   applyLocally: async (tx, op) => {
@@ -33,4 +33,9 @@ export const renameFolder: OpSpec<RenameFolderOp> = {
       }
     });
   },
+  afterSend: nothingAfterSend,
+  sentTables: [],
+  undoByResponse: undoByRequest,
+  rejectedTables: ["folders", "feeds", "articles"],
+  rejectionNotice: null,
 };

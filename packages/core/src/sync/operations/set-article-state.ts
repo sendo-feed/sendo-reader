@@ -1,5 +1,5 @@
 import type { OpSpec } from "./spec";
-import { check, resync } from "./spec";
+import { check, nothingAfterSend, resync, undoByRequest } from "./spec";
 
 /** 記事の既読・スターを変える */
 export type SetArticleStateOp = {
@@ -10,7 +10,7 @@ export type SetArticleStateOp = {
   at: number;
 };
 
-export const setArticleState: OpSpec<SetArticleStateOp> = {
+export const setArticleState: OpSpec<SetArticleStateOp, null> = {
   key: (op) => op.articleId,
   merge: (previous, next) => {
     if (previous.articleId !== next.articleId) return null;
@@ -53,4 +53,9 @@ export const setArticleState: OpSpec<SetArticleStateOp> = {
     }
     await resync(op, context);
   },
+  afterSend: nothingAfterSend,
+  sentTables: [],
+  undoByResponse: undoByRequest,
+  rejectedTables: ["folders", "feeds", "articles"],
+  rejectionNotice: null,
 };

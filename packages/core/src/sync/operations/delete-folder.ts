@@ -1,11 +1,11 @@
 import { ApiError } from "../../api/client";
 import type { OpSpec } from "./spec";
-import { check, resync } from "./spec";
+import { check, nothingAfterSend, resync, undoByRequest } from "./spec";
 
 /** フォルダを消す。入っていたフィードはフォルダなしになる */
 export type DeleteFolderOp = { kind: "deleteFolder"; folderId: string };
 
-export const deleteFolder: OpSpec<DeleteFolderOp> = {
+export const deleteFolder: OpSpec<DeleteFolderOp, null> = {
   key: (op) => op.folderId,
   merge: null,
   applyLocally: async (tx, op) => {
@@ -22,4 +22,9 @@ export const deleteFolder: OpSpec<DeleteFolderOp> = {
     return {};
   },
   undo: resync,
+  afterSend: nothingAfterSend,
+  sentTables: [],
+  undoByResponse: undoByRequest,
+  rejectedTables: ["folders", "feeds", "articles"],
+  rejectionNotice: null,
 };

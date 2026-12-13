@@ -1,6 +1,6 @@
 import { MAX_ACTIVITY_EVENTS } from "./record-activity";
 import type { OpSpec } from "./spec";
-import { check, noLocalChange, nothingToUndo } from "./spec";
+import { check, noLocalChange, nothingAfterSend, nothingToUndo, undoByRequest } from "./spec";
 
 interface ArticleOpenEvent {
   id: string;
@@ -11,7 +11,7 @@ interface ArticleOpenEvent {
 /** 前の版で積んだ開封の記録。sendo は受けても記録しない。手元に残っていれば送って捨てる */
 export type RecordArticleOpensOp = { kind: "recordArticleOpens"; events: ArticleOpenEvent[] };
 
-export const recordArticleOpens: OpSpec<RecordArticleOpensOp> = {
+export const recordArticleOpens: OpSpec<RecordArticleOpensOp, null> = {
   key: () => "articleOpens",
   merge: (previous, next) => {
     const events = [...previous.events];
@@ -30,4 +30,9 @@ export const recordArticleOpens: OpSpec<RecordArticleOpensOp> = {
     return {};
   },
   undo: nothingToUndo,
+  afterSend: nothingAfterSend,
+  sentTables: [],
+  undoByResponse: undoByRequest,
+  rejectedTables: [],
+  rejectionNotice: null,
 };

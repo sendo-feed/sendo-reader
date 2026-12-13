@@ -1,5 +1,5 @@
 import type { OpSpec } from "./spec";
-import { check, noLocalChange, nothingToUndo } from "./spec";
+import { check, noLocalChange, nothingAfterSend, nothingToUndo, undoByRequest } from "./spec";
 
 /** 1 つの操作にまとめる閲覧の記録の数（前の版の開封の記録と同じ） */
 export const MAX_ACTIVITY_EVENTS = 50;
@@ -32,7 +32,7 @@ export type ActivityEvent = ArticleViewEvent | LinkOpenedEvent;
  */
 export type RecordActivityOp = { kind: "recordActivity"; events: ActivityEvent[] };
 
-export const recordActivity: OpSpec<RecordActivityOp> = {
+export const recordActivity: OpSpec<RecordActivityOp, null> = {
   key: () => "activity",
   merge: (previous, next) => {
     const events = mergeActivityEvents(previous.events, next.events);
@@ -44,6 +44,11 @@ export const recordActivity: OpSpec<RecordActivityOp> = {
     return {};
   },
   undo: nothingToUndo,
+  afterSend: nothingAfterSend,
+  sentTables: [],
+  undoByResponse: undoByRequest,
+  rejectedTables: [],
+  rejectionNotice: null,
 };
 
 /**

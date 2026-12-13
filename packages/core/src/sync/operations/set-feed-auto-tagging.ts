@@ -1,5 +1,5 @@
 import type { OpSpec } from "./spec";
-import { check } from "./spec";
+import { check, nothingAfterSend, undoByRequest } from "./spec";
 import { undoFeedChange } from "./undo-feed";
 
 /**
@@ -12,7 +12,7 @@ export type SetFeedAutoTaggingOp = {
   autoTagging: boolean;
 };
 
-export const setFeedAutoTagging: OpSpec<SetFeedAutoTaggingOp> = {
+export const setFeedAutoTagging: OpSpec<SetFeedAutoTaggingOp, null> = {
   key: (op) => op.feedId,
   merge: (previous, next) => (previous.feedId === next.feedId ? next : null),
   applyLocally: async (tx, op) => {
@@ -35,4 +35,9 @@ export const setFeedAutoTagging: OpSpec<SetFeedAutoTaggingOp> = {
     undoFeedChange(op.feedId, context, (tx, feed) =>
       tx.run("update feeds set auto_tagging = ? where id = ?", [feed.autoTagging ? 1 : 0, feed.id]),
     ),
+  afterSend: nothingAfterSend,
+  sentTables: [],
+  undoByResponse: undoByRequest,
+  rejectedTables: ["folders", "feeds", "articles"],
+  rejectionNotice: null,
 };
