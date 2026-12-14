@@ -24,8 +24,8 @@ function summaryRequests(requests: readonly string[]): string[] {
   return requests.filter((request) => request.startsWith("GET /activity/summary"));
 }
 
-async function withRecords() {
-  const context = await setup();
+async function withRecords(options: Parameters<typeof setup>[0] = {}) {
+  const context = await setup(options);
   const { server, core } = context;
   const news = server.subscribe({ url: "https://news.example/feed", title: "News" });
   const blog = server.subscribe({ url: "https://blog.example/feed", title: "Blog" });
@@ -251,24 +251,53 @@ describe("summarizeReading", () => {
   });
 
   test("3 回のうち 1 回の答えが届いたあとで替わっても、A と B の答えを混ぜて返さない", async () => {
-    const { server, core } = await withRecords();
+    const seen: { firstBody: { articles: unknown[] } | null } = { firstBody: null };
+    let release!: () => void;
+    const firstServed = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     let summaries = 0;
-    let switched = false;
-    server.onRequest = async (path) => {
-      if (path !== "GET /activity/summary") return;
-      summaries += 1;
-      if (summaries === 1) return;
-      // 1 回目（A のクッキー）の答えを返し終えてから、B に替わる
-      await new Promise((resolve) => setTimeout(resolve, 0));
-      if (!switched) {
-        switched = true;
+    const { core } = await withRecords({
+      wrapFetch: (server) => async (input, init) => {
+        const url = new URL(input instanceof Request ? input.url : String(input));
+        if (!url.pathname.endsWith("/activity/summary")) return server.fetch(input, init);
+        summaries += 1;
+        if (summaries > 1) {
+          // 2・3 回目は、1 回目の答えが A として返ってから送る
+          await firstServed;
+          return server.fetch(input, init);
+        }
+        const response = await server.fetch(input, init);
+        seen.firstBody = await response.clone().json();
+        // 別のタブで、B としてログインし直した
         server.signInAs(USER_B);
-      }
-    };
+        release();
+        return response;
+      },
+    });
     const error = await core.summarizeReading("user-1", TODAY).catch((e: unknown) => e);
-    expect(switched).toBe(true);
+    expect(summaries).toBe(3);
+    // 1 回目は A の記録で答えられていた
+    expect(seen.firstBody?.articles.length).toBeGreaterThan(0);
     expect(error).toMatchObject({ kind: "unauthorized", code: ACCOUNT_CHANGED });
     expect(core.currentUser()?.id).toBe(USER_B.id);
+  });
+
+  test("読み終えたあとの /me を待っている間にログアウトしたら、答えを返さない", async () => {
+    const { server, core } = await withRecords();
+    let summaries = 0;
+    let signingOut: Promise<void> | null = null;
+    server.onRequest = async (path) => {
+      if (path === "GET /activity/summary") summaries += 1;
+      if (path === "GET /me" && summaries === 3 && signingOut === null) {
+        signingOut = core.signOut();
+      }
+    };
+    await expect(core.summarizeReading("user-1", TODAY)).rejects.toMatchObject({
+      code: ACCOUNT_CHANGED,
+    });
+    await signingOut;
+    expect(core.currentUser()).toBeNull();
   });
 
   test("読み終えたあとの /me が届かなければ、届かない失敗にして答えを返さない（手元のユーザーは残す）", async () => {

@@ -5,8 +5,9 @@
  *
  * どれも、画面が押した（読み始めた）ときの手元のユーザー（userId）として頼み、送る前に sendo のセッションのユーザー
  * を確かめる（docs/decisions/local-first.md の 6）。途中で手元の DB を消した（ログアウト、ユーザーの切り替え）か、
- * 手元のユーザーが替わったら、code が account_changed の失敗にする。Dashboard の読み出しは、読み終えたあとにも
- * もう一度確かめる（docs/decisions/dashboard.md の 2）。
+ * 手元のユーザーが替わったら、code が account_changed の失敗にする。Reading の集計は、読み終えたあとにも
+ * もう一度確かめる（docs/decisions/dashboard.md の 2 の「ユーザーが替わったと分かる前に始めた読み込みの答えは
+ * 使わない」）。
  *
  * 入れ物（./context.ts）の決まりに従う。ユーザーとセッションは覚えず、使うたびに ctx から読む。
  */
@@ -161,7 +162,8 @@ export class SendoRequests {
    * - 読み終えたら、返す前にもう一度 sendo のセッションのユーザーを確かめる。読む前の確かめから 3 回が届く
    *   までの間に、別のタブで別のユーザーにログインし直されると、クッキーはその人のものになり、別の人の集計か、
    *   2 人の答えが混ざったものが返る。違えば答えを捨て、読む前と同じく手元を消してそのユーザーに替える。
-   *   確かめが届かなければ、その失敗（ApiError の network など）で投げ、答えは返さない
+   *   確かめが届かなければ、その失敗（ApiError の network など）で投げ、答えは返さない。確かめは 2 回なので、
+   *   その間に B に替わって A に戻った（3 回が B として答えられた）ときは見分けられない
    *
    * ユーザーが替わったときは、どれも code が account_changed の ApiError（unauthorized）で投げる。手元には
    * 書かず、積んである操作とも関わらないので、同期の列には並ばない
@@ -176,14 +178,12 @@ export class SendoRequests {
 
   /**
    * 利用者の健全性の指標の今の判定を sendo から読む（Dashboard の Issues のタブ。
-   * docs/decisions/dashboard-issues.md の 8）。手元には置かない。読む前と読み終えたあとの確かめと、ユーザーが
-   * 替わったときの扱いは summarizeReading と同じ（どれも code が account_changed の ApiError（unauthorized）で
-   * 投げる）
+   * docs/decisions/dashboard-issues.md の 8）。手元には置かない。読む前の確かめと、ユーザーが替わったときの扱いは
+   * summarizeReading と同じ（どれも code が account_changed の ApiError（unauthorized）で投げる）。読み終えたあとの
+   * 確かめ直しはしない
    */
   checkUserHealth(userId: string, query: UserHealthQuery): Promise<UserHealth> {
-    return this.#readForUser(userId, (session) => readUserHealth(this.#ctx.api, query, session), {
-      recheck: true,
-    });
+    return this.#readForUser(userId, (session) => readUserHealth(this.#ctx.api, query, session));
   }
 
   /**
@@ -193,7 +193,7 @@ export class SendoRequests {
    * 替わったら、答えを返さない。
    *
    * recheck なら、読み終えたあとにもう一度 sendo のセッションのユーザーを確かめ、違えば答えを捨てて手元をそのユーザー
-   * に替える（読むだけのもの。送って書いたもの（タグを作る、候補に戻す）は、書いたあとに確かめても取り消せないので
+   * に替える（Reading の集計。送って書いたもの（タグを作る、候補に戻す）は、書いたあとに確かめても取り消せないので
    * 確かめ直さない）
    */
   async #readForUser<T>(

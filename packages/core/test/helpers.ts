@@ -19,6 +19,8 @@ export async function setup(
     onDataCleared?: (reason: DataClearReason) => Promise<void>;
     /** 同期のあとに先読みを頼む数（本番の Web は DEFAULT_PREFETCH_CONTENTS）。既定は 0 */
     prefetchContents?: number;
+    /** core が sendo に送る fetch を包む（偽の sendo の答えが core に返る時機をテストから見るとき）。既定は包まない */
+    wrapFetch?: (server: FakeSendo) => typeof fetch;
   } = {},
 ) {
   const server = new FakeSendo();
@@ -26,7 +28,7 @@ export async function setup(
   const core = await ReaderCore.open({
     db,
     baseUrl: "https://sendo.test/api/v1",
-    fetch: server.fetch,
+    fetch: options.wrapFetch?.(server) ?? server.fetch,
     now: () => server.now,
     ...(options.onDataCleared === undefined ? {} : { onDataCleared: options.onDataCleared }),
     ...(options.prefetchContents === undefined
