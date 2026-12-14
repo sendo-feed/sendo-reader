@@ -18,8 +18,8 @@ import { toSafeHttpUrl } from "./url";
  * なら受ける。
  *
  * 切り口ごとの 3 回を 1 つの読み込みにし、失敗が混ざったら 401、400、届かないの順で 1 つを返す。
- * 画面は ReaderCore の summarizeReading で読み、読む前に /me で同じユーザーかを確かめる（違えば手元を消して
- * そのユーザーに替え、code が account_changed の失敗にする。ワーカーはそのあと同期を頼む）。購読の所属を
+ * 画面は ReaderCore の summarizeReading で読み、読む前と読み終えたあとに /me で同じユーザーかを確かめる（違えば
+ * 答えを捨て、手元を消してそのユーザーに替え、code が account_changed の失敗にする。ワーカーはそのあと同期を頼む）。購読の所属を
  * 変える操作（moveFeedToWorkspace、unsubscribe）が操作キューに残っているかは hasPendingScopeChanges。
  */
 

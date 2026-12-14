@@ -16,7 +16,7 @@ import { type GetBody, shapeChecks, type Unchecked, unchecked } from "./api/shap
  * 受ける。説明の文は、System の画面の今の判定と同じに受ける（500 文字で切り、空や空白だけ、ほかの型は null）。
  * 時刻はミリ秒の数にする。知らない項目は無視する
  *
- * 画面は ReaderCore の checkUserHealth で読み、読む前の /me の確かめは summarizeReading と同じ。
+ * 画面は ReaderCore の checkUserHealth で読み、読む前と読み終えたあとの /me の確かめは summarizeReading と同じ。
  */
 
 /** 読む範囲 */

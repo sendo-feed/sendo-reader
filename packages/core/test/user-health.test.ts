@@ -184,6 +184,38 @@ describe("checkUserHealth", () => {
     expect(server.requests).toEqual([]);
   });
 
+  test("読んでいる間に sendo のセッションが別のユーザーに替わったら、答えを捨てて手元をそのユーザーに替える", async () => {
+    const { server, core } = await setup();
+    server.onRequest = async (path) => {
+      if (path === "GET /health" && server.onRequest !== null) {
+        server.onRequest = null;
+        server.signInAs(USER_B);
+      }
+    };
+    server.requests.length = 0;
+    const error = await core.checkUserHealth("user-1", {}).catch((e: unknown) => e);
+    expect(error).toMatchObject({ kind: "unauthorized", code: ACCOUNT_CHANGED });
+    expect(healthRequests(server.requests)).toHaveLength(1);
+    expect(server.requests.at(-1)).toBe("GET /me");
+    expect(core.currentUser()?.id).toBe(USER_B.id);
+  });
+
+  test("ユーザーが替わらなければ、読み終えたあとにもう一度 /me を確かめて返し、その /me が届かなければ答えを返さない", async () => {
+    const { server, core } = await setup();
+    server.requests.length = 0;
+    await core.checkUserHealth("user-1", {});
+    expect(server.requests.filter((request) => request === "GET /me")).toHaveLength(2);
+    expect(server.requests.at(-1)).toBe("GET /me");
+
+    let read = false;
+    server.onRequest = async (path) => {
+      if (path === "GET /health") read = true;
+      if (path === "GET /me" && read) throw new TypeError("offline");
+    };
+    await expect(core.checkUserHealth("user-1", {})).rejects.toMatchObject({ kind: "network" });
+    expect(core.currentUser()?.id).toBe("user-1");
+  });
+
   test("読んでいる途中でログアウトしたら、答えを返さない", async () => {
     const { server, core } = await setup();
     let signingOut: Promise<void> | null = null;
