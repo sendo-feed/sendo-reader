@@ -475,7 +475,7 @@ function resolveHandler(source: string, handler: string): string | null {
   const name = handler.match(/^(?:this\s*\.\s*)?#?([A-Za-z_$][\w$]*)$/)?.[1];
   if (name === undefined) return handler;
   const definitions = [
-    new RegExp(String.raw`\bfunction\s+${name}\s*\(`),
+    new RegExp(String.raw`\bfunction\s+${name}\s*(?=\()`),
     new RegExp(
       String.raw`(?:^|[\s;{])#?${name}\s*(?::[^=\n]*)?=\s*(?:async\s+)?(?:function\b[^(]*)?(?=\(|[A-Za-z_$][\w$]*\s*=>)`,
       "m",
@@ -621,6 +621,9 @@ describe("窓全体で受けたキーを、表のほかで読まない", () => {
     'window.addEventListener(\n  "keydown",\n  (e) => {\n    if (e.key === "b") toggle();\n  },\n);',
     'on(\n  window,\n  "keydown",\n  (event) =>\n    event.key === "b" && toggle(),\n);',
     'window.onkeydown =\n  (e) => e.key === "b" && toggle();',
+    // 名前付きの関数とクラスの手続きで、引数を分割代入で受ける形
+    '<svelte:window onkeydown={onKey} />\nfunction onKey({ key }: KeyboardEvent) { if (key === "b") toggle(); }',
+    'class C { onKey({ code }: KeyboardEvent) { if (code === "KeyB") t(); }\n  connect() { window.addEventListener("keydown", (e) => this.onKey(e)); } }',
     // 同じファイルのほかの catch (e) があっても
     'window.addEventListener("keydown", (e: KeyboardEvent) => { if (e.key === "b") toggle(); });\ntry { save(); } catch (e) { report(e); }',
     // コントローラーのクラスの欄に置いた処理
