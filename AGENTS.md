@@ -57,7 +57,7 @@ Sendo の公式リーダー。`packages/core`（同期エンジン）と `apps/w
   - `apps/web/x-embed/`：埋め込みの隔離フレームのページ（docs/decisions/embeds.md）
   - `apps/web/security-headers.ts`：CSP などのヘッダー（dev・preview と本番）
   - 読み込み直すと消えるものを出す画面は、パスなら `apps/web/src/lib/reload-paths.ts` の `canReloadPage` に足し、窓などは出している間 `reloadGuard.hold()` で印を付ける
-  - 指の動き（スワイプなど）のしきい値と判定は `apps/web/src/lib/gestures.ts` に書く（部品に書くと検査で落ちる）
+  - 指の動き（スワイプなど）のしきい値と判定は `apps/web/src/lib/gestures.ts` に書く（ほかに書くと検査で落ちる）
   - 開いたときや操作したときに読むものを足すなら、先に docs/decisions/performance.md の 1 を直す
   - sendo が外に出すパスを足したら `apps/web/sendo-paths.ts` に足す。画面のルートはここと重ねない
   - 色・余白・文字の大きさは `app.css` の変数、アイコンは `Icon.svelte`、sendo が中継した画像は `RemoteImage.svelte`、記事の本文は `ArticleBody.svelte` を使う
