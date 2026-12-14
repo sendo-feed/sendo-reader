@@ -180,7 +180,8 @@ export class SendoRequests {
    * 利用者の健全性の指標の今の判定を sendo から読む（Dashboard の Issues のタブ。
    * docs/decisions/dashboard-issues.md の 8）。手元には置かない。読む前の確かめと、ユーザーが替わったときの扱いは
    * summarizeReading と同じ（どれも code が account_changed の ApiError（unauthorized）で投げる）。読み終えたあとの
-   * 確かめ直しはしない
+   * 確かめ直しはしない（sendo-feed/sendo-reader#452 は Reading の集計だけを直した。サイドバーの印の裏の読み込み
+   * （dashboard-issues.md の 7）も同じ窓口を使うので、広げるなら別に決める）
    */
   checkUserHealth(userId: string, query: UserHealthQuery): Promise<UserHealth> {
     return this.#readForUser(userId, (session) => readUserHealth(this.#ctx.api, query, session));

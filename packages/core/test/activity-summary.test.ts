@@ -232,7 +232,7 @@ describe("summarizeReading", () => {
     expect(core.currentUser()?.id).toBe("user-1");
   });
 
-  test("3 回のあいだに sendo のセッションが別のユーザーに替わったら、答えを捨てて手元をそのユーザーに替える", async () => {
+  test("読む前の確かめのあと、3 回が届く前に sendo のセッションが別のユーザーに替わったら、答えを捨てて手元をそのユーザーに替える", async () => {
     const { server, core } = await withRecords();
     // 別のタブで、B としてログインし直した（クッキーが B のものになる）
     server.onRequest = async (path) => {
@@ -267,12 +267,15 @@ describe("summarizeReading", () => {
           await firstServed;
           return server.fetch(input, init);
         }
-        const response = await server.fetch(input, init);
-        seen.firstBody = await response.clone().json();
-        // 別のタブで、B としてログインし直した
-        server.signInAs(USER_B);
-        release();
-        return response;
+        try {
+          const response = await server.fetch(input, init);
+          seen.firstBody = await response.clone().json();
+          // 別のタブで、B としてログインし直した
+          server.signInAs(USER_B);
+          return response;
+        } finally {
+          release();
+        }
       },
     });
     const error = await core.summarizeReading("user-1", TODAY).catch((e: unknown) => e);
@@ -281,6 +284,19 @@ describe("summarizeReading", () => {
     expect(seen.firstBody?.articles.length).toBeGreaterThan(0);
     expect(error).toMatchObject({ kind: "unauthorized", code: ACCOUNT_CHANGED });
     expect(core.currentUser()?.id).toBe(USER_B.id);
+  });
+
+  test("読み終えたあとの /me でセッションが切れていたら（401）、答えを返さず、手元のユーザーは残す", async () => {
+    const { server, core } = await withRecords();
+    let summaries = 0;
+    server.onRequest = async (path) => {
+      if (path === "GET /activity/summary") summaries += 1;
+      if (path === "GET /me" && summaries === 3) server.expireSession();
+    };
+    const error = await core.summarizeReading("user-1", TODAY).catch((e: unknown) => e);
+    expect(error).toMatchObject({ kind: "unauthorized" });
+    expect((error as ApiError).code).not.toBe(ACCOUNT_CHANGED);
+    expect(core.currentUser()?.id).toBe("user-1");
   });
 
   test("読み終えたあとの /me を待っている間にログアウトしたら、答えを返さない", async () => {
