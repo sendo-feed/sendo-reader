@@ -58,6 +58,8 @@ export function describeError(error: unknown): string {
         return "このサイトのサイトマップを読めませんでした（一部のファイルを取れない、別のサイトを指している、robots.txt で許されていないなど）。";
       case "sitemap_not_available":
         return "このサイトは、今はサイトマップの区切りで購読できません。もう一度 Find からやり直してください。";
+      case "subscription_limit_reached":
+        return "購読の数の上限に達しているため、購読できません。ほかのフィードの購読を解除してからやり直してください。";
       case "invalid_opml":
         return "OPML として読めませんでした。";
       case "too_large":

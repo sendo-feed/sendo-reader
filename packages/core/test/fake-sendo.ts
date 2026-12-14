@@ -456,6 +456,11 @@ export class FakeSendo {
    * 候補（discoverable）か購読できるフィード（fetchable）にある URL は、ふつうのフィードとして扱う
    */
   readonly previewable = new Map<string, FakePreviewPage | { status: number; code: string }>();
+  /**
+   * 有効な購読の数の上限（sendo の subscriptions.md の 3）。null なら上限なし。POST /feeds の新しい購読だけを
+   * 422（subscription_limit_reached）で断り、すでに購読しているフィードは断らない。数えるのは手元の購読（feeds）だけ
+   */
+  subscriptionLimit: number | null = null;
   /** サイトマップの方式のフィードの、並べ替えた区切りの組（フィードの ID ごと。ほかのフィードにはない） */
   readonly #sitemapKeys = new Map<string, string>();
   /** プレビューの応答をこれが済むまで待たせる（待っている間の表示を確かめる） */
@@ -2052,6 +2057,18 @@ export class FakeSendo {
         return respond("/feeds", "post", 200, { feed: this.#feedJson(existing) });
       if (listPage === undefined && !this.fetchable.has(feedUrl)) {
         return respond("/feeds", "post", 422, errorBody("feed_not_found", "no feed"));
+      }
+      if (
+        this.subscriptionLimit !== null &&
+        [...this.feeds.values()].filter((row) => row.deletedAt === null).length >=
+          this.subscriptionLimit
+      ) {
+        return respond(
+          "/feeds",
+          "post",
+          422,
+          errorBody("subscription_limit_reached", "the subscription limit has been reached"),
+        );
       }
       const pageTitle =
         (listPage === undefined ? this.fetchable.get(feedUrl) : listPage.title) ?? undefined;
