@@ -195,6 +195,27 @@ describe("版が合わないと断られたときの見分け（docs/decisions/l
     expect(viewing.notice.visible).toBe("reader");
   });
 
+  test("/version.json を取っている間に代表でなくなったタブは、古くても答えない", async () => {
+    const join = room();
+    const viewing = tab(() => OWN, { channel: join(), leader: { current: FOLLOWER } });
+    let release = () => {};
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const old = tab(() => OWN, { channel: join(), version: { ...OWN, commit: "0000000" } });
+    old.fetch.mockImplementation(async () => {
+      await pending;
+      return Response.json(OWN);
+    });
+    const refusing = viewing.notice.refused("client_outdated");
+    await vi.waitFor(() => expect(old.fetch).toHaveBeenCalled());
+    // 古いタブがワーカーを止めた（ページは残った）
+    old.leader.current = null;
+    release();
+    await refusing;
+    expect(viewing.notice.visible).toBe("reader");
+  });
+
   test("代表が分からない間は聞かず、見分けない", async () => {
     const join = room();
     const viewing = tab(() => OWN, { channel: join(), leader: { current: null } });
