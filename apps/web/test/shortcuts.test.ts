@@ -348,7 +348,8 @@ describe("表のほかに書いていない", () => {
  * 検査：窓全体（window、document、body）で受けたキーを、表のほかで読まない。
  * apps/web/src の部品とコントローラー（.svelte、.ts）を見る。窓全体でキーを受けるファイル（<svelte:window> などの
  * onkeydown ／ onkeyup ／ onkeypress、window や document の addEventListener や onkeydown）が、押されたキー
- * （event、e、KeyboardEvent と型を書いた引数の .key、.code、.keyCode、.which か、分割代入の { key }）を読んでいたら落とす。欄やボタンなど、その要素の上で受けるキーは見ない。
+ * 窓全体で受ける処理（同じファイルで名前から引いた定義を含む）の中で、受けた出来事の .key、.code、.keyCode、.which か、
+ * 分割代入の { key } を読んでいたら落とす。処理の外（欄の上のキーや、catch のエラーの e.code）は見ない。欄やボタンなど、その要素の上で受けるキーは見ない。
  * キーを受けても読まないもの（Reader.svelte は表を引くだけ、閲覧の見張りは操作の時刻を覚えるだけ）はよい
  */
 const SOURCES = import.meta.glob<string>("../src/**/*.{svelte,ts}", {
@@ -357,62 +358,197 @@ const SOURCES = import.meta.glob<string>("../src/**/*.{svelte,ts}", {
   eager: true,
 });
 
-/** <svelte:window> などの開きタグ。属性の {…} の中（=> の > など）では閉じない */
-function windowElements(source: string): string[] {
-  const elements: string[] = [];
+/** start の開きかっこ（( { [）に対応する閉じかっこの次の位置。文字列の中のかっこは数えない */
+function closeOf(source: string, start: number): number {
+  let depth = 0;
+  let quote: string | null = null;
+  for (let i = start; i < source.length; i += 1) {
+    const char = source[i];
+    if (quote !== null) {
+      if (char === "\\") i += 1;
+      else if (char === quote) quote = null;
+    } else if (char === '"' || char === "'" || char === "`") quote = char;
+    else if (char === "(" || char === "{" || char === "[") depth += 1;
+    else if (char === ")" || char === "}" || char === "]") {
+      depth -= 1;
+      if (depth === 0) return i + 1;
+    }
+  }
+  return source.length;
+}
+
+/** start から、かっこの外の , ; ) か改行の手前までの式 */
+function expressionAt(source: string, start: number): string {
+  let i = start;
+  while (i < source.length) {
+    const char = source[i] ?? "";
+    if ("({[".includes(char)) i = closeOf(source, i);
+    else if (",;)}\n".includes(char)) break;
+    else i += 1;
+  }
+  return source.slice(start, i).trim();
+}
+
+/** 呼び出しの引数（start は開きかっこ）。かっこの外の , で分ける */
+function argumentsAt(source: string, start: number): string[] {
+  const end = closeOf(source, start) - 1;
+  const args: string[] = [];
+  let i = start + 1;
+  while (i < end) {
+    const arg = expressionAt(source.slice(0, end), i);
+    args.push(arg);
+    i = source.indexOf(",", i + arg.length);
+    if (i === -1 || i >= end) break;
+    i += 1;
+  }
+  return args;
+}
+
+const KEY_TYPE = /^["'`]key(?:down|up|press)["'`]$/;
+const STRING = /^["'`]/;
+const WINDOW_TARGET = String.raw`(?:window|document|document\.documentElement|document\.body|globalThis)`;
+
+/**
+ * 窓全体でキーを受ける処理（式）。<svelte:window> などの onkeydown ／ onkeyup ／ onkeypress、window や document の
+ * addEventListener と onkeydown、svelte/events の on(window, …)。受ける出来事の名前が文字でないとき（一覧を回して
+ * 足すなど）は、ファイルにキーの出来事の名前があれば、キーを受ける処理とみなす
+ */
+function windowKeyHandlers(source: string): string[] {
+  const handlers: string[] = [];
   for (const match of source.matchAll(/<svelte:(?:window|document|body)\b/g)) {
-    let depth = 0;
     let end = match.index;
-    for (; end < source.length; end += 1) {
+    for (let depth = 0; end < source.length; end += 1) {
       const char = source[end];
       if (char === "{") depth += 1;
       else if (char === "}") depth -= 1;
       else if (char === ">" && depth === 0) break;
     }
-    elements.push(source.slice(match.index, end + 1));
+    const element = source.slice(match.index, end);
+    for (const attribute of element.matchAll(/\bonkey(?:down|up|press)\s*=\s*\{/g)) {
+      const open = attribute.index + attribute[0].length - 1;
+      handlers.push(element.slice(open + 1, closeOf(element, open) - 1).trim());
+    }
   }
-  return elements;
-}
-const KEY_ATTRIBUTE = /\bonkey(?:down|up|press)\b/;
-const WINDOW_KEY_LISTENERS = [
-  /\b(?:window|document|documentElement|body|globalThis)\s*\.\s*addEventListener\(\s*["'`]key(?:down|up|press)["'`]/,
-  /\b(?:window|document|documentElement|body|globalThis)\s*\.\s*onkey(?:down|up|press)\s*=/,
-  // svelte/events の on(window, "keydown", …)
-  /\bon\(\s*(?:window|document|document\.documentElement|document\.body)\s*,\s*["'`]key(?:down|up|press)["'`]/,
-];
-/** キーの名前を文字で持ち、window か document で受ける（受ける出来事の一覧を回して足すなど） */
-const KEY_EVENT_NAME = /["'`]key(?:down|up|press)["'`]/;
-const WINDOW_LISTENER =
-  /\b(?:window|document|documentElement)\s*\.\s*addEventListener\(|\bon\(\s*(?:window|document)\b/;
-const KEY_PROPERTY = "(?:key|code|keyCode|which)";
-/** 出来事によく付ける名前。KeyboardEvent と型を書いた引数の名前も足し、catch で受けたエラーの名前は除く */
-const EVENT_NAMES = ["e", "ev", "evt", "event", "keyEvent", "keyboardEvent"];
-/** 引数を分割代入で受けて、押されたキーを取り出す（({ key }) => …） */
-const KEY_DESTRUCTURE = new RegExp(`\\(\\s*\\{[^}]*\\b${KEY_PROPERTY}\\b[^}]*\\}`);
-
-/** 押されたキーを読むところ（なければ null） */
-function keyRead(source: string): string | null {
-  const typed = [...source.matchAll(/\b(\w+)\s*:\s*KeyboardEvent\b/g)].map(([, name]) => name);
-  const caught = new Set([...source.matchAll(/\bcatch\s*\(\s*(\w+)/g)].map(([, name]) => name));
-  const names = [...new Set([...EVENT_NAMES, ...typed])].filter(
-    (name) => name !== undefined && !caught.has(name),
+  const mentionsKeyEvent = /["'`]key(?:down|up|press)["'`]/.test(source);
+  const calls = [
+    {
+      pattern: new RegExp(String.raw`\b${WINDOW_TARGET}\s*\.\s*addEventListener\s*\(`, "g"),
+      type: 0,
+    },
+    { pattern: new RegExp(String.raw`\bon\s*\(\s*(?=${WINDOW_TARGET}\s*,)`, "g"), type: 1 },
+  ];
+  for (const { pattern, type } of calls) {
+    for (const match of source.matchAll(pattern)) {
+      const open = source.lastIndexOf("(", match.index + match[0].length);
+      const args = argumentsAt(source, open);
+      const name = args[type] ?? "";
+      const handler = args[type + 1];
+      if (handler === undefined) continue;
+      if (KEY_TYPE.test(name) || (!STRING.test(name) && mentionsKeyEvent)) handlers.push(handler);
+    }
+  }
+  const property = new RegExp(
+    String.raw`\b${WINDOW_TARGET}\s*\.\s*onkey(?:down|up|press)\s*=(?!=)`,
+    "g",
   );
-  const read =
-    names.length === 0
-      ? null
-      : source.match(new RegExp(`\\b(?:${names.join("|")})\\s*\\.\\s*${KEY_PROPERTY}\\b`));
-  return read?.[0] ?? source.match(KEY_DESTRUCTURE)?.[0] ?? null;
+  for (const match of source.matchAll(property)) {
+    handlers.push(expressionAt(source, match.index + match[0].length));
+  }
+  return handlers;
+}
+
+/** 名前で渡した処理を、同じファイルの定義（function、const、クラスの欄と手続き）から引く */
+function resolveHandler(source: string, handler: string): string | null {
+  const name = handler.match(/^(?:this\s*\.\s*)?#?([A-Za-z_$][\w$]*)$/)?.[1];
+  if (name === undefined) return handler;
+  const definitions = [
+    new RegExp(String.raw`\bfunction\s+${name}\s*\(`),
+    new RegExp(
+      String.raw`(?:^|[\s;{])#?${name}\s*(?::[^=\n]*)?=\s*(?:async\s+)?(?:function\b[^(]*)?(?=\(|[A-Za-z_$][\w$]*\s*=>)`,
+      "m",
+    ),
+    // クラスの手続き（呼び出しと分けるため、引数のあとに { が続くものだけ）
+    new RegExp(
+      String.raw`(?:^|[\s{;}])(?:(?:private|protected|public|static|async)\s+)*#?${name}\s*(?=\([^()]*\)\s*(?::[^{=;]*)?\{)`,
+    ),
+  ];
+  for (const definition of definitions) {
+    const match = source.match(definition);
+    if (match?.index === undefined) continue;
+    let start = match.index + match[0].length;
+    if (!source.startsWith("(", start) && !/^[A-Za-z_$]/.test(source.slice(start))) {
+      start = source.indexOf("(", start);
+    }
+    const rest = source.slice(start);
+    const params = rest.startsWith("(")
+      ? closeOf(rest, 0)
+      : (rest.match(/^[\w$]+/)?.[0].length ?? 0);
+    const after = rest.slice(params);
+    const body = after.search(/\{|=>/);
+    if (body === -1) return null;
+    const arrow = after.slice(body).startsWith("=>");
+    const bodyStart = arrow ? body + 2 : body;
+    const bodyText = after.slice(bodyStart).trimStart();
+    const bodyEnd = bodyText.startsWith("{")
+      ? closeOf(bodyText, 0)
+      : expressionAt(bodyText, 0).length;
+    return `${rest.slice(0, params)} => ${bodyText.slice(0, bodyEnd)}`;
+  }
+  return null;
+}
+
+const KEY_PROPERTY = "(?:key|code|keyCode|which)";
+
+/**
+ * 処理が、受けた出来事の押されたキーを読むところ（なければ null）。出来事は 1 つ目の引数。出来事を 1 つ目の引数に
+ * して同じファイルの手続きへ渡していれば、その先も見る（2 段まで。表の ShortcutKeys.handle のような、ほかの
+ * ものの手続きへ渡すのは見ない）
+ */
+function keyReadIn(handler: string, source = "", depth = 0): string | null {
+  const head = handler.match(/^\s*(?:async\s+)?(?:function\b[^(]*)?(\(|[A-Za-z_$][\w$]*\s*=>)/);
+  if (head?.index === undefined) return null;
+  let param: string;
+  let body: string;
+  if (head[1] === "(") {
+    const open = handler.indexOf("(", head.index);
+    const close = closeOf(handler, open);
+    param = argumentsAt(handler, open)[0] ?? "";
+    body = handler.slice(close);
+  } else {
+    param = (head[1] ?? "").replace(/\s*=>$/, "");
+    body = handler.slice(head[0].length);
+  }
+  param = param.replace(/\s*[:=][^{}]*$/, "").trim();
+  if (param.startsWith("{")) {
+    return new RegExp(String.raw`\b${KEY_PROPERTY}\b`).test(param)
+      ? `{ ${param.slice(1, -1).trim()} }`
+      : null;
+  }
+  if (!/^[A-Za-z_$][\w$]*$/.test(param)) return null;
+  const read = body.match(new RegExp(String.raw`\b${param}\s*\??\.\s*${KEY_PROPERTY}\b`))?.[0];
+  if (read !== undefined) return read;
+  if (depth >= 2) return null;
+  const forward = new RegExp(
+    String.raw`(?:(?<![\w$.#])|\bthis\s*\.\s*)(#?[A-Za-z_$][\w$]*)\s*\(\s*${param}\s*[,)]`,
+    "g",
+  );
+  for (const [, callee] of body.matchAll(forward)) {
+    if (callee === undefined || /^(?:if|while|for|switch|return)$/.test(callee)) continue;
+    const resolved = resolveHandler(source, callee.replace(/^#/, ""));
+    const next = resolved === null ? null : keyReadIn(resolved, source, depth + 1);
+    if (next !== null) return next;
+  }
+  return null;
 }
 
 /** 窓全体で受けたキーを読んでいれば、その説明 */
 function windowKeyViolation(source: string): string | null {
-  const listens =
-    windowElements(source).some((element) => KEY_ATTRIBUTE.test(element)) ||
-    WINDOW_KEY_LISTENERS.some((pattern) => pattern.test(source)) ||
-    (KEY_EVENT_NAME.test(source) && WINDOW_LISTENER.test(source));
-  if (!listens) return null;
-  const read = keyRead(source);
-  return read === null ? null : `窓全体で受けたキーを読んでいる（${read}）`;
+  for (const handler of windowKeyHandlers(source)) {
+    const resolved = resolveHandler(source, handler);
+    const read = resolved === null ? null : keyReadIn(resolved, source);
+    if (read !== null) return `窓全体で受けたキーを読んでいる（${read}）`;
+  }
+  return null;
 }
 
 describe("窓全体で受けたキーを、表のほかで読まない", () => {
@@ -422,6 +558,14 @@ describe("窓全体で受けたキーを、表のほかで読まない", () => {
     expect(paths).toContain("../src/components/Sidebar.svelte");
     expect(paths).toContain("../src/lib/reader/shortcuts.ts");
     expect(paths).toContain("../src/lib/article/article-viewing.svelte.ts");
+  });
+
+  test("今の窓全体でキーを受ける処理を見つけて、定義まで引けている", () => {
+    expect(windowKeyHandlers(readerSource)).toEqual(["onKeydown"]);
+    expect(resolveHandler(readerSource, "onKeydown")).toMatch(/shortcutKeys\.handle\(/);
+    const viewing = SOURCES["../src/lib/article/article-viewing.svelte.ts"] ?? "";
+    expect(windowKeyHandlers(viewing)).toContain("operation");
+    expect(resolveHandler(viewing, "operation")).not.toBeNull();
   });
 
   test("どのファイルにもない", () => {
@@ -460,6 +604,11 @@ describe("窓全体で受けたキーを、表のほかで読まない", () => {
     '<svelte:window onkeydown={(e) => e.key === "b" && t()}></svelte:window>',
     '<svelte:window onkeydown={({ key }) => key === "b" && t()} />',
     '<svelte:window onkeydown={onKey} />\nfunction onKey(k: KeyboardEvent) { if (k.key === "b") t(); }',
+    // 同じファイルのほかの catch (e) があっても
+    'window.addEventListener("keydown", (e: KeyboardEvent) => { if (e.key === "b") toggle(); });\ntry { save(); } catch (e) { report(e); }',
+    // コントローラーのクラスの欄に置いた処理
+    'class C { #onKey = (event: KeyboardEvent) => { if (event.key === "b") t(); };\n  connect() { window.addEventListener("keydown", this.#onKey); } }',
+    'class C { onKey(event: KeyboardEvent) { if (event.code === "KeyB") t(); }\n  connect() { document.addEventListener("keydown", (e) => this.onKey(e)); } }',
     // 受ける出来事の名前を一覧に持ち、回して足す
     'const TYPES = ["keydown"]; for (const t of TYPES) window.addEventListener(t, (e) => read(e.key));',
   ])("窓全体で受けたキーを読むと落ちる：%s", (source) => {
@@ -478,6 +627,8 @@ describe("窓全体で受けたキーを、表のほかで読まない", () => {
     '<svelte:window onkeydown={onKeydown} />\ntry { go(); } catch (e) { if (e.code === "server_outdated") stop(); }',
     // 閉じタグを書く window のあとの、欄の上で受けるキー
     '<svelte:window onresize={r}></svelte:window>\n<input onkeydown={(e) => e.key === "Enter" && s()} />',
+    // 窓全体でキーを受けて時刻を覚えるだけで、キーは欄の上で読む
+    '<svelte:window onkeydown={touch} />\n<input onkeydown={(e) => e.key === "Enter" && save()} />',
     // 窓全体で受けるのはキーでなく、キーは欄の上で受ける
     '<svelte:window onresize={resize} />\n<input onkeydown={(e) => e.key === "Enter" && save()} />',
     // 窓全体で受けるのがキーでない
