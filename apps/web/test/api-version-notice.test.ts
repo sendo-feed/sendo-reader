@@ -1,3 +1,4 @@
+import type { ReaderLeader } from "@sendo-reader/core/web";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import {
   type ApiVersionEnvironment,
@@ -28,11 +29,20 @@ function room() {
   };
 }
 
-/** /version.json の答え（null は取れない） */
+/** タブの代表（ワーカーが知らせる、今の代表。テストの中で替える） */
+const LEADER: ReaderLeader = { id: "leader", self: true };
+const FOLLOWER: ReaderLeader = { id: "leader", self: false };
+
+/** /version.json の答え（null は取れない）。leader の既定は、このタブが代表（タブが 1 つ） */
 function tab(
   server: () => typeof OWN | null,
-  options: { channel?: ApiVersionEnvironment["channel"]; version?: typeof OWN } = {},
+  options: {
+    channel?: ApiVersionEnvironment["channel"];
+    version?: typeof OWN;
+    leader?: { current: ReaderLeader | null };
+  } = {},
 ) {
+  const leader = options.leader ?? { current: LEADER };
   const notice = new ApiVersionNotice();
   const outdated = vi.fn();
   const fetch = vi.fn(async () => {
@@ -47,8 +57,9 @@ function tab(
     channel: options.channel ?? null,
     outdated,
     waitMs: 50,
+    leader: () => leader.current,
   });
-  return { notice, outdated, fetch };
+  return { notice, outdated, fetch, leader };
 }
 
 afterEach(() => {
@@ -100,20 +111,101 @@ describe("版が合わないと断られたときの見分け（docs/decisions/l
     expect(notice.visible).toBeNull();
   });
 
-  test("ほかのタブが古い版なら（代表のタブだけが古い）、ほかのタブを読み込み直すか閉じるよう知らせる", async () => {
+  test("代表のタブが古い版なら、ほかのタブを読み込み直すか閉じるよう知らせる", async () => {
     const join = room();
-    const viewing = tab(() => OWN, { channel: join() });
-    // 古い版のタブ（自分の版が /version.json と違う）は、聞かれたら答える
+    const viewing = tab(() => OWN, { channel: join(), leader: { current: FOLLOWER } });
+    // 古い版の代表のタブ（自分の版が /version.json と違う）は、聞かれたら答える
     tab(() => OWN, { channel: join(), version: { ...OWN, commit: "0000000" } });
     // 同じ版のタブは答えない
-    tab(() => OWN, { channel: join() });
+    tab(() => OWN, { channel: join(), leader: { current: FOLLOWER } });
     await viewing.notice.refused("client_outdated");
     expect(viewing.notice.visible).toBe("tab");
   });
 
-  test("このタブが自分の版で送ったもの（askTabs が false）は、ほかのタブが古くても聞かずに reader が古いとする", async () => {
+  test("代表のタブが新しく、代表でないタブが古いなら、古いタブは答えず reader のコンテナが古いとする", async () => {
+    const join = room();
+    const viewing = tab(() => OWN, { channel: join(), leader: { current: FOLLOWER } });
+    tab(() => OWN, { channel: join() });
+    const old = tab(() => OWN, {
+      channel: join(),
+      version: { ...OWN, commit: "0000000" },
+      leader: { current: FOLLOWER },
+    });
+    await viewing.notice.refused("client_outdated");
+    expect(viewing.notice.visible).toBe("reader");
+    // 代表でない古いタブは、/version.json も取らない
+    expect(old.fetch).not.toHaveBeenCalled();
+  });
+
+  test("このタブが代表なら、ほかのタブに聞かずに reader のコンテナが古いとする（invalid_api_version なら不具合）", async () => {
     const join = room();
     const viewing = tab(() => OWN, { channel: join() });
+    const old = tab(() => OWN, {
+      channel: join(),
+      version: { ...OWN, commit: "0000000" },
+      leader: { current: FOLLOWER },
+    });
+    vi.useFakeTimers();
+    // 答えを待たない（偽の時計を進めずに終わる）
+    expect(await viewing.notice.refused("client_outdated")).toBe(true);
+    expect(viewing.notice.visible).toBe("reader");
+    expect(await viewing.notice.refused("invalid_api_version")).toBe(true);
+    expect(viewing.notice.visible).toBe("bug");
+    expect(old.fetch).not.toHaveBeenCalled();
+  });
+
+  test("聞いている途中で代表のタブを閉じたら、前の代表の答えで知らせず、次の断りで見分け直す", async () => {
+    const join = room();
+    const viewingLeader = { current: FOLLOWER as ReaderLeader | null };
+    const viewing = tab(() => OWN, { channel: join(), leader: viewingLeader });
+    // 古い版の代表のタブは、/version.json を取るのに時間がかかる
+    let release = () => {};
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const old = tab(() => OWN, { channel: join(), version: { ...OWN, commit: "0000000" } });
+    old.fetch.mockImplementation(async () => {
+      await pending;
+      return Response.json(OWN);
+    });
+    const refusing = viewing.notice.refused("client_outdated");
+    await vi.waitFor(() => expect(old.fetch).toHaveBeenCalled());
+    // 代表のタブを閉じ、見ているタブが代表を引き継ぐ。閉じる前に取っていた答えが、あとから届く
+    viewingLeader.current = { id: "viewing", self: true };
+    release();
+    expect(await refusing).toBe(true);
+    expect(viewing.notice.visible).toBeNull();
+    // 新しい代表（自分）の同期が、また断られた
+    await viewing.notice.refused("client_outdated");
+    expect(viewing.notice.visible).toBe("reader");
+  });
+
+  test("聞いている途中で代表のタブを閉じ、答えがないまま待ち終えても、古いタブはないとしない", async () => {
+    const join = room();
+    const viewingLeader = { current: FOLLOWER as ReaderLeader | null };
+    const viewing = tab(() => OWN, { channel: join(), leader: viewingLeader });
+    const refusing = viewing.notice.refused("client_outdated");
+    // 代表のタブを閉じ、ロックを取ったタブが DB を開いている（代表が分からない）
+    viewingLeader.current = null;
+    await refusing;
+    expect(viewing.notice.visible).toBeNull();
+    // ほかのタブが代表になった
+    viewingLeader.current = { id: "other", self: false };
+    await viewing.notice.refused("client_outdated");
+    expect(viewing.notice.visible).toBe("reader");
+  });
+
+  test("代表が分からない間は聞かず、見分けない", async () => {
+    const join = room();
+    const viewing = tab(() => OWN, { channel: join(), leader: { current: null } });
+    tab(() => OWN, { channel: join(), version: { ...OWN, commit: "0000000" } });
+    await viewing.notice.refused("client_outdated");
+    expect(viewing.notice.visible).toBeNull();
+  });
+
+  test("このタブが自分の版で送ったもの（askTabs が false）は、代表が古くても聞かずに reader が古いとする", async () => {
+    const join = room();
+    const viewing = tab(() => OWN, { channel: join(), leader: { current: FOLLOWER } });
     tab(() => OWN, { channel: join(), version: { ...OWN, commit: "0000000" } });
     await viewing.notice.refused("client_outdated", false);
     expect(viewing.notice.visible).toBe("reader");
@@ -121,8 +213,14 @@ describe("版が合わないと断られたときの見分け（docs/decisions/l
 
   test("同じ版のタブしかなければ、答えを待ってから reader のコンテナが古いとする", async () => {
     const join = room();
-    const viewing = tab(() => OWN, { channel: join() });
+    const viewing = tab(() => OWN, { channel: join(), leader: { current: FOLLOWER } });
     tab(() => OWN, { channel: join() });
+    await viewing.notice.refused("client_outdated");
+    expect(viewing.notice.visible).toBe("reader");
+  });
+
+  test("BroadcastChannel がなければ、代表でなくてもほかのタブに聞かずに reader が古いとする", async () => {
+    const viewing = tab(() => OWN, { leader: { current: FOLLOWER } });
     await viewing.notice.refused("client_outdated");
     expect(viewing.notice.visible).toBe("reader");
   });
@@ -137,7 +235,14 @@ describe("版が合わないと断られたときの見分け（docs/decisions/l
       await pending;
       return Response.json(OWN);
     });
-    notice.connect({ version: OWN, fetch, channel: null, outdated: () => {}, waitMs: 0 });
+    notice.connect({
+      version: OWN,
+      fetch,
+      channel: null,
+      outdated: () => {},
+      waitMs: 0,
+      leader: () => LEADER,
+    });
     const refusing = notice.refused("client_outdated");
     notice.passed();
     release();
@@ -160,6 +265,7 @@ describe("版が合わないと断られたときの見分け（docs/decisions/l
       channel: null,
       outdated: () => {},
       waitMs: 0,
+      leader: () => LEADER,
     });
     const first = notice.refused("client_outdated");
     await notice.refused("server_outdated");

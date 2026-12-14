@@ -225,6 +225,12 @@ export type WorkerMessage =
   | { type: "changed"; tables: Table[] }
   | { type: "status"; status: SyncStatus }
   /**
+   * 自分のワーカーから見た代表が替わった（自分が代表になった、ほかのタブが代表と分かった、代表のロックを
+   * 取って前の代表がいなくなった）。leaderId は代表のワーカーの ID で、分からない間は null。self は、自分の
+   * ワーカーが代表か
+   */
+  | { type: "leader"; leaderId: string | null; self: boolean }
+  /**
    * 代表が、ログアウトか、手元にいたユーザーを別のユーザーに替えるために手元の DB を消した
    * （docs/decisions/notifications.md の 4）
    */
