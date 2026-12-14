@@ -36,7 +36,6 @@
 
 - 記事の PDF は、PDF.js で描き、ブラウザーの PDF ビューアーに渡さない。PDF.js のワーカーは `sendo-worker` のポリシーで画面の側が作り、XFA、scripting、文字の層、注釈の層は使わない。PDF の中のリンクは、`toSafeHttpUrl` を通るものだけを自前で重ねる。取った PDF は手元の DB にもキャッシュにも置かない（`docs/decisions/pdf.md`）
 - 通知の中身（タイトルと本文）は、Service Worker が文字のまま通知に出すだけにする。画面に渡さず、手元の DB、IndexedDB、ログ、Service Worker のキャッシュに入れない。IndexedDB に覚えるのは `tag` と覚えた時刻だけ（`docs/decisions/push-receive.md` の 6）
-- ログインは sendo のセッションのクッキーで行う（`docs/decisions/local-first.md` の 6）。リクエストに `Authorization` を付けない。アクセストークンなど sendo が返す秘密は、画面に一度出すだけにし、手元の DB、ログ、エラーの表示、URL、Service Worker のキャッシュに入れない
 - CSP を緩めない（`apps/web/security-headers.ts`）。インラインのスクリプト、`eval`、テンプレートの `style` 属性（本番の CSP で止まる。`style:` ディレクティブか CSS のクラスを使う）、ほかのオリジンへの通信を使わない。緩める必要が出たら、`docs/decisions/local-first.md` を直してから変える。例外は、`frame-src` に記事の中の埋め込み（X の投稿、YouTube の動画、Speaker Deck のスライド）の隔離フレームのオリジンを 1 つ足すことだけ（`docs/decisions/embeds.md`）。サービスが増えても、足すのはこの 1 つのまま
 - `apps/web/src` の部品（`.svelte`）の `$effect` は、決めた数（`scripts/effect-budget.json`）より多くしない。超えたら処理を `lib/` のコントローラーに分ける。一覧を上げるのは、行数の予算と同じ `size-budget-raise` のラベル（人間だけが付ける。`scripts/check-effect-budget.mjs`）
 - `apps/web/src` の `components/`、`routes/` のファイル（部品と `.ts`）から core の窓口（`reader.client`）を直に呼ばない。`lib/` のコントローラーを通す。今呼んでいる部品は一覧（`scripts/client-call-budget.json`）の数より増やさない。一覧を上げるのは同じ `size-budget-raise` のラベル（`scripts/check-client-calls.mjs`）

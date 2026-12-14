@@ -25,7 +25,7 @@ Sendo の公式リーダー。`packages/core`（同期エンジン）と `apps/w
 - `pnpm format`：整形し、直せる lint の指摘を直す
 - `pnpm build`：画面とコンテナのサーバーをビルドする
 - `pnpm size`：ビルドの大きさが予算に収まるか確かめる
-- 画面だけのコマンド（dev サーバー、画面を通したテストなど）は `apps/web/AGENTS.md`
+- 画面だけのコマンドは `apps/web/AGENTS.md`
 - `pnpm --filter @sendo-reader/core api:fetch` と `api:generate`：sendo の API が変わったら、OpenAPI を写して型と版を作り、コミットする
 
 ## ディレクトリ
@@ -34,7 +34,7 @@ Sendo の公式リーダー。`packages/core`（同期エンジン）と `apps/w
   - `packages/core/src/api/`：sendo の API。`/sync` の応答の形を扱うのは `sync-contract.ts` だけ。応答の形を確かめる関数と `ShapeError` は `shape.ts` にだけ置く
   - `packages/core/src/db/`：手元の DB（スキーマは足すだけ）。`packages/core/src/sync/`：差分同期と操作キュー
   - `packages/core/src/web/`：Web の実装（ワーカー、タブの間のやり取り）。`PROTOCOL_VERSION` を上げる条件は `packages/core/src/web/protocol.ts` の先頭のコメント
-  - `packages/core/src/reader/`：`ReaderCore` から関心ごとに分けた処理。共有するもの（ユーザー、セッションなど）は `context.ts` の入れ物にだけ置く
+  - `packages/core/src/reader/`：`ReaderCore` から関心ごとに分けた処理。共有するものは `context.ts` の入れ物にだけ置く（先頭のコメント）
   - `packages/core/src/content/`：記事の本文（信頼できない HTML を木にする、手元に置く量、書き出し）
   - `packages/core/src/online.ts`：sendo に届かないとできない操作（購読、タグの候補など）
   - `packages/core/src/bell-words.ts` と `packages/core/src/tag-input.ts` は sendo と同じ決まり（先頭のコメント）
@@ -63,12 +63,12 @@ Conventional Commits を土台にする。全文は https://github.com/sendo-fee
 - 経緯を聞かれたら `git log -p -- docs/decisions/<テーマ>.md` を読んで答える
 - 決定を変えるときは、その決定を参照する文書も検索して読み、影響する記述を現行の決定にそろえる
 - 決定ファイルを足す・消す・改名する場合や、状態・概要が変わる場合は、`docs/decisions/README.md` の一覧も直す
-- 決定を指すときは `docs/decisions/<テーマ>.md の N` と書く。sendo の決定は、同じ行のすぐ前に「sendo の 」を書くか、`https://github.com/sendo-feed/sendo/blob/main/` から始まる URL で書く（行をまたがない。リンクで書くときは URL にする）。確かめ方は `scripts/check-decision-refs.mjs` の先頭のコメント
+- 決定を指すときは `docs/decisions/<テーマ>.md の N` と書く。sendo の決定の指し方と確かめ方は `scripts/check-decision-refs.mjs` の先頭のコメント
 
 ## AGENTS.md に書くもの
 
 - AGENTS.md に書くのは、地図（1 項目 1〜2 行）と、モジュールをまたぐ規約だけにする
-- `apps/web/` を変えるときだけ要る決まりと中の地図は `apps/web/AGENTS.md` に書き、作業を計画する段階で要る決まりはルートに残す（docs/decisions/documentation.md）
+- `apps/web/` を変えるときだけ要る決まりと中の地図は `apps/web/AGENTS.md` に書く。ルートに残すものは docs/decisions/documentation.md
 - モジュールの決まり（作り、守っていること、テストの道具）は、そのファイルの先頭のコメントに書く
 - 機能を足しても、地図の 1 行で足りれば AGENTS.md を直さない
 - モジュールの振る舞いを変えたら、そのファイルの先頭のコメントも直す
@@ -90,7 +90,8 @@ Conventional Commits を土台にする。全文は https://github.com/sendo-fee
   - `{@html}` を使わない（Biome の `noSvelteAtHtmlTags` で検査している）。本文の HTML は、sendo がサニタイズしてあっても信頼しない。core で、通すタグと属性だけの木にしてから（`src/content/parse.ts`）、専用の部品（`ArticleBody.svelte`）で出す。HTML の文字列を、画面に渡さない（`innerHTML` や `DOMParser` に入れない）
   - URL は `toSafeHttpUrl`（`packages/core`）を通し、http ／ https のものだけを `href` に入れる
   - 画像の URL（記事の `thumbnailUrl`、フィードの `iconUrl`）は、sendo から受け取ったものをそのまま使う。組み立てない、書き換えない、中身（`url=` や `sig=`）を読まない（`docs/decisions/images.md`）。同じオリジンを指すかは、同期で受けるときに `toSameOriginUrl` で確かめる
-- CSP（`apps/web/security-headers.ts`）を緩めない。画面だけに関わる決まり（CSP の例外、ログインと秘密の置き場所、記事の PDF、通知の中身、部品の書き方）は `apps/web/AGENTS.md` の「守る規約」
+- CSP（`apps/web/security-headers.ts`）を緩めず、ほかのオリジンへ通信しない。画面だけの決まり（CSP の例外、PDF、通知の中身など）は `apps/web/AGENTS.md` の「守る規約」
+- ログインは sendo のセッションのクッキーで行う（`docs/decisions/local-first.md` の 6）。リクエストに `Authorization` を付けない。アクセストークンなど sendo が返す秘密は、画面に一度出すだけにし、手元の DB、ログ、エラーの表示、URL、Service Worker のキャッシュに入れない
 - 速さの予算（`docs/decisions/performance.md`）を超える依存を足さない。足す前に `pnpm build && pnpm size` で確かめる
 - `packages/core/src`、`apps/web/src`、`apps/web/sw`、`apps/web/server` の `.ts` と `.svelte` のファイルは、決めた行数（`scripts/size-budget.json`）より大きくしない。超えたら分ける。一覧を上げる `size-budget-raise` のラベルは人間だけが付ける（`scripts/check-size-budget.mjs`）
 
@@ -138,7 +139,7 @@ PR の説明に `Closes #番号` があるときは、その Issue を読む。�
 1. **core と画面の境界**：「守る規約」の core の依存の項。同期やデータのロジックが `apps/` に漏れていないか
 2. **ローカルファースト**：「守る規約」の「画面はネットワークを待たない」（例外を除く）。オフラインで操作したときに、操作キューと楽観的更新で正しく戻せるか
 3. **速さの予算**：JS が gzip 後 100KB を超えそうな依存の追加や、操作の反応が 100ms を超えそうな処理がないか
-4. **セキュリティ**：「守る規約」の記事のデータと CSP の項（`apps/web/AGENTS.md` の「守る規約」も）。Trusted Types を緩める変更、ログへの秘密情報の出力、状態を変えるリクエストを同じオリジンから送っているか
+4. **セキュリティ**：「守る規約」の記事のデータ、CSP、ログインと秘密の項（`apps/web/AGENTS.md` の「守る規約」も）。Trusted Types を緩める変更、ログへの秘密情報の出力、状態を変えるリクエストを同じオリジンから送っているか
 5. **生成物**：「守る規約」の OpenAPI の項
 6. **テスト**：「テスト」の節
 7. **PR の書き方**：タイトルがコミットメッセージの形式か。説明に「なぜ」が書かれているか

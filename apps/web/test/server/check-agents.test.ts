@@ -151,6 +151,11 @@ describe("AGENTS.md の検査", () => {
     const result = check(root);
     expect(result.status).toBe(1);
     expect(result.stderr).toBe(`${AREA}: 読めない（ENOENT）\n`);
+
+    // ルートだけがないときは、ルートだけを挙げる
+    const noRoot = repositoryWith(agents(["- 項目"]));
+    rmSync(join(noRoot, "AGENTS.md"));
+    expect(check(noRoot).stderr).toBe("AGENTS.md: 読めない（ENOENT）\n");
   });
 
   it("領域の AGENTS.md は 8,000 バイトちょうどなら通り、8,001 バイトなら落ちる", () => {
@@ -178,6 +183,7 @@ describe("AGENTS.md の検査", () => {
   });
 
   it("領域の AGENTS.md の項目も 400 バイトを超えると落ち、ディレクトリの節がなければ落ちる", () => {
+    expect(check(repositoryWith(agents(["- 項目"]), { [AREA]: area([item(400)]) })).status).toBe(0);
     const long = check(repositoryWith(agents(["- 項目"]), { [AREA]: area([item(401)]) }));
     expect(long.status).toBe(1);
     expect(long.stderr).toContain(`${AREA}:5: 項目が 401 バイト`);
