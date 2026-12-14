@@ -24,8 +24,8 @@ function summaryRequests(requests: readonly string[]): string[] {
   return requests.filter((request) => request.startsWith("GET /activity/summary"));
 }
 
-async function withRecords() {
-  const context = await setup();
+async function withRecords(options: Parameters<typeof setup>[0] = {}) {
+  const context = await setup(options);
   const { server, core } = context;
   const news = server.subscribe({ url: "https://news.example/feed", title: "News" });
   const blog = server.subscribe({ url: "https://blog.example/feed", title: "Blog" });
@@ -220,6 +220,113 @@ describe("summarizeReading", () => {
       code: ACCOUNT_CHANGED,
     });
     expect(server.requests).toEqual([]);
+  });
+
+  test("ユーザーが替わらなければ、読み終えたあとにもう一度 /me を確かめて、集計を返す", async () => {
+    const { server, core } = await withRecords();
+    server.requests.length = 0;
+    const summary = await core.summarizeReading("user-1", TODAY);
+    expect(server.requests.filter((request) => request === "GET /me")).toHaveLength(2);
+    expect(server.requests.at(-1)).toBe("GET /me");
+    expect(summary.totals.views).toBe(2);
+    expect(core.currentUser()?.id).toBe("user-1");
+  });
+
+  test("読む前の確かめのあと、3 回が届く前に sendo のセッションが別のユーザーに替わったら、答えを捨てて手元をそのユーザーに替える", async () => {
+    const { server, core } = await withRecords();
+    // 別のタブで、B としてログインし直した（クッキーが B のものになる）
+    server.onRequest = async (path) => {
+      if (path === "GET /activity/summary" && server.onRequest !== null) {
+        server.onRequest = null;
+        server.signInAs(USER_B);
+      }
+    };
+    server.requests.length = 0;
+    const error = await core.summarizeReading("user-1", TODAY).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error).toMatchObject({ kind: "unauthorized", code: ACCOUNT_CHANGED });
+    expect(summaryRequests(server.requests)).toHaveLength(3);
+    expect(server.requests.at(-1)).toBe("GET /me");
+    expect(core.currentUser()?.id).toBe(USER_B.id);
+  });
+
+  test("3 回のうち 1 回の答えが届いたあとで替わっても、A と B の答えを混ぜて返さない", async () => {
+    const seen: { firstBody: { articles: unknown[] } | null } = { firstBody: null };
+    let release!: () => void;
+    const firstServed = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let summaries = 0;
+    const { core } = await withRecords({
+      wrapFetch: (server) => async (input, init) => {
+        const url = new URL(input instanceof Request ? input.url : String(input));
+        if (!url.pathname.endsWith("/activity/summary")) return server.fetch(input, init);
+        summaries += 1;
+        if (summaries > 1) {
+          // 2・3 回目は、1 回目の答えが A として返ってから送る
+          await firstServed;
+          return server.fetch(input, init);
+        }
+        try {
+          const response = await server.fetch(input, init);
+          seen.firstBody = await response.clone().json();
+          // 別のタブで、B としてログインし直した
+          server.signInAs(USER_B);
+          return response;
+        } finally {
+          release();
+        }
+      },
+    });
+    const error = await core.summarizeReading("user-1", TODAY).catch((e: unknown) => e);
+    expect(summaries).toBe(3);
+    // 1 回目は A の記録で答えられていた
+    expect(seen.firstBody?.articles.length).toBeGreaterThan(0);
+    expect(error).toMatchObject({ kind: "unauthorized", code: ACCOUNT_CHANGED });
+    expect(core.currentUser()?.id).toBe(USER_B.id);
+  });
+
+  test("読み終えたあとの /me でセッションが切れていたら（401）、答えを返さず、手元のユーザーは残す", async () => {
+    const { server, core } = await withRecords();
+    let summaries = 0;
+    server.onRequest = async (path) => {
+      if (path === "GET /activity/summary") summaries += 1;
+      if (path === "GET /me" && summaries === 3) server.expireSession();
+    };
+    const error = await core.summarizeReading("user-1", TODAY).catch((e: unknown) => e);
+    expect(error).toMatchObject({ kind: "unauthorized" });
+    expect((error as ApiError).code).not.toBe(ACCOUNT_CHANGED);
+    expect(core.currentUser()?.id).toBe("user-1");
+  });
+
+  test("読み終えたあとの /me を待っている間にログアウトしたら、答えを返さない", async () => {
+    const { server, core } = await withRecords();
+    let summaries = 0;
+    let signingOut: Promise<void> | null = null;
+    server.onRequest = async (path) => {
+      if (path === "GET /activity/summary") summaries += 1;
+      if (path === "GET /me" && summaries === 3 && signingOut === null) {
+        signingOut = core.signOut();
+      }
+    };
+    await expect(core.summarizeReading("user-1", TODAY)).rejects.toMatchObject({
+      code: ACCOUNT_CHANGED,
+    });
+    await signingOut;
+    expect(core.currentUser()).toBeNull();
+  });
+
+  test("読み終えたあとの /me が届かなければ、届かない失敗にして答えを返さない（手元のユーザーは残す）", async () => {
+    const { server, core } = await withRecords();
+    let summaries = 0;
+    server.onRequest = async (path) => {
+      if (path === "GET /activity/summary") summaries += 1;
+      if (path === "GET /me" && summaries === 3) throw new TypeError("offline");
+    };
+    const error = await core.summarizeReading("user-1", TODAY).catch((e: unknown) => e);
+    expect(error).toMatchObject({ kind: "network" });
+    expect((error as ApiError).code).not.toBe(ACCOUNT_CHANGED);
+    expect(core.currentUser()?.id).toBe("user-1");
   });
 
   test("読んでいる途中でログアウトしたら、答えを返さない", async () => {
