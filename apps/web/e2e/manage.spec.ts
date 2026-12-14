@@ -436,7 +436,7 @@ test("追加の候補は URL を変えたら消し、購読したフィードを
   expect(server.opmlImports).toHaveLength(1);
 });
 
-test("購読の数の上限で断られたら、日本語の文を出して購読は増やさず、上限が空けばやり直せる。ほかの理由は今までどおりの文", async ({
+test("購読の数の上限で断られたら、日本語の文を出して購読は増やさず、購読を解除すればやり直せる。ほかの理由は今までどおりの文", async ({
   page,
   context,
 }) => {
@@ -477,8 +477,14 @@ test("購読の数の上限で断られたら、日本語の文を出して購�
   await subscribe.click();
   await expect(dialog.getByRole("alert")).toHaveText("フィードが見つかりませんでした。");
 
-  // 上限が空けば、同じ画面からやり直して購読できる
-  server.subscriptionLimit = 3;
+  // 案内どおりにほかのフィードの購読を解除すれば（操作キューに積んだ解除を先に送る）、やり直して購読できる
+  await page.keyboard.press("Escape");
+  await expect(dialog).not.toBeVisible();
+  await manage.getByRole("button", { name: "Feed options: News", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Unsubscribe…", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Unsubscribe", exact: true }).click();
+  await expect(manage.locator(".feed-row")).toHaveCount(1);
+  await manage.getByRole("button", { name: "Add feed", exact: true }).click();
   await dialog.getByLabel("Website or feed URL").fill("https://new.example/");
   await dialog.getByRole("button", { name: "Find", exact: true }).click();
   await subscribe.click();
