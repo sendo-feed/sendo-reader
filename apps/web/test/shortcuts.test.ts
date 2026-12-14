@@ -348,7 +348,7 @@ describe("表のほかに書いていない", () => {
  * 検査：窓全体（window、document、body）で受けたキーを、表のほかで読まない。
  * apps/web/src の部品とコントローラー（.svelte、.ts）を見る。窓全体でキーを受けるファイル（<svelte:window> などの
  * onkeydown ／ onkeyup ／ onkeypress、window や document の addEventListener や onkeydown）が、押されたキー
- * （.key、.code、.keyCode、.which）を読んでいたら落とす。欄やボタンなど、その要素の上で受けるキーは見ない。
+ * （event や e の .key、.code、.keyCode、.which）を読んでいたら落とす。欄やボタンなど、その要素の上で受けるキーは見ない。
  * キーを受けても読まないもの（Reader.svelte は表を引くだけ、閲覧の見張りは操作の時刻を覚えるだけ）はよい
  */
 const SOURCES = import.meta.glob<string>("../src/**/*.{svelte,ts}", {
@@ -357,19 +357,28 @@ const SOURCES = import.meta.glob<string>("../src/**/*.{svelte,ts}", {
   eager: true,
 });
 
+/** <svelte:window> などの要素（属性の中の => で切らないよう、/> まで） */
+const WINDOW_ELEMENT = /<svelte:(?:window|document|body)\b[\s\S]*?\/>/g;
+const KEY_ATTRIBUTE = /\bonkey(?:down|up|press)\b/;
 const WINDOW_KEY_LISTENERS = [
-  /<svelte:(?:window|document|body)\b[^>]*\bonkey(?:down|up|press)\b/,
-  /\b(?:window|document|body|globalThis)\s*\.\s*addEventListener\(\s*["'`]key(?:down|up|press)["'`]/,
-  /\b(?:window|document|body|globalThis)\s*\.\s*onkey(?:down|up|press)\s*=/,
+  /\b(?:window|document|documentElement|body|globalThis)\s*\.\s*addEventListener\(\s*["'`]key(?:down|up|press)["'`]/,
+  /\b(?:window|document|documentElement|body|globalThis)\s*\.\s*onkey(?:down|up|press)\s*=/,
+  // svelte/events の on(window, "keydown", …)
+  /\bon\(\s*(?:window|document|document\.documentElement|document\.body)\s*,\s*["'`]key(?:down|up|press)["'`]/,
 ];
 /** キーの名前を文字で持ち、window か document で受ける（受ける出来事の一覧を回して足すなど） */
 const KEY_EVENT_NAME = /["'`]key(?:down|up|press)["'`]/;
-const WINDOW_LISTENER = /\b(?:window|document)\s*\.\s*addEventListener\(/;
-const KEY_READ = /\.\s*(?:key|code|keyCode|which)\b/;
+const WINDOW_LISTENER =
+  /\b(?:window|document|documentElement)\s*\.\s*addEventListener\(|\bon\(\s*(?:window|document)\b/;
+/**
+ * 出来事の押されたキーを読む。出来事の名前で見る（エラーの符号 error.code や、一覧の row.key は当たらない）
+ */
+const KEY_READ = /\b(?:e|ev|evt|event|keyEvent|keyboardEvent)\s*\.\s*(?:key|code|keyCode|which)\b/;
 
 /** 窓全体で受けたキーを読んでいれば、その説明 */
 function windowKeyViolation(source: string): string | null {
   const listens =
+    [...source.matchAll(WINDOW_ELEMENT)].some(([element]) => KEY_ATTRIBUTE.test(element)) ||
     WINDOW_KEY_LISTENERS.some((pattern) => pattern.test(source)) ||
     (KEY_EVENT_NAME.test(source) && WINDOW_LISTENER.test(source));
   if (!listens) return null;
@@ -404,7 +413,7 @@ describe("窓全体で受けたキーを、表のほかで読まない", () => {
 <svelte:window onkeydown={onKeydown} />
 `;
     expect(windowKeyViolation(`${sidebarSource}\n${handler}`)).toBe(
-      "窓全体で受けたキーを読んでいる（.key）",
+      "窓全体で受けたキーを読んでいる（event.key）",
     );
   });
 
@@ -414,6 +423,10 @@ describe("窓全体で受けたキーを、表のほかで読まない", () => {
     'window.addEventListener("keydown", (e) => { if (e.key === "b") toggle(); });',
     "document.addEventListener('keyup', (e) => e.keyCode === 66 && toggle());",
     "window.onkeydown = (e) => e.which === 66 && toggle();",
+    // 前にほかの属性（=> を含む）があっても
+    '<svelte:window onresize={() => r()} onkeydown={(e) => e.key === "b" && t()} />',
+    'on(window, "keydown", (event) => event.key === "b" && toggle());',
+    'document.documentElement.addEventListener("keydown", (e) => e.key === "b" && t());',
     // 受ける出来事の名前を一覧に持ち、回して足す
     'const TYPES = ["keydown"]; for (const t of TYPES) window.addEventListener(t, (e) => read(e.key));',
   ])("窓全体で受けたキーを読むと落ちる：%s", (source) => {
@@ -426,6 +439,10 @@ describe("窓全体で受けたキーを、表のほかで読まない", () => {
     // 窓全体で受けても、キーを読まない（表を引く、操作の時刻を覚える）
     "<svelte:window onkeydown={onKeydown} />\nfunction onKeydown(e) { keys.handle(e, place, actions); }",
     'const OPERATIONS = ["keydown", "pointerdown"]; for (const t of OPERATIONS) window.addEventListener(t, touch);',
+    // 窓全体でキーを受けて表を引くファイルに、エラーの符号や一覧の key がある
+    '<svelte:window onkeydown={onKeydown} />\nif (error.code === "server_outdated") stop();\n{#each rows as row (row.key)}{/each}',
+    // 窓全体で受けるのはキーでなく、キーは欄の上で受ける
+    '<svelte:window onresize={resize} />\n<input onkeydown={(e) => e.key === "Enter" && save()} />',
     // 窓全体で受けるのがキーでない
     "<svelte:window onpageshow={onPageShow} />\n{#each rows as row (row.key)}{/each}",
   ])("当たらない：%s", (source) => {
