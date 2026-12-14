@@ -20,13 +20,16 @@ afterEach(() => {
     rmSync(directory, { recursive: true, force: true });
 });
 
+const AREA = "apps/web/AGENTS.md";
+
 // AGENTS.md と、ほかのファイルを置いた git のリポジトリを作る。決定の参照の検査も動かせるよう、
-// 本物の決定ファイルを写す
+// 本物の決定ファイルを写す。領域の AGENTS.md は、files で別に渡さなければ、通る小さなものを置く
 function repositoryWith(agents: string, files: Record<string, string> = {}): string {
   const root = mkdtempSync(join(tmpdir(), "check-agents-"));
   directories.push(root);
   cpSync(join(repository, decisions), join(root, decisions), { recursive: true });
   writeFileSync(join(root, "AGENTS.md"), agents);
+  files = { [AREA]: area(["- 項目"]), ...files };
   for (const [file, content] of Object.entries(files)) {
     mkdirSync(dirname(join(root, file)), { recursive: true });
     writeFileSync(join(root, file), content);
@@ -50,12 +53,17 @@ function run(file: string, root?: string, env: NodeJS.ProcessEnv = {}) {
 const check = (root?: string) => run(script, root);
 
 // 「## ディレクトリ」の節に items を置き、全体を total バイトに埋めた AGENTS.md
-function agents(items: string[], total?: number): string {
-  const head = `# sendo-reader\n\n## ディレクトリ\n\n${items.join("\n")}\n\n## 言語\n\n`;
+function agents(items: string[], total?: number, title = "sendo-reader"): string {
+  const head = `# ${title}\n\n## ディレクトリ\n\n${items.join("\n")}\n\n## 言語\n\n`;
   if (total === undefined) return head;
   const rest = total - Buffer.byteLength(head) - 1;
   if (rest < 0) throw new Error("total が小さすぎる");
   return `${head}${"a".repeat(rest)}\n`;
+}
+
+// 領域の AGENTS.md。見出しの名前のほかは、ルートと同じ形
+function area(items: string[], total?: number): string {
+  return agents(items, total, "apps/web");
 }
 
 // 「- 」の行を、バイト数がちょうど bytes になるよう埋める（日本語の 3 バイトの文字を含める）
@@ -119,11 +127,13 @@ describe("AGENTS.md の検査", () => {
     directories.push(missing);
     const noFile = check(missing);
     expect(noFile.status).toBe(1);
-    expect(noFile.stderr).toBe("AGENTS.md: 読めない（ENOENT）\n");
+    expect(noFile.stderr).toBe(`AGENTS.md: 読めない（ENOENT）\n${AREA}: 読めない（ENOENT）\n`);
 
     const notGit = mkdtempSync(join(tmpdir(), "check-agents-"));
     directories.push(notGit);
     writeFileSync(join(notGit, "AGENTS.md"), agents(["- 項目"]));
+    mkdirSync(join(notGit, "apps/web"), { recursive: true });
+    writeFileSync(join(notGit, AREA), area(["- 項目"]));
     const result = check(notGit);
     expect(result.status).toBe(1);
     expect(result.stderr).toContain(`${notGit}: git の追うファイルを読めない（`);
@@ -133,6 +143,61 @@ describe("AGENTS.md の検査", () => {
     const noGit = run(script, repositoryWith(agents(["- 項目"])), { PATH: "" });
     expect(noGit.status).toBe(1);
     expect(noGit.stderr).toContain("git の追うファイルを読めない（git がない）");
+  });
+
+  it("領域の AGENTS.md がなければ、それを挙げて落ちる", () => {
+    const root = repositoryWith(agents(["- 項目"]));
+    rmSync(join(root, AREA));
+    const result = check(root);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toBe(`${AREA}: 読めない（ENOENT）\n`);
+
+    // ルートだけがないときは、ルートだけを挙げる
+    const noRoot = repositoryWith(agents(["- 項目"]));
+    rmSync(join(noRoot, "AGENTS.md"));
+    expect(check(noRoot)).toEqual({ status: 1, stderr: "AGENTS.md: 読めない（ENOENT）\n" });
+  });
+
+  it("領域の AGENTS.md は 8,000 バイトちょうどなら通り、8,001 バイトなら落ちる", () => {
+    const passing = area(["- 項目"], 8_000);
+    expect(Buffer.byteLength(passing)).toBe(8_000);
+    expect(check(repositoryWith(agents(["- 項目"]), { [AREA]: passing })).status).toBe(0);
+
+    const result = check(repositoryWith(agents(["- 項目"]), { [AREA]: area(["- 項目"], 8_001) }));
+    expect(result.status).toBe(1);
+    expect(result.stderr).toBe(`${AREA}: 全体が 8001 バイトで、上限の 8000 バイトを超える\n`);
+  });
+
+  it("領域の AGENTS.md の地図が挙げるパスがなければ落ち、パスはリポジトリの根から読む", () => {
+    const files = { "apps/web/src/main.ts": "" };
+    const passing = area(["- `apps/web/src/main.ts`"]);
+    expect(check(repositoryWith(agents(["- 項目"]), { ...files, [AREA]: passing })).status).toBe(0);
+
+    // 領域のディレクトリからの相対で書くと、根から読んで見つからず落ちる
+    const relative = area(["- `apps/web/src/nothing.ts` と `src/main.ts`"]);
+    const result = check(repositoryWith(agents(["- 項目"]), { ...files, [AREA]: relative }));
+    expect(result.status).toBe(1);
+    expect(result.stderr).toBe(
+      `${AREA}:5: apps/web/src/nothing.ts がない（git が追うファイルかディレクトリにない）\n`,
+    );
+  });
+
+  it("領域の AGENTS.md の項目も 400 バイトを超えると落ち、ディレクトリの節がなければ落ちる", () => {
+    expect(check(repositoryWith(agents(["- 項目"]), { [AREA]: area([item(400)]) })).status).toBe(0);
+    const long = check(repositoryWith(agents(["- 項目"]), { [AREA]: area([item(401)]) }));
+    expect(long.status).toBe(1);
+    expect(long.stderr).toContain(`${AREA}:5: 項目が 401 バイト`);
+
+    const noSection = check(repositoryWith(agents(["- 項目"]), { [AREA]: "# apps/web\n" }));
+    expect(noSection.status).toBe(1);
+    expect(noSection.stderr).toBe(`${AREA}: 「## ディレクトリ」の節がない\n`);
+  });
+
+  it("領域の AGENTS.md の決定への参照も、決定の参照の検査で確かめる", () => {
+    const decided = `${area(["- 項目"])}- ${decisions}/container.md の 99\n`;
+    const result = run(refsScript, repositoryWith(agents(["- 項目"]), { [AREA]: decided }));
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(`${AREA}:9: container.md に 99 はない`);
   });
 
   it("全体は 21,000 バイトちょうどなら通り、21,001 バイトなら落ちる", () => {

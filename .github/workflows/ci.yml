@@ -63,7 +63,7 @@ jobs:
       - name: Check decision refs
         run: node scripts/check-decision-refs.mjs
 
-      # AGENTS.md の全体と「ディレクトリ」の節の 1 項目が上限以下か、地図のパスが実在するか。
+      # AGENTS.md と apps/web/AGENTS.md の全体と「ディレクトリ」の節の 1 項目が上限以下か、地図のパスが実在するか。
       # AGENTS.md だけを変える PR は Markdown だけの PR なので、ここ（いつも動くジョブ）で確かめる
       - name: Check AGENTS.md
         run: node scripts/check-agents.mjs
@@ -81,7 +81,7 @@ jobs:
         run: node scripts/check-browser-deps.mjs
 
       # 画面の lib/ の直下に、決めた土台のほかのファイルを置いていないか。関心ごとのディレクトリが
-      # AGENTS.md の地図に載っているか（AGENTS.md だけを変える PR も確かめるので、いつも動くジョブで）
+      # apps/web/AGENTS.md の地図に載っているか（AGENTS.md だけを変える PR も確かめるので、いつも動くジョブで）
       - name: Check lib layout
         run: node scripts/check-lib-layout.mjs
 

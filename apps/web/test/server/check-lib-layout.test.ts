@@ -17,7 +17,7 @@ import { afterEach, describe, expect, it } from "vitest";
 const repository = fileURLToPath(new URL("../../../../", import.meta.url));
 const script = join(repository, "scripts/check-lib-layout.mjs");
 const LIB = "apps/web/src/lib";
-const AGENTS = "AGENTS.md";
+const AGENTS = "apps/web/AGENTS.md";
 
 const directories: string[] = [];
 afterEach(() => {
@@ -25,7 +25,7 @@ afterEach(() => {
     rmSync(directory, { recursive: true, force: true });
 });
 
-/** 今の lib/ と AGENTS.md を写したディレクトリ */
+/** 今の lib/ と apps/web/AGENTS.md を写したディレクトリ */
 function copied(): string {
   const root = mkdtempSync(join(tmpdir(), "check-lib-layout-"));
   directories.push(root);
@@ -124,7 +124,7 @@ describe("scripts/check-lib-layout.mjs", () => {
     expect(result.stderr).toContain(`${LIB}/embeds/: ない`);
   });
 
-  it("AGENTS.md の地図からディレクトリの行を消すと落ちる", () => {
+  it("apps/web/AGENTS.md の地図からディレクトリの行を消すと落ちる", () => {
     const root = copied();
     const path = join(root, AGENTS);
     const text = readFileSync(path, "utf8");
@@ -134,7 +134,7 @@ describe("scripts/check-lib-layout.mjs", () => {
     const result = check(root);
     expect(result.status).toBe(1);
     expect(result.stderr).toContain(
-      `AGENTS.md: 地図（## ディレクトリ）に \`${LIB}/system/\` の行がない`,
+      `apps/web/AGENTS.md: 地図（## ディレクトリ）に \`${LIB}/system/\` の行がない`,
     );
   });
 

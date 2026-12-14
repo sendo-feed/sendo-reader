@@ -5,16 +5,16 @@
 // 決まり（#600 の「分けたあとの形」、#609）：
 // - lib/ のコントローラーと処理は、関心ごとのディレクトリ（DIRECTORIES）に置く。直下に置くのは、画面のどこからでも
 //   使う土台（ROOT_FILES）だけにする。直下にファイルが平らに並ぶと、どの関心のものかが名前でしか分からなくなるため
-// - ディレクトリごとに、AGENTS.md の地図に 1 行を書く（`apps/web/src/lib/<ディレクトリ>/` を挙げる）
+// - ディレクトリごとに、apps/web/AGENTS.md の地図に 1 行を書く（`apps/web/src/lib/<ディレクトリ>/` を挙げる）
 //
 // 確かめ方（ファイルシステムを読む。git が追っていない、足したばかりのファイルも落とす）：
 // - lib/ の直下のファイルのうち、ROOT_FILES にないものがあれば落とす（拡張子によらない）。名前が「.」で始まる
 //   ファイルで、コードの拡張子（CODE）で終わらないもの（.DS_Store など、OS や道具が置く隠しファイル）は見ない。
 //   隠しディレクトリと、「.」で始まるコードのファイルは、ほかと同じに確かめる
-// - lib/ の直下のディレクトリのうち、DIRECTORIES にないものがあれば落とす（足すなら、AGENTS.md の地図に 1 行足し、
+// - lib/ の直下のディレクトリのうち、DIRECTORIES にないものがあれば落とす（足すなら、apps/web/AGENTS.md の地図に 1 行足し、
 //   ここにも足す）
 // - ROOT_FILES のファイルか DIRECTORIES のディレクトリがなければ落とす（名前を変えたり消したりしたら、ここも直す）
-// - AGENTS.md の「## ディレクトリ」の節に、DIRECTORIES のどれかの `apps/web/src/lib/<ディレクトリ>/` がなければ落とす
+// - apps/web/AGENTS.md の「## ディレクトリ」の節に、DIRECTORIES のどれかの `apps/web/src/lib/<ディレクトリ>/` がなければ落とす
 //
 // 読み込むのは Node の組み込みだけにする（CI の、依存を入れないジョブで動かす）。
 import { existsSync, readdirSync, readFileSync } from "node:fs";
@@ -22,7 +22,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const LIB = "apps/web/src/lib";
-const AGENTS = "AGENTS.md";
+const AGENTS = "apps/web/AGENTS.md";
 const SECTION = "## ディレクトリ";
 
 /**
@@ -44,7 +44,7 @@ const ROOT_FILES = new Set([
   "system-status.svelte.ts",
 ]);
 
-/** 関心ごとのディレクトリ（AGENTS.md の地図に 1 行ずつ書く） */
+/** 関心ごとのディレクトリ（apps/web/AGENTS.md の地図に 1 行ずつ書く） */
 const DIRECTORIES = new Set([
   "app",
   "article",
@@ -78,7 +78,7 @@ function parseArgs(argv) {
   return options;
 }
 
-/** AGENTS.md の「## ディレクトリ」の節（次の見出しの手前まで）。なければ null */
+/** apps/web/AGENTS.md の「## ディレクトリ」の節（次の見出しの手前まで）。なければ null */
 function directorySection(root) {
   const path = join(root, AGENTS);
   if (!existsSync(path)) return null;
@@ -101,7 +101,7 @@ function check(root) {
     if (entry.isDirectory()) {
       if (!DIRECTORIES.has(entry.name)) {
         problems.push(
-          `${LIB}/${entry.name}/: 決めていないディレクトリ。足すなら AGENTS.md の地図に 1 行足し、scripts/check-lib-layout.mjs の DIRECTORIES にも足す`,
+          `${LIB}/${entry.name}/: 決めていないディレクトリ。足すなら ${AGENTS} の地図に 1 行足し、scripts/check-lib-layout.mjs の DIRECTORIES にも足す`,
         );
       }
     } else if (!ROOT_FILES.has(entry.name)) {
