@@ -2,15 +2,17 @@
 //
 //   node scripts/check-agents.mjs
 //
-// 確かめるのは次の 3 つ。書き方と出し方は、sendo の scripts/check-agents.mjs とそろえる。
-// - AGENTS.md の全体の大きさが、上限（MAX_TOTAL_BYTES）以下か
+// 確かめるのは、ルートの AGENTS.md と領域の AGENTS.md（FILES。docs/decisions/documentation.md の
+// 「コミットメッセージ」の節）。どちらもなければ落ちる。ファイルごとに次の 3 つを確かめる。書き方と出し方は、
+// sendo の scripts/check-agents.mjs とそろえる。
+// - 全体の大きさが、ファイルの上限（ルートは MAX_TOTAL_BYTES、領域は MAX_AREA_BYTES）以下か
 // - 「## ディレクトリ」の節の 1 項目の大きさが、上限（MAX_ITEM_BYTES）以下か。1 項目は、入れ子も含む 1 つの
 //   「- 」の行と、そのあとの続きの行（空行か次の「- 」の行の手前まで）。大きさは、行の中身を改行でつないだ
 //   バイト数（最後の改行は数えない）。決定が AGENTS.md に書くと決めた文の項目は、印のコメント
 //   「<!-- 決定で決めた文：docs/decisions/<ファイル>.md の <番号> -->」を付けて、この上限から外す
 //   （全体の上限には数える）。印の参照が引けるかは scripts/check-decision-refs.mjs が確かめる
 // - 「## ディレクトリ」の節がバッククォートで挙げるパスのうち、PATH_PREFIXES のどれかから始まるものが、
-//   git の追っているファイルかディレクトリとして実在するか。sendo のファイルを指すパス（同じ行のすぐ前に
+//   git の追っているファイルかディレクトリとして実在するか（パスはリポジトリの根から書く）。sendo のファイルを指すパス（同じ行のすぐ前に
 //   「sendo の 」を書いたもの）と、ビルドのあとにできるパス（BUILD_OUTPUTS のディレクトリの中）は確かめない
 //
 // 上限を上げるときは、PR の説明に理由を書く（AGENTS.md の「AGENTS.md に書くもの」）。
@@ -20,6 +22,11 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const MAX_TOTAL_BYTES = 21_000;
+const MAX_AREA_BYTES = 8_000;
+const FILES = [
+  { file: "AGENTS.md", max: MAX_TOTAL_BYTES },
+  { file: "apps/web/AGENTS.md", max: MAX_AREA_BYTES },
+];
 const MAX_ITEM_BYTES = 400;
 const PATH_PREFIXES = [".claude/", ".github/", "apps/", "docs/", "packages/", "scripts/"];
 // ビルドやテストのあとにできるディレクトリ（git は追わない）
@@ -97,68 +104,89 @@ function checksPath(text, match) {
   return !path.split("/").some((part) => BUILD_OUTPUTS.has(part));
 }
 
-function main() {
-  const options = parseArgs(process.argv.slice(2));
-  const file = "AGENTS.md";
-  let content;
-  try {
-    content = readFileSync(join(options.root, file));
-  } catch (error) {
-    console.error(`${file}: 読めない（${error.code ?? error.message}）`);
-    process.exitCode = 1;
-    return;
-  }
-  const errors = [];
-
-  if (content.length > MAX_TOTAL_BYTES) {
-    errors.push(
-      `${file}: 全体が ${content.length} バイトで、上限の ${MAX_TOTAL_BYTES} バイトを超える`,
-    );
+// 1 つの AGENTS.md の大きさ、項目の大きさ、挙げたパスを確かめ、見つけた問題を errors に足す。
+// git の追うファイルは、要ったときに一度だけ読む（tracked）
+function checkFile(file, max, content, tracked, errors) {
+  if (content.length > max) {
+    errors.push(`${file}: 全体が ${content.length} バイトで、上限の ${max} バイトを超える`);
   }
 
   const lines = content.toString("utf8").split("\n");
   const section = sectionLines(lines);
   if (section === null) {
     errors.push(`${file}: 「${SECTION}」の節がない`);
-  } else {
-    for (const item of items(section)) {
-      const text = item.lines.join("\n");
-      const bytes = Buffer.byteLength(text);
-      if (bytes > MAX_ITEM_BYTES && !marker.test(text)) {
-        errors.push(
-          `${file}:${item.number}: 項目が ${bytes} バイトで、上限の ${MAX_ITEM_BYTES} バイトを超える（${item.lines[0].trim().slice(0, 60)}）`,
-        );
-      }
+    return;
+  }
+  for (const item of items(section)) {
+    const text = item.lines.join("\n");
+    const bytes = Buffer.byteLength(text);
+    if (bytes > MAX_ITEM_BYTES && !marker.test(text)) {
+      errors.push(
+        `${file}:${item.number}: 項目が ${bytes} バイトで、上限の ${MAX_ITEM_BYTES} バイトを超える（${item.lines[0].trim().slice(0, 60)}）`,
+      );
     }
+  }
 
-    let paths;
+  const paths = tracked();
+  for (const line of section) {
+    for (const match of line.text.matchAll(/`([^`\s]+)`/g)) {
+      if (!checksPath(line.text, match)) continue;
+      const path = match[1];
+      if (!paths.has(path) && !paths.has(`${path}/`))
+        errors.push(
+          `${file}:${line.number}: ${path} がない（git が追うファイルかディレクトリにない）`,
+        );
+    }
+  }
+}
+
+class GitError extends Error {}
+
+function main() {
+  const options = parseArgs(process.argv.slice(2));
+  const contents = [];
+  const unreadable = [];
+  for (const { file, max } of FILES) {
     try {
-      paths = trackedPaths(options.root);
+      contents.push({ file, max, content: readFileSync(join(options.root, file)) });
+    } catch (error) {
+      unreadable.push(`${file}: 読めない（${error.code ?? error.message}）`);
+    }
+  }
+  if (unreadable.length > 0) {
+    for (const error of unreadable) console.error(error);
+    process.exitCode = 1;
+    return;
+  }
+
+  let paths = null;
+  const tracked = () => {
+    try {
+      paths ??= trackedPaths(options.root);
     } catch (error) {
       // git がないときと、git が失敗したとき（リポジトリでない、持ち主が違うなど）を分け、git の文をそのまま出す
       const detail =
         error.code === "ENOENT" ? "git がない" : String(error.stderr ?? "").trim() || error.message;
-      console.error(`${options.root}: git の追うファイルを読めない（${detail}）`);
-      process.exitCode = 1;
-      return;
+      throw new GitError(`${options.root}: git の追うファイルを読めない（${detail}）`);
     }
-    for (const line of section) {
-      for (const match of line.text.matchAll(/`([^`\s]+)`/g)) {
-        if (!checksPath(line.text, match)) continue;
-        const path = match[1];
-        if (!paths.has(path) && !paths.has(`${path}/`))
-          errors.push(
-            `${file}:${line.number}: ${path} がない（git が追うファイルかディレクトリにない）`,
-          );
-      }
-    }
+    return paths;
+  };
+  const errors = [];
+  try {
+    for (const { file, max, content } of contents) checkFile(file, max, content, tracked, errors);
+  } catch (error) {
+    if (!(error instanceof GitError)) throw error;
+    console.error(error.message);
+    process.exitCode = 1;
+    return;
   }
 
   if (errors.length > 0) {
     for (const error of errors) console.error(error);
     process.exitCode = 1;
   } else {
-    console.log(`${file} を確認した（${content.length} バイト）`);
+    const sizes = contents.map(({ file, content }) => `${file} ${content.length} バイト`);
+    console.log(`AGENTS.md を確認した（${sizes.join("、")}）`);
   }
 }
 
