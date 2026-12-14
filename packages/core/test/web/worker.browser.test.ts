@@ -386,7 +386,9 @@ describe("複数のタブ", () => {
     // 代表でないタブも、同じ代表（同じ ID）を知る
     for (const tab of others) expect(tab.client.leader()).toEqual({ id, self: false });
 
-    first.worker.terminate();
+    // ページを移る前と同じく、窓口からワーカーを止める。止めたタブは、もう代表として扱わない
+    first.client.stop();
+    expect(first.client.leader()).toBeNull();
     // 残ったタブのどちらかが引き継ぎ、もう一方はその代表に替える
     await vi.waitFor(() => {
       const next = others.find((tab) => tab.client.leader()?.self === true);

@@ -70,11 +70,7 @@ if (location.pathname === AUTHORIZE_PATH) {
     window,
     locks: navigator.locks,
     leaderLock: leaderLockName(),
-    // 止めたワーカーは代表でなくなる。ページが残っても（移れなかった）、代表として答えない
-    release: () => {
-      leader = () => null;
-      reader.stop();
-    },
+    release: reader.stop,
     reload: () => location.reload(),
     assign: (url) => location.assign(url),
     onStalled: () => {

@@ -45,6 +45,11 @@ export type ReaderClient = Remote<Pick<ReaderCore, ReaderMethod>> & {
    * 間と、代表のロックを取って DB を開いている間は null
    */
   leader(): ReaderLeader | null;
+  /**
+   * ワーカーを止める（代表のロックと DB を離す）。そのあと窓口は答えず、leader は null を返す（ページが
+   * 残っても、代表として扱わない）
+   */
+  stop(): void;
 };
 
 /** 自分のタブのワーカーが知っている代表。id は代表のワーカーの ID、self はこのタブが代表か */
@@ -124,5 +129,9 @@ export function connectReader(worker: Worker): ReaderClient {
   };
   client.notifyVisible = () => post({ type: "visible" });
   client.leader = () => leader;
+  client.stop = () => {
+    leader = null;
+    worker.terminate();
+  };
   return client as ReaderClient;
 }
