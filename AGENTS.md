@@ -90,7 +90,7 @@ Conventional Commits を土台にする。全文は https://github.com/sendo-fee
   - `{@html}` を使わない（Biome の `noSvelteAtHtmlTags` で検査している）。本文の HTML は、sendo がサニタイズしてあっても信頼しない。core で、通すタグと属性だけの木にしてから（`src/content/parse.ts`）、専用の部品（`ArticleBody.svelte`）で出す。HTML の文字列を、画面に渡さない（`innerHTML` や `DOMParser` に入れない）
   - URL は `toSafeHttpUrl`（`packages/core`）を通し、http ／ https のものだけを `href` に入れる
   - 画像の URL（記事の `thumbnailUrl`、フィードの `iconUrl`）は、sendo から受け取ったものをそのまま使う。組み立てない、書き換えない、中身（`url=` や `sig=`）を読まない（`docs/decisions/images.md`）。同じオリジンを指すかは、同期で受けるときに `toSameOriginUrl` で確かめる
-- CSP（`apps/web/security-headers.ts`）を緩めず、ほかのオリジンへ通信しない。画面だけの決まり（CSP の例外、PDF、通知の中身など）は `apps/web/AGENTS.md` の「守る規約」
+- CSP（`apps/web/security-headers.ts`）を緩めず、`eval` とほかのオリジンへの通信を使わない。画面だけの決まり（CSP の例外、PDF、通知など）は `apps/web/AGENTS.md` の「守る規約」
 - ログインは sendo のセッションのクッキーで行う（`docs/decisions/local-first.md` の 6）。リクエストに `Authorization` を付けない。アクセストークンなど sendo が返す秘密は、画面に一度出すだけにし、手元の DB、ログ、エラーの表示、URL、Service Worker のキャッシュに入れない
 - 速さの予算（`docs/decisions/performance.md`）を超える依存を足さない。足す前に `pnpm build && pnpm size` で確かめる
 - `packages/core/src`、`apps/web/src`、`apps/web/sw`、`apps/web/server` の `.ts` と `.svelte` のファイルは、決めた行数（`scripts/size-budget.json`）より大きくしない。超えたら分ける。一覧を上げる `size-budget-raise` のラベルは人間だけが付ける（`scripts/check-size-budget.mjs`）

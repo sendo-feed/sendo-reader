@@ -155,7 +155,7 @@ describe("AGENTS.md の検査", () => {
     // ルートだけがないときは、ルートだけを挙げる
     const noRoot = repositoryWith(agents(["- 項目"]));
     rmSync(join(noRoot, "AGENTS.md"));
-    expect(check(noRoot).stderr).toBe("AGENTS.md: 読めない（ENOENT）\n");
+    expect(check(noRoot)).toEqual({ status: 1, stderr: "AGENTS.md: 読めない（ENOENT）\n" });
   });
 
   it("領域の AGENTS.md は 8,000 バイトちょうどなら通り、8,001 バイトなら落ちる", () => {
