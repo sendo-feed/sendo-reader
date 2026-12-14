@@ -17,5 +17,6 @@ export interface StartedReader {
 /** 手元の DB と同期を持つワーカーを起こし、その窓口を返す */
 export function startReader(): StartedReader {
   const worker = new Worker(trustedScriptUrl(workerUrl), { type: "module", name: "sendo-reader" });
-  return { client: connectReader(worker), stop: () => worker.terminate() };
+  const client = connectReader(worker);
+  return { client, stop: () => client.stop() };
 }

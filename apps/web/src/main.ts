@@ -1,5 +1,5 @@
 // 画面の入口。一番外の部品は App.svelte
-import { leaderLockName } from "@sendo-reader/core/web";
+import { leaderLockName, type ReaderLeader } from "@sendo-reader/core/web";
 import { trimImageCache } from "@sendo-reader/core/web/image-cache";
 import { mount } from "svelte";
 import App from "./App.svelte";
@@ -37,6 +37,8 @@ if (!target) throw new Error("#app が見つからない");
 let onVisible: (reloading: boolean) => void = () => {};
 /** 新しい版を確かめる時と同じ確かめを、すぐ行う（手元の dev サーバーでは、版の切り替えを使わない） */
 let checkUpdate = () => {};
+/** 今の代表のタブ（ワーカーを起こすまでと、OAuth の許可の画面では、分からない） */
+let leader: () => ReaderLeader | null = () => null;
 
 // sendo に版で断られたら、どれが古いかを見分けて知らせる（docs/decisions/local-first.md の 7）。画面が
 // 古ければ、新しい版を確かめる時と同じ確かめに任せる。OAuth の許可の画面でも使う
@@ -47,6 +49,8 @@ apiVersionNotice.connect({
   outdated: () => checkUpdate(),
   // 聞かれたタブは /version.json を取ってから答える。取るのを待つ上限（5 秒）より長く待つ
   waitMs: 6_000,
+  // 古い版かを聞かれて答えるのは代表のタブだけ。代表のタブなら、ほかのタブには聞かない
+  leader: () => leader(),
 });
 
 if (location.pathname === AUTHORIZE_PATH) {
@@ -58,6 +62,7 @@ if (location.pathname === AUTHORIZE_PATH) {
   // 一覧の位置は画面の側で戻す（lib/reader/reader-list.svelte.ts。docs/decisions/ui.md の 6）
   history.scrollRestoration = "manual";
   const reader = startReader();
+  leader = () => reader.client.leader();
   // reader の外へ移る前と bfcache に入るときにワーカーを止め、bfcache から戻ったら読み込み直す。
   // Safari は、ワーカーごとページを止めて残すので、代表のロックを持ったまま、次に開いたページを
   // 待たせる（lib/app/back-forward-cache.ts）

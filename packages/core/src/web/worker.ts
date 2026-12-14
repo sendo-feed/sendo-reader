@@ -67,6 +67,9 @@ const VISIBLE_SYNC_AFTER_MS = 30_000;
  * 版の違うタブが混ざることがあるので、ワーカーどうしのやり取りには版の番号を付ける
  * （docs/decisions/local-first.md の 5）。代表の番号を知るまで頼まず、合わなければ頼まずに
  * ProtocolMismatchError で返す。代表も、番号の合わない頼みは処理せずに同じ失敗を返す。
+ *
+ * 自分のタブには、今の代表（どのワーカーか、自分か）を、替わるたびに知らせる。画面は、版で断られたときに
+ * 送ったのが自分か、ほかのタブかを見分けるのに使う（docs/decisions/local-first.md の 7）。
  */
 export function runReaderWorker(options: ReaderWorkerOptions = {}): void {
   const namespace = options.namespace ?? DEFAULT_NAMESPACE;
@@ -112,6 +115,9 @@ export function runReaderWorker(options: ReaderWorkerOptions = {}): void {
   const handled = new Set<string>();
 
   const toTab = (message: WorkerMessage) => scope.postMessage(message);
+  /** 自分のタブに、今の代表を知らせる（画面が、送ったのがどのタブかを見分けるため） */
+  const tellLeader = (leaderId: string | null) =>
+    toTab({ type: "leader", leaderId, self: leaderId === workerId });
   const toPeers = (message: PeerMessage) => peers.postMessage(message);
 
   scope.addEventListener("message", (event: MessageEvent<TabMessage>) => {
@@ -242,6 +248,7 @@ export function runReaderWorker(options: ReaderWorkerOptions = {}): void {
   /** ほかのタブが代表になった（または、代表を知った） */
   function onLeader(next: { id: string; version: number | null }): void {
     currentLeader = next;
+    tellLeader(next.id);
     if (next.version !== version) {
       afterMismatch = true;
       // 番号が合わない。答えの来ていない呼び出しも、待たせずに失敗で返す
@@ -275,6 +282,7 @@ export function runReaderWorker(options: ReaderWorkerOptions = {}): void {
       // 前の代表はもういない（番号の合わない代表でも、もう頼みを断らない）
       locked = true;
       currentLeader = null;
+      tellLeader(null);
       try {
         leader = await becomeLeader();
       } catch (error) {
@@ -343,6 +351,7 @@ export function runReaderWorker(options: ReaderWorkerOptions = {}): void {
       toPeers({ type: "changed", version, tables: changed });
     });
     const current = { core, scheduler, updates };
+    tellLeader(workerId);
 
     // 代表を待っている間に自分のタブから頼まれた呼び出しは、ここで受ける
     for (const call of forwarded.values()) {

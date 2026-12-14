@@ -373,6 +373,32 @@ describe("複数のタブ", () => {
     expect(second.changes).not.toContainEqual([...TABLES].sort());
   });
 
+  test("どのタブが代表かを画面に知らせ、代表のタブが閉じたら引き継いだ代表に替える", async () => {
+    const { open } = world();
+    const tabs = [open(), open(), open()] as [Tab, Tab, Tab];
+    // 代表は、頼みの答えより先に知らされる（代表でないタブは、代表を知ってから頼みを送る）
+    await Promise.all(tabs.map((tab) => tab.client.isSignedIn()));
+    const first = tabs.find((tab) => tab.client.leader()?.self === true) as Tab;
+    const id = first.client.leader()?.id;
+    const others = tabs.filter((tab) => tab !== first);
+    expect(others).toHaveLength(2);
+    // 代表でないタブも、同じ代表（同じ ID）を知る
+    for (const tab of others) expect(tab.client.leader()).toEqual({ id, self: false });
+
+    // ページを移る前と同じく、窓口からワーカーを止める。止めたタブは、もう代表として扱わない
+    first.client.stop();
+    expect(first.client.leader()).toBeNull();
+    // 残ったタブのどちらかが引き継ぎ、もう一方はその代表に替える（引き継ぐ前の頼みは、新しい代表が答える）
+    await Promise.all(others.map((tab) => tab.client.isSignedIn()));
+    await vi.waitFor(() => {
+      const next = others.find((tab) => tab.client.leader()?.self === true);
+      expect(next).toBeDefined();
+      const rest = others.find((tab) => tab !== next) as Tab;
+      expect(rest.client.leader()).toEqual({ id: next?.client.leader()?.id, self: false });
+    });
+    expect(others.map((tab) => tab.client.leader()?.id)).not.toContain(id);
+  });
+
   test("3 つのタブで代表が 2 回入れ替わっても、どのタブからも使える", async () => {
     const { server, open, signIn } = world();
     const feed = server.subscribe({ url: "https://example.com/feed.xml" });

@@ -10,15 +10,23 @@
  *   知らせも出さない（次に断られたときに取り直す）。画面のスレッドの窓口（watchedFetch）で断られたものは、
  *   このタブが自分の版で送ったので、ほかのタブには聞かない
  *
- * 代表のタブだけが古い場合に気づけるよう、タブどうしで BroadcastChannel を使う。聞かれたタブは、自分も
- * /version.json を取り、自分の版と違えば（自分が古ければ）答える。少し待っても答えがなければ、古いタブは
- * ないとする。
+ * 代表のタブだけが古い場合に気づけるよう、タブどうしで BroadcastChannel を使う。聞かれたタブは、代表の
+ * タブ（sendo に送っているタブ）のときだけ、自分も /version.json を取り、自分の版と違えば（自分が古ければ）
+ * 答える。代表でないタブが古くても、同期は止まらないので答えない。どのタブが代表かは core が知らせる
+ * （ReaderClient の leader）。少し待っても答えがなければ、古いタブはないとする。このタブが代表なら、
+ * 断られたのは自分の版なので聞かない。聞いている間に代表が替わったら（代表のタブを閉じた）、答えたのが
+ * 前の代表かもしれず、答えがないのも閉じたためかもしれないので、見分けず、知らせも出さない（新しい代表が
+ * すぐ同期し、次に断られたときに見分け直す）。代表が分からない間（ロックを取って DB を開いている）も同じ。
+ * ワーカーを止めたタブ（ページを移る前や bfcache に入るとき。移れずにページが残っても）は、代表が分からない
+ * 扱いになり、答えない。
+ * 古い版の画面は、代表でなくても答えるので、それが開いている間は、代表でない古いタブにも答えられうる
  *
  * 知らせは、同期か、このタブの sendo に届かないとできない操作が通ったら消す（passed）。ログアウトと
  * ユーザーの切り替えでも消す。閉じた印（Dismiss）は画面のメモリーにだけ持ち、種類が替わったらまた出す。
  * 見分けている途中で通ったか、次の断りが来たら、前の見分けの結果は使わない
  */
 import type { ApiVersionRefusal } from "@sendo-reader/core";
+import type { ReaderLeader } from "@sendo-reader/core/web";
 import { type AppVersion, sameVersion, serverVersion } from "./app-update";
 
 /** どれが古いか。sendo、reader のコンテナ、reader のコンテナの不具合、代表のタブ（ほかのタブ） */
@@ -61,6 +69,8 @@ export interface ApiVersionEnvironment {
   outdated: () => void;
   /** ほかのタブの答えを待つ時間（ミリ秒） */
   waitMs: number;
+  /** 今の代表（core の ReaderClient の leader。ワーカーのない画面と、分からない間は null） */
+  leader: () => ReaderLeader | null;
 }
 
 const ASK = "old?";
@@ -76,9 +86,10 @@ export class ApiVersionNotice {
   connect(env: ApiVersionEnvironment): void {
     this.#env = env;
     env.channel?.addEventListener("message", (event) => {
-      if ((event as MessageEvent).data !== ASK) return;
+      // 答えるのは代表のタブだけ。/version.json を取っている間に代表でなくなったら答えない
+      if ((event as MessageEvent).data !== ASK || env.leader()?.self !== true) return;
       void this.#isOld(env).then((old) => {
-        if (old) env.channel?.postMessage(OLD);
+        if (old && env.leader()?.self === true) env.channel?.postMessage(OLD);
       });
     });
   }
@@ -113,10 +124,11 @@ export class ApiVersionNotice {
       env.outdated();
       return true;
     }
-    const tab = askTabs && (await this.#askOld(env));
-    if (round === this.#round) {
-      this.#set(tab ? "tab" : refusal === "client_outdated" ? "reader" : "bug");
-    }
+    const tab = askTabs ? await this.#askOld(env) : false;
+    if (round !== this.#round) return true;
+    // 聞いている間に代表が替わった（か、代表が分からない）。前に見分けた知らせも出さない
+    if (tab === null) this.#set(null);
+    else this.#set(tab ? "tab" : refusal === "client_outdated" ? "reader" : "bug");
     return true;
   }
 
@@ -141,14 +153,20 @@ export class ApiVersionNotice {
     return server !== null && !sameVersion(server, env.version);
   }
 
-  /** ほかのタブに、古い版かを聞く。少し待っても答えがなければ false */
-  #askOld({ channel, waitMs }: ApiVersionEnvironment): Promise<boolean> {
+  /**
+   * 代表のタブに、古い版かを聞く。少し待っても答えがなければ false。このタブが代表なら聞かずに false。
+   * 代表が分からないか、聞いている間に替わったら null（見分けない）
+   */
+  #askOld({ channel, waitMs, leader }: ApiVersionEnvironment): Promise<boolean | null> {
     if (channel === null) return Promise.resolve(false);
+    const asked = leader();
+    if (asked === null) return Promise.resolve(null);
+    if (asked.self) return Promise.resolve(false);
     return new Promise((resolve) => {
       const done = (old: boolean) => {
         channel.removeEventListener("message", onMessage);
         clearTimeout(timer);
-        resolve(old);
+        resolve(leader()?.id === asked.id ? old : null);
       };
       const onMessage = (event: Event) => {
         if ((event as MessageEvent).data === OLD) done(true);

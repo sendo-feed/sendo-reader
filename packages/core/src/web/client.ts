@@ -40,7 +40,23 @@ export type ReaderClient = Remote<Pick<ReaderCore, ReaderMethod>> & {
   onCleared(listener: () => void): () => void;
   /** タブが前に出たことを知らせる（しばらく同期していなければ同期する） */
   notifyVisible(): void;
+  /**
+   * 今の代表（sendo に送っているタブ）。自分のワーカーが最後に知らせたもので、待たずに返す。まだ分からない
+   * 間と、代表のロックを取って DB を開いている間は null
+   */
+  leader(): ReaderLeader | null;
+  /**
+   * ワーカーを止める（代表のロックと DB を離す）。そのあと窓口は答えず、leader は null を返す（ページが
+   * 残っても、代表として扱わない）
+   */
+  stop(): void;
 };
+
+/** 自分のタブのワーカーが知っている代表。id は代表のワーカーの ID、self はこのタブが代表か */
+export interface ReaderLeader {
+  id: string;
+  self: boolean;
+}
 
 /** 自分のタブのワーカー（runReaderWorker を動かすもの）につなぐ */
 export function connectReader(worker: Worker): ReaderClient {
@@ -52,6 +68,7 @@ export function connectReader(worker: Worker): ReaderClient {
   const changeListeners = new Set<(tables: ReadonlySet<Table>) => void>();
   const statusListeners = new Set<(status: SyncStatus) => void>();
   const clearedListeners = new Set<() => void>();
+  let leader: ReaderLeader | null = null;
 
   const post = (message: TabMessage) => worker.postMessage(message);
 
@@ -70,6 +87,8 @@ export function connectReader(worker: Worker): ReaderClient {
       for (const listener of statusListeners) listener(message.status);
     } else if (message.type === "cleared") {
       for (const listener of clearedListeners) listener();
+    } else if (message.type === "leader") {
+      leader = message.leaderId === null ? null : { id: message.leaderId, self: message.self };
     }
   });
 
@@ -109,5 +128,10 @@ export function connectReader(worker: Worker): ReaderClient {
     return () => clearedListeners.delete(listener);
   };
   client.notifyVisible = () => post({ type: "visible" });
+  client.leader = () => leader;
+  client.stop = () => {
+    leader = null;
+    worker.terminate();
+  };
   return client as ReaderClient;
 }
