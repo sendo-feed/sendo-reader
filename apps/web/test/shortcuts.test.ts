@@ -348,7 +348,7 @@ describe("表のほかに書いていない", () => {
  * 検査：窓全体（window、document、body）で受けたキーを、表のほかで読まない。
  * apps/web/src の部品とコントローラー（.svelte、.ts）を見る。窓全体でキーを受けるファイル（<svelte:window> などの
  * onkeydown ／ onkeyup ／ onkeypress、window や document の addEventListener や onkeydown）が、押されたキー
- * （event や e の .key、.code、.keyCode、.which）を読んでいたら落とす。欄やボタンなど、その要素の上で受けるキーは見ない。
+ * （event、e、KeyboardEvent と型を書いた引数の .key、.code、.keyCode、.which か、分割代入の { key }）を読んでいたら落とす。欄やボタンなど、その要素の上で受けるキーは見ない。
  * キーを受けても読まないもの（Reader.svelte は表を引くだけ、閲覧の見張りは操作の時刻を覚えるだけ）はよい
  */
 const SOURCES = import.meta.glob<string>("../src/**/*.{svelte,ts}", {
@@ -357,8 +357,22 @@ const SOURCES = import.meta.glob<string>("../src/**/*.{svelte,ts}", {
   eager: true,
 });
 
-/** <svelte:window> などの要素（属性の中の => で切らないよう、/> まで） */
-const WINDOW_ELEMENT = /<svelte:(?:window|document|body)\b[\s\S]*?\/>/g;
+/** <svelte:window> などの開きタグ。属性の {…} の中（=> の > など）では閉じない */
+function windowElements(source: string): string[] {
+  const elements: string[] = [];
+  for (const match of source.matchAll(/<svelte:(?:window|document|body)\b/g)) {
+    let depth = 0;
+    let end = match.index;
+    for (; end < source.length; end += 1) {
+      const char = source[end];
+      if (char === "{") depth += 1;
+      else if (char === "}") depth -= 1;
+      else if (char === ">" && depth === 0) break;
+    }
+    elements.push(source.slice(match.index, end + 1));
+  }
+  return elements;
+}
 const KEY_ATTRIBUTE = /\bonkey(?:down|up|press)\b/;
 const WINDOW_KEY_LISTENERS = [
   /\b(?:window|document|documentElement|body|globalThis)\s*\.\s*addEventListener\(\s*["'`]key(?:down|up|press)["'`]/,
@@ -370,20 +384,35 @@ const WINDOW_KEY_LISTENERS = [
 const KEY_EVENT_NAME = /["'`]key(?:down|up|press)["'`]/;
 const WINDOW_LISTENER =
   /\b(?:window|document|documentElement)\s*\.\s*addEventListener\(|\bon\(\s*(?:window|document)\b/;
-/**
- * 出来事の押されたキーを読む。出来事の名前で見る（エラーの符号 error.code や、一覧の row.key は当たらない）
- */
-const KEY_READ = /\b(?:e|ev|evt|event|keyEvent|keyboardEvent)\s*\.\s*(?:key|code|keyCode|which)\b/;
+const KEY_PROPERTY = "(?:key|code|keyCode|which)";
+/** 出来事によく付ける名前。KeyboardEvent と型を書いた引数の名前も足し、catch で受けたエラーの名前は除く */
+const EVENT_NAMES = ["e", "ev", "evt", "event", "keyEvent", "keyboardEvent"];
+/** 引数を分割代入で受けて、押されたキーを取り出す（({ key }) => …） */
+const KEY_DESTRUCTURE = new RegExp(`\\(\\s*\\{[^}]*\\b${KEY_PROPERTY}\\b[^}]*\\}`);
+
+/** 押されたキーを読むところ（なければ null） */
+function keyRead(source: string): string | null {
+  const typed = [...source.matchAll(/\b(\w+)\s*:\s*KeyboardEvent\b/g)].map(([, name]) => name);
+  const caught = new Set([...source.matchAll(/\bcatch\s*\(\s*(\w+)/g)].map(([, name]) => name));
+  const names = [...new Set([...EVENT_NAMES, ...typed])].filter(
+    (name) => name !== undefined && !caught.has(name),
+  );
+  const read =
+    names.length === 0
+      ? null
+      : source.match(new RegExp(`\\b(?:${names.join("|")})\\s*\\.\\s*${KEY_PROPERTY}\\b`));
+  return read?.[0] ?? source.match(KEY_DESTRUCTURE)?.[0] ?? null;
+}
 
 /** 窓全体で受けたキーを読んでいれば、その説明 */
 function windowKeyViolation(source: string): string | null {
   const listens =
-    [...source.matchAll(WINDOW_ELEMENT)].some(([element]) => KEY_ATTRIBUTE.test(element)) ||
+    windowElements(source).some((element) => KEY_ATTRIBUTE.test(element)) ||
     WINDOW_KEY_LISTENERS.some((pattern) => pattern.test(source)) ||
     (KEY_EVENT_NAME.test(source) && WINDOW_LISTENER.test(source));
   if (!listens) return null;
-  const read = source.match(KEY_READ);
-  return read === null ? null : `窓全体で受けたキーを読んでいる（${read[0]}）`;
+  const read = keyRead(source);
+  return read === null ? null : `窓全体で受けたキーを読んでいる（${read}）`;
 }
 
 describe("窓全体で受けたキーを、表のほかで読まない", () => {
@@ -427,6 +456,10 @@ describe("窓全体で受けたキーを、表のほかで読まない", () => {
     '<svelte:window onresize={() => r()} onkeydown={(e) => e.key === "b" && t()} />',
     'on(window, "keydown", (event) => event.key === "b" && toggle());',
     'document.documentElement.addEventListener("keydown", (e) => e.key === "b" && t());',
+    // 閉じタグを書く形、引数を分割代入で受ける形、引数に別の名前を付ける形
+    '<svelte:window onkeydown={(e) => e.key === "b" && t()}></svelte:window>',
+    '<svelte:window onkeydown={({ key }) => key === "b" && t()} />',
+    '<svelte:window onkeydown={onKey} />\nfunction onKey(k: KeyboardEvent) { if (k.key === "b") t(); }',
     // 受ける出来事の名前を一覧に持ち、回して足す
     'const TYPES = ["keydown"]; for (const t of TYPES) window.addEventListener(t, (e) => read(e.key));',
   ])("窓全体で受けたキーを読むと落ちる：%s", (source) => {
@@ -441,6 +474,10 @@ describe("窓全体で受けたキーを、表のほかで読まない", () => {
     'const OPERATIONS = ["keydown", "pointerdown"]; for (const t of OPERATIONS) window.addEventListener(t, touch);',
     // 窓全体でキーを受けて表を引くファイルに、エラーの符号や一覧の key がある
     '<svelte:window onkeydown={onKeydown} />\nif (error.code === "server_outdated") stop();\n{#each rows as row (row.key)}{/each}',
+    // catch で受けたエラーの符号
+    '<svelte:window onkeydown={onKeydown} />\ntry { go(); } catch (e) { if (e.code === "server_outdated") stop(); }',
+    // 閉じタグを書く window のあとの、欄の上で受けるキー
+    '<svelte:window onresize={r}></svelte:window>\n<input onkeydown={(e) => e.key === "Enter" && s()} />',
     // 窓全体で受けるのはキーでなく、キーは欄の上で受ける
     '<svelte:window onresize={resize} />\n<input onkeydown={(e) => e.key === "Enter" && save()} />',
     // 窓全体で受けるのがキーでない

@@ -121,6 +121,10 @@ describe("古い sendo のための分岐の検査", () => {
     "Sendo before v41",
     "旧 API の応答",
     "an old API version",
+    "const x = reader.feeds ?? null; // 互換のため",
+    "サーバーがまだ対応していません",
+    "sendo がまだ返されない項目",
+    "Sendo がまだ送られないとき",
   ])("言い回し「%s」で落ちる", (phrase) => {
     const root = copied();
     appendToPull(root, `// ${phrase}\n`);
@@ -146,6 +150,7 @@ describe("古い sendo のための分岐の検査", () => {
     // reader 自身やブラウザーとの互換
     "// 前の版の reader との互換のため",
     "// Safari 15 との互換のため",
+    "// backward compatibility with the older reader",
     "<p>Older than 1 day</p>",
   ])("「%s」は言い回しに当たらない", (text) => {
     const root = copied();
