@@ -19,8 +19,10 @@
 //
 // 確かめ方：
 // - 対象のディレクトリ（TARGET_DIRECTORIES）の中の本番のコード（.ts、.svelte、.js、.mjs）の行に、古い sendo を
-//   指す言い回し（PATTERNS。「古い sendo」「前の版の sendo」「対応する前の sendo」など。sendo の大文字と小文字は
-//   問わない。すぐあとに「-reader」が続く sendo-reader は除く）があれば落とす。分岐には、その理由を書いたコメントが付くので、言い回しで見つける
+//   指す言い回し（PATTERNS。「古い sendo」「前の版の sendo」「対応する前の sendo」「以前のサーバー」「互換のため」
+//   「sendo v41 より前」「Sendo がまだ返さないとき」「legacy server」など。sendo の大文字と小文字は問わない。
+//   すぐあとに「-reader」が続く sendo-reader は除く）があれば落とす。「互換のため」は相手を書かなくても拾う。
+//   手元の DB の前の版など、reader 自身の互換は「前の版の reader」「手元に残った行」のように相手を書き分ける。分岐には、その理由を書いたコメントが付くので、言い回しで見つける
 // - sendo の OpenAPI から生成したファイル（*.gen.ts）は見ない。手で直さず、中の説明は sendo の決まり（sendo が
 //   前の版で取った標本の値など）なので
 // - 手元に残った行を読むための記述は、その行か、すぐ前の行に、印のコメント「check-old-sendo: 手元に残った行」
@@ -45,7 +47,6 @@ const PATTERNS = [
   /対応(?:する|した)?前の(?:版の)?\s*sendo(?!-reader)/i,
   /対応していない\s*sendo(?!-reader)/i,
   /(?:配る|返す|付ける|足す|受ける)前の(?:版の)?\s*sendo(?!-reader)/i,
-  /\b(?:old|older|legacy|outdated)\s+sendo\b(?!-reader)/i,
   // 対応しているかで分ける書き方（「接続先の Sendo は…に対応していません」「…に対応した Sendo と同期して」）
   /sendo(?!-reader)\s*は[^。]*に対応していない/i,
   /sendo(?!-reader)\s*は[^。]*に対応していません/i,
@@ -56,6 +57,20 @@ const PATTERNS = [
   /旧版/,
   /版を戻/,
   /(?:配る|返す|付ける|足す)前の版/,
+  // 「以前の」「互換のため」の書き方（sendo を「サーバー」と書いても拾う）
+  /以前の(?:版の)?\s*(?:sendo(?!-reader)|サーバー)/i,
+  /(?:古い|前の版の|旧)\s*サーバー/,
+  /互換のため|後方互換|下位互換/,
+  // 版の番号で分ける書き方（「sendo v41 より前」「before sendo v41」）
+  /sendo(?!-reader)\s*v?\d+(?:\.\d+)*\s*(?:より前|未満|以前)/i,
+  /\bbefore\s+sendo\s*v?\d/i,
+  // まだ返さない sendo を待つ書き方（「Sendo がまだ返さないとき」）
+  /(?:sendo(?!-reader)|サーバー)\s*が\s*まだ\s*(?:返さ|返して|対応|送ら|送って|付け|配ら|持た|知ら)/i,
+  // 英語の書き方。legacy は、相手が sendo かサーバーか API の応答のときだけ拾う（reader 自身の前の版の
+  // 設定（prefs の LEGACY_KEY など）は拾わない）
+  /\b(?:old|older|legacy|outdated|previous)\s+(?:versions?\s+of\s+)?(?:sendo|servers?)\b(?!-reader)/i,
+  /\blegacy\s+(?:api|responses?|shapes?|payloads?)\b/i,
+  /\b(?:backward|backwards)[-\s]compat/i,
 ];
 
 const MARKER = "check-old-sendo: 手元に残った行";

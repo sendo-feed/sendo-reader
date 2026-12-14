@@ -462,44 +462,82 @@ describe("leavesToSystemBack（ホーム画面のアプリの左端の帯）", (
 });
 
 /**
- * 検査：部品（components/、routes/）に、指の動きのしきい値と判定を書かない。
+ * 検査：指の動きのしきい値と判定は lib/gestures.ts にだけ書く。apps/web/src の、gestures.ts のほかのファイル
+ * （部品も lib/ のコントローラーも）を見る。
  * - タッチの出来事の指（touches、changedTouches、targetTouches）を読まない。追う役に出来事ごと渡す
- * - しきい値らしい名前の、数の定数を書かない
+ * - しきい値らしい名前に、数を入れない。名前の大文字と小文字は問わない（SWIPE_THRESHOLD も swipeDistance も）。
+ *   const ／ let ／ var のほか、入れ直しとクラスの欄（swipeDistance = 72）も見る
  */
-const COMPONENT_SOURCES = import.meta.glob<string>("../src/{components,routes}/**/*.{svelte,ts}", {
+const GESTURES = "../src/lib/gestures.ts";
+const SOURCES = import.meta.glob<string>("../src/**/*.{svelte,ts}", {
   query: "?raw",
   import: "default",
   eager: true,
 });
 
 const TOUCH_READ = /\.\s*(?:touches|changedTouches|targetTouches)\b/;
-const NUMERIC_CONST = /\b(?:const|let|var)\s+([A-Z][A-Z0-9_]*)\s*=\s*[-+]?\.?\d/g;
+/**
+ * 名前（型の注釈があってもよい）に、数をそのまま入れる。== と => と <= などの比べる式は当たらない。0 だけを
+ * 入れるのは、数え始めと戻すことで、しきい値ではないので当たらない（読んだ長さの reached = 0 など）
+ */
+const NUMERIC_ASSIGNMENT =
+  /(?<![\w$=!<>])(?:(?:const|let|var|readonly|static|private|protected|public)\s+)*#?([A-Za-z_$][\w$]*)\s*(?::\s*number\s*)?=(?![=>])\s*[-+]?(?!0(?![.\d]))\.?\d/g;
 const GESTURE_NAME =
-  /SWIPE|PULL|FLICK|EDGE|DRAG|SLOP|THRESHOLD|REACH|SPEED|VELOCITY|DISTANCE|GESTURE|TOUCH/;
+  /swipe|pull|flick|edge|drag|slop|threshold|reach|speed|velocity|distance|gesture|touch/i;
 
-/** ソースの中の、部品に書いてはいけないもの */
+/** ソースの中の、gestures.ts のほかに書いてはいけないもの */
 function gestureViolations(source: string): string[] {
   const found: string[] = [];
   const touch = source.match(TOUCH_READ);
   if (touch !== null) found.push(`タッチの出来事の指を読んでいる（${touch[0]}）`);
-  for (const [, name] of source.matchAll(NUMERIC_CONST)) {
+  for (const [, name] of source.matchAll(NUMERIC_ASSIGNMENT)) {
     if (name !== undefined && GESTURE_NAME.test(name)) found.push(`しきい値の定数（${name}）`);
   }
   return found;
 }
 
-describe("部品に、指の動きのしきい値と判定を書かない", () => {
-  it("部品のソースを読めている", () => {
-    expect(Object.keys(COMPONENT_SOURCES)).toContain("../src/components/ArticleList.svelte");
-    expect(Object.keys(COMPONENT_SOURCES)).toContain("../src/components/ArticleView.svelte");
-    expect(Object.keys(COMPONENT_SOURCES)).toContain("../src/routes/Reader.svelte");
+describe("指の動きのしきい値と判定を、lib/gestures.ts のほかに書かない", () => {
+  it("部品とコントローラーのソースを読めている", () => {
+    const paths = Object.keys(SOURCES);
+    expect(paths).toContain("../src/components/ArticleList.svelte");
+    expect(paths).toContain("../src/components/ArticleView.svelte");
+    expect(paths).toContain("../src/routes/Reader.svelte");
+    expect(paths).toContain("../src/lib/article/article-swipe.svelte.ts");
+    expect(paths).toContain("../src/lib/list/list-row-swipe.ts");
+    expect(paths).toContain(GESTURES);
   });
 
-  it("どの部品にもない", () => {
-    const violations = Object.entries(COMPONENT_SOURCES).flatMap(([path, source]) =>
-      gestureViolations(source).map((violation) => `${path}: ${violation}`),
-    );
+  it("gestures.ts のほかのどのファイルにもない", () => {
+    const violations = Object.entries(SOURCES)
+      .filter(([path]) => path !== GESTURES)
+      .flatMap(([path, source]) =>
+        gestureViolations(source).map((violation) => `${path}: ${violation}`),
+      );
     expect(violations).toEqual([]);
+  });
+
+  it("gestures.ts のしきい値は、検査に当たる（検査が見落としていない）", () => {
+    const gestures = SOURCES[GESTURES] ?? "";
+    expect(gestureViolations(gestures)).toEqual(
+      expect.arrayContaining(["しきい値の定数（ROW_SWIPE）", "しきい値の定数（PULL_REFRESH）"]),
+    );
+  });
+
+  it("lib/article/article-swipe.svelte.ts に const SWIPE_THRESHOLD = 72 を書くと落ちる", () => {
+    const swipe = SOURCES["../src/lib/article/article-swipe.svelte.ts"] ?? "";
+    expect(gestureViolations(swipe)).toEqual([]);
+    expect(gestureViolations(`${swipe}\nconst SWIPE_THRESHOLD = 72;`)).toEqual([
+      "しきい値の定数（SWIPE_THRESHOLD）",
+    ]);
+  });
+
+  it("部品に swipeDistance = 72 を書くと落ちる", () => {
+    expect(gestureViolations(`${articleListSource}\nswipeDistance = 72;`)).toEqual([
+      "しきい値の定数（swipeDistance）",
+    ]);
+    expect(gestureViolations("  let swipeDistance = 72;")).toEqual([
+      "しきい値の定数（swipeDistance）",
+    ]);
   });
 
   it("しきい値の定数か、指を読むところを足すと落ちる", () => {
@@ -509,9 +547,23 @@ describe("部品に、指の動きのしきい値と判定を書かない", () =
     expect(gestureViolations("  let PULL_THRESHOLD = 72;")).toEqual([
       "しきい値の定数（PULL_THRESHOLD）",
     ]);
+    expect(gestureViolations("  const pullThreshold: number = 72;")).toEqual([
+      "しきい値の定数（pullThreshold）",
+    ]);
+    expect(gestureViolations("  readonly #minFlickSpeed = 0.5;")).toEqual([
+      "しきい値の定数（minFlickSpeed）",
+    ]);
+    expect(gestureViolations("  this.dragLimit = -112;")).toEqual(["しきい値の定数（dragLimit）"]);
     expect(gestureViolations("const x = event.touches[0];")).toHaveLength(1);
     expect(gestureViolations("const x = event.changedTouches[0];")).toHaveLength(1);
     // 動きの時間や、指の動きと関係のない定数はよい
     expect(gestureViolations("const SETTLE = 200;\nconst PAGE_SIZE = 20;")).toEqual([]);
+    // 比べる式、0 に戻すこと以外の、数でない値はよい
+    expect(gestureViolations("if (swipeDistance === 72) go();")).toEqual([]);
+    expect(gestureViolations("if (swipeDistance <= 72) go();")).toEqual([]);
+    expect(gestureViolations("const swipe = (dx) => 72;")).toEqual([]);
+    expect(gestureViolations("swipeDistance = ROW_SWIPE;")).toEqual([]);
+    expect(gestureViolations("let reached = 0;\nthis.dragX = 0;")).toEqual([]);
+    expect(gestureViolations("const minSwipe = 0.5;")).toEqual(["しきい値の定数（minSwipe）"]);
   });
 });

@@ -2,6 +2,7 @@
 /// <reference types="vite/client" />
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import helpSource from "../src/components/ShortcutHelp.svelte?raw";
+import sidebarSource from "../src/components/Sidebar.svelte?raw";
 import {
   CHORD_TIMEOUT_MS,
   SHORTCUTS,
@@ -340,5 +341,94 @@ describe("表のほかに書いていない", () => {
       "{#each group.rows as { keys, label } (label)}",
       "{#each keys as key (key)}",
     ]);
+  });
+});
+
+/**
+ * 検査：窓全体（window、document、body）で受けたキーを、表のほかで読まない。
+ * apps/web/src の部品とコントローラー（.svelte、.ts）を見る。窓全体でキーを受けるファイル（<svelte:window> などの
+ * onkeydown ／ onkeyup ／ onkeypress、window や document の addEventListener や onkeydown）が、押されたキー
+ * （.key、.code、.keyCode、.which）を読んでいたら落とす。欄やボタンなど、その要素の上で受けるキーは見ない。
+ * キーを受けても読まないもの（Reader.svelte は表を引くだけ、閲覧の見張りは操作の時刻を覚えるだけ）はよい
+ */
+const SOURCES = import.meta.glob<string>("../src/**/*.{svelte,ts}", {
+  query: "?raw",
+  import: "default",
+  eager: true,
+});
+
+const WINDOW_KEY_LISTENERS = [
+  /<svelte:(?:window|document|body)\b[^>]*\bonkey(?:down|up|press)\b/,
+  /\b(?:window|document|body|globalThis)\s*\.\s*addEventListener\(\s*["'`]key(?:down|up|press)["'`]/,
+  /\b(?:window|document|body|globalThis)\s*\.\s*onkey(?:down|up|press)\s*=/,
+];
+/** キーの名前を文字で持ち、window か document で受ける（受ける出来事の一覧を回して足すなど） */
+const KEY_EVENT_NAME = /["'`]key(?:down|up|press)["'`]/;
+const WINDOW_LISTENER = /\b(?:window|document)\s*\.\s*addEventListener\(/;
+const KEY_READ = /\.\s*(?:key|code|keyCode|which)\b/;
+
+/** 窓全体で受けたキーを読んでいれば、その説明 */
+function windowKeyViolation(source: string): string | null {
+  const listens =
+    WINDOW_KEY_LISTENERS.some((pattern) => pattern.test(source)) ||
+    (KEY_EVENT_NAME.test(source) && WINDOW_LISTENER.test(source));
+  if (!listens) return null;
+  const read = source.match(KEY_READ);
+  return read === null ? null : `窓全体で受けたキーを読んでいる（${read[0]}）`;
+}
+
+describe("窓全体で受けたキーを、表のほかで読まない", () => {
+  test("部品とコントローラーのソースを読めている", () => {
+    const paths = Object.keys(SOURCES);
+    expect(paths).toContain("../src/routes/Reader.svelte");
+    expect(paths).toContain("../src/components/Sidebar.svelte");
+    expect(paths).toContain("../src/lib/reader/shortcuts.ts");
+    expect(paths).toContain("../src/lib/article/article-viewing.svelte.ts");
+  });
+
+  test("どのファイルにもない", () => {
+    const violations = Object.entries(SOURCES).flatMap(([path, source]) => {
+      const violation = windowKeyViolation(source);
+      return violation === null ? [] : [`${path}: ${violation}`];
+    });
+    expect(violations).toEqual([]);
+  });
+
+  test("Sidebar.svelte に、window の keydown で event.key を見る処理を書くと落ちる", () => {
+    expect(windowKeyViolation(sidebarSource)).toBeNull();
+    const handler = `<script lang="ts">
+  function onKeydown(event: KeyboardEvent) {
+    if (event.key === "b") open = !open;
+  }
+</script>
+<svelte:window onkeydown={onKeydown} />
+`;
+    expect(windowKeyViolation(`${sidebarSource}\n${handler}`)).toBe(
+      "窓全体で受けたキーを読んでいる（.key）",
+    );
+  });
+
+  test.each([
+    '<svelte:document onkeydown={(e) => e.code === "KeyB" && toggle()} />',
+    '<svelte:body onkeyup={(e) => e.key === "b" && toggle()} />',
+    'window.addEventListener("keydown", (e) => { if (e.key === "b") toggle(); });',
+    "document.addEventListener('keyup', (e) => e.keyCode === 66 && toggle());",
+    "window.onkeydown = (e) => e.which === 66 && toggle();",
+    // 受ける出来事の名前を一覧に持ち、回して足す
+    'const TYPES = ["keydown"]; for (const t of TYPES) window.addEventListener(t, (e) => read(e.key));',
+  ])("窓全体で受けたキーを読むと落ちる：%s", (source) => {
+    expect(windowKeyViolation(source)).not.toBeNull();
+  });
+
+  test.each([
+    // 欄やボタンの上で受けるキー
+    '<input onkeydown={(e) => e.key === "Enter" && save()} />',
+    // 窓全体で受けても、キーを読まない（表を引く、操作の時刻を覚える）
+    "<svelte:window onkeydown={onKeydown} />\nfunction onKeydown(e) { keys.handle(e, place, actions); }",
+    'const OPERATIONS = ["keydown", "pointerdown"]; for (const t of OPERATIONS) window.addEventListener(t, touch);',
+    // 窓全体で受けるのがキーでない
+    "<svelte:window onpageshow={onPageShow} />\n{#each rows as row (row.key)}{/each}",
+  ])("当たらない：%s", (source) => {
+    expect(windowKeyViolation(source)).toBeNull();
   });
 });

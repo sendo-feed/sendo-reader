@@ -97,6 +97,23 @@ describe("古い sendo のための分岐の検査", () => {
     "sendo が対応した版に替わった",
     "配る前の版なら false",
     "版を戻している間に",
+    // sendo-reader#643 で足した書き方
+    "互換のため、項目がなければ null にする",
+    "後方互換を保つ",
+    "以前の sendo では",
+    "以前の版の Sendo が返さない",
+    "以前のサーバーでは 404",
+    "古いサーバーが相手なら",
+    "sendo v41 より前",
+    "Sendo 41.2 未満では",
+    "Sendo がまだ返さないとき",
+    "サーバーがまだ対応していなければ",
+    "before Sendo v41",
+    "legacy server omits it",
+    "older servers omit it",
+    "a previous version of sendo",
+    "keep the legacy response shape",
+    "for backward compatibility",
   ])("言い回し「%s」で落ちる", (phrase) => {
     const root = copied();
     appendToPull(root, `// ${phrase}\n`);
@@ -107,6 +124,29 @@ describe("古い sendo のための分岐の検査", () => {
     const root = copied();
     appendToPull(root, "// 前の版の reader で置いた購読。古い記事の記事のタグを補う\n");
     expect(check(root).status).toBe(0);
+  });
+
+  it.each([
+    // reader 自身の前の版（prefs の LEGACY_KEY など）
+    "const legacy = readStored(LEGACY_KEY);",
+    "// the legacy prefs key of an older sendo-reader",
+    "// 以前の値に戻す",
+    // sendo の版ではない、その時の状態
+    "// sendo がまだ記事を取っていない",
+    "// サーバーが返す一覧",
+    "<p>Older than 1 day</p>",
+  ])("「%s」は言い回しに当たらない", (text) => {
+    const root = copied();
+    appendToPull(root, `${text}\n`);
+    expect(check(root).status).toBe(0);
+  });
+
+  it("packages/core に「互換のため、項目がなければ null にする」と書くと、ファイルと行を挙げて落ちる", () => {
+    const root = copied();
+    const line = append(root, ADMIN, "// 互換のため、項目がなければ null にする\n");
+    const result = check(root);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(`${ADMIN}:${line}: 古い sendo のための言い回し`);
   });
 
   it("手元に残った行を読むための記述は、その行かすぐ前の行の印で通り、印のない行だけを挙げる", () => {

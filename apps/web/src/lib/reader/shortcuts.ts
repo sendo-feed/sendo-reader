@@ -8,6 +8,8 @@
  * 守っていること：
  * - Reader.svelte は、押されたキー（event.key）を自分で読まず、ShortcutKeys.handle に渡す。ヘルプは
  *   shortcutHelp() の結果だけを出す（apps/web/test/shortcuts.test.ts で確かめている）
+ * - 窓全体（window、document、body）で受けたキーは、ここのほかで読まない。apps/web/src のどの部品と
+ *   コントローラーも、窓全体でキーを受けて event.key などを読むと、同じテストの検査で落ちる
  * - 1 つのキー（2 打目かどうかも含む）に当たる行は、使える画面が重なる中で 1 つだけにする
  * - 次のときは何もしない：ほかが先に扱った、文字を変換している、Ctrl・Cmd・Alt を押している、文字を
  *   打つ欄の中、ボタン・リンク・summary の上の Enter（それを押す）、窓（dialog）を開いている
