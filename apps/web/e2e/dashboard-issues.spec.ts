@@ -669,6 +669,27 @@ test("オフラインで Subscribe を押すと、行に失敗の文が出て、
   expect(server.feeds.size).toBe(count);
 });
 
+test("購読の数の上限で断られたら、行に購読の追加の画面と同じ日本語の文を出し、購読は増えない", async ({
+  page,
+}) => {
+  const { server } = relocated({ workspace: true });
+  // 有効な購読は止まった購読の 1 本で、上限ちょうど（sendo の subscriptions.md の 3）
+  server.subscriptionLimit = 1;
+  await open(page, server, "/dashboard?tab=issues");
+  const row = issueRow(page, "Moved blog");
+  const count = server.feeds.size;
+  await row.getByRole("button", { name: "Subscribe: Moved blog", exact: true }).click();
+  await expect(row.getByRole("alert")).toHaveText(
+    "購読の数の上限に達しているため、購読できません。ほかのフィードの購読を解除してからやり直してください。",
+  );
+  await expect(row).not.toContainText("subscription limit");
+  expect(server.subscribeRequests.at(-1)).toMatchObject({ url: "https://new.example/feed.xml" });
+  await expect(
+    row.getByRole("button", { name: "Subscribe: Moved blog", exact: true }),
+  ).toBeEnabled();
+  expect(server.feeds.size).toBe(count);
+});
+
 test("Unsubscribe は購読の管理と同じ確かめを出し、積んだら送り終えるまで読まずに読み込み中にし、送り終えたら読み直す", async ({
   page,
 }) => {

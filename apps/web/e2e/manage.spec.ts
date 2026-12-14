@@ -436,6 +436,56 @@ test("追加の候補は URL を変えたら消し、購読したフィードを
   expect(server.opmlImports).toHaveLength(1);
 });
 
+test("購読の数の上限で断られたら、日本語の文を出して購読は増やさず、上限が空けばやり直せる。ほかの理由は今までどおりの文", async ({
+  page,
+  context,
+}) => {
+  const { server } = seed();
+  // 有効な購読は seed の 2 本で、上限ちょうど（sendo の subscriptions.md の 3）
+  server.subscriptionLimit = 2;
+  server.discoverable.set("https://new.example/", [
+    { url: "https://new.example/feed", title: "New feed" },
+  ]);
+  server.fetchable.set("https://new.example/feed", "New feed");
+  // 候補はあるが、フィードとして取れない（feed_not_found）
+  server.discoverable.set("https://gone.example/", [
+    { url: "https://gone.example/feed", title: "Gone feed" },
+  ]);
+  await routeFakeSendo(context, server);
+  await page.goto("/manage");
+  await signIn(page);
+  const manage = page.getByRole("main");
+  await expect(manage.locator(".feed-row")).toHaveCount(2);
+  await manage.getByRole("button", { name: "Add feed", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Add feed", exact: true });
+  const subscribe = dialog.getByRole("button", { name: "Subscribe", exact: true });
+
+  await dialog.getByLabel("Website or feed URL").fill("https://new.example/");
+  await dialog.getByRole("button", { name: "Find", exact: true }).click();
+  await subscribe.click();
+  await expect(dialog.getByRole("alert")).toHaveText(
+    "購読の数の上限に達しているため、購読できません。ほかのフィードの購読を解除してからやり直してください。",
+  );
+  await expect(dialog).not.toContainText("subscription limit");
+  expect(server.subscribeRequests.at(-1)).toMatchObject({ url: "https://new.example/feed" });
+  await expect(subscribe).toBeEnabled();
+  await expect(manage.locator(".feed-row")).toHaveCount(2);
+
+  // ほかの理由で断られたときの文は変えない
+  await dialog.getByLabel("Website or feed URL").fill("https://gone.example/");
+  await dialog.getByRole("button", { name: "Find", exact: true }).click();
+  await subscribe.click();
+  await expect(dialog.getByRole("alert")).toHaveText("フィードが見つかりませんでした。");
+
+  // 上限が空けば、同じ画面からやり直して購読できる
+  server.subscriptionLimit = 3;
+  await dialog.getByLabel("Website or feed URL").fill("https://new.example/");
+  await dialog.getByRole("button", { name: "Find", exact: true }).click();
+  await subscribe.click();
+  await expect(dialog).not.toBeVisible();
+  await expect(manage.getByText("New feed", { exact: true })).toBeVisible();
+});
+
 test("狭い画面で長い名前・URL も収まり、メニューをキーボードで閉じられる", async ({
   page,
   context,
