@@ -377,29 +377,42 @@ function closeOf(source: string, start: number): number {
   return source.length;
 }
 
-/** start から、かっこの外の , ; ) か改行の手前までの式 */
-function expressionAt(source: string, start: number): string {
+/**
+ * start から、かっこと文字列の外の , ; ) } の手前までの式と、その終わりの位置。先頭の空白と改行は読み飛ばす。
+ * 改行は、式が => や演算子で終わっていない（続きがない）ときだけ、式の終わりとみなす
+ */
+function expressionEnd(source: string, start: number): { text: string; end: number } {
   let i = start;
+  while (i < source.length && /\s/.test(source[i] ?? "")) i += 1;
+  const from = i;
   while (i < source.length) {
     const char = source[i] ?? "";
     if ("({[".includes(char)) i = closeOf(source, i);
-    else if (",;)}\n".includes(char)) break;
+    else if (char === '"' || char === "'" || char === "`") {
+      i += 1;
+      while (i < source.length && source[i] !== char) i += source[i] === "\\" ? 2 : 1;
+      i += 1;
+    } else if (",;)}]".includes(char)) break;
+    else if (char === "\n" && !/(?:=>|[=&|?:+\-*/!<>,(])\s*$/.test(source.slice(from, i))) break;
     else i += 1;
   }
-  return source.slice(start, i).trim();
+  return { text: source.slice(from, i).trim(), end: i };
+}
+
+function expressionAt(source: string, start: number): string {
+  return expressionEnd(source, start).text;
 }
 
 /** 呼び出しの引数（start は開きかっこ）。かっこの外の , で分ける */
 function argumentsAt(source: string, start: number): string[] {
-  const end = closeOf(source, start) - 1;
+  const inner = source.slice(0, closeOf(source, start) - 1);
   const args: string[] = [];
   let i = start + 1;
-  while (i < end) {
-    const arg = expressionAt(source.slice(0, end), i);
-    args.push(arg);
-    i = source.indexOf(",", i + arg.length);
-    if (i === -1 || i >= end) break;
-    i += 1;
+  while (i < inner.length) {
+    const { text, end } = expressionEnd(inner, i);
+    if (text !== "") args.push(text);
+    if (inner[end] !== ",") break;
+    i = end + 1;
   }
   return args;
 }
@@ -604,6 +617,10 @@ describe("窓全体で受けたキーを、表のほかで読まない", () => {
     '<svelte:window onkeydown={(e) => e.key === "b" && t()}></svelte:window>',
     '<svelte:window onkeydown={({ key }) => key === "b" && t()} />',
     '<svelte:window onkeydown={onKey} />\nfunction onKey(k: KeyboardEvent) { if (k.key === "b") t(); }',
+    // 引数を複数行に分けて書く形
+    'window.addEventListener(\n  "keydown",\n  (e) => {\n    if (e.key === "b") toggle();\n  },\n);',
+    'on(\n  window,\n  "keydown",\n  (event) =>\n    event.key === "b" && toggle(),\n);',
+    'window.onkeydown =\n  (e) => e.key === "b" && toggle();',
     // 同じファイルのほかの catch (e) があっても
     'window.addEventListener("keydown", (e: KeyboardEvent) => { if (e.key === "b") toggle(); });\ntry { save(); } catch (e) { report(e); }',
     // コントローラーのクラスの欄に置いた処理
