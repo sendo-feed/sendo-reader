@@ -1,5 +1,5 @@
 import { ApiError, type PushRegistration, type PushStatus } from "@sendo-reader/core";
-import { AccountChangedError } from "../settings/account";
+import { isAccountChanged } from "../settings/account";
 
 /**
  * この端末で通知を受ける（Web Push の登録。docs/decisions/notifications.md の 1〜4）。
@@ -176,7 +176,8 @@ async function checkService(env: PushEnvironment): Promise<ServiceState> {
       ? { kind: "available", publicKey: status.publicKey }
       : { kind: "unavailable" };
   } catch (error) {
-    return error instanceof ApiError && error.kind === "unauthorized"
+    // ユーザーが替わったとき（account_changed）は、ログインは切れていない（docs/decisions/local-first.md の 6）
+    return error instanceof ApiError && error.kind === "unauthorized" && !isAccountChanged(error)
       ? { kind: "unauthorized", error }
       : { kind: "unreachable" };
   }
@@ -413,7 +414,7 @@ export async function resendOnStartup(env: PushEnvironment): Promise<void> {
       await env.sendo.confirmUser();
     } catch (error) {
       // セッションが別のユーザーなら送らず、ユーザーが替わったときと同じく外す
-      if (error instanceof AccountChangedError) await forgetLocked(env);
+      if (isAccountChanged(error)) await forgetLocked(env);
       return;
     }
     try {

@@ -145,6 +145,9 @@ export class ReaderCore {
         baseUrl: options.baseUrl,
         ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
         ...(options.requestTimeoutMs === undefined ? {} : { timeoutMs: options.requestTimeoutMs }),
+        // 手元のユーザーを名乗り、違うと断られたら確かめ直す（docs/decisions/local-first.md の 6）
+        userId: () => this.#login.currentUserId(),
+        onUserMismatch: (userId) => this.#login.reconfirmUser(userId),
       }),
       now: options.now ?? Date.now,
       confirmUser: (signal) => this.#login.confirmUser(signal),
@@ -198,6 +201,10 @@ export class ReaderCore {
 
   sendPendingSignOut(): Promise<boolean> {
     return this.#login.sendPendingSignOut();
+  }
+
+  reconfirmUser(userId: string): Promise<boolean> {
+    return this.#login.reconfirmUser(userId);
   }
 
   isPushUnsubscribePending(): Promise<boolean> {

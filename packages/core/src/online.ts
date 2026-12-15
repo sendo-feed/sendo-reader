@@ -386,7 +386,7 @@ export interface TagCandidateAction {
  * 送っている途中に手元の DB を消したか、押したときのユーザーと違うので送らなかった、という失敗の
  * code（TagCandidateResult の kind は unauthorized）。画面は一覧に戻さずに捨てる
  */
-export const ACCOUNT_CHANGED = "account_changed";
+export { ACCOUNT_CHANGED } from "./api/errors";
 
 /**
  * 候補への操作の 1 件ごとの結果。失敗は、画面に出す文を作れるよう、ApiError の中身を写す。タグにする操作

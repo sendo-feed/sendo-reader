@@ -3,6 +3,7 @@
   import { onDestroy, untrack } from "svelte";
   import { watchedFetch } from "../lib/app/api-version-notice.svelte";
   import { isAppleHomeScreenApp } from "../lib/app/home-screen-app";
+  import { sendoUser } from "../lib/app/sendo-user";
   import { ArticleContentController } from "../lib/article/article-content.svelte";
   import { ArticleExport, type ExportFormat } from "../lib/article/article-export.svelte";
   import { ArticlePdf } from "../lib/article/article-pdf.svelte";
@@ -143,7 +144,7 @@
    * 原文の本文と全文、PDF の記事の PDF（../lib/article/article-content.svelte.ts、../lib/article/article-pdf.svelte.ts）。
    * PDF は、PDF.js と一緒に、出すときだけ読み込む（PdfView）
    */
-  const pdfApi = createArticlePdfApi({ baseUrl: "/api/v1", fetch: watchedFetch });
+  const pdfApi = createArticlePdfApi({ baseUrl: "/api/v1", fetch: watchedFetch, ...sendoUser });
   const original = new ArticleContentController(
     reader,
     new ArticlePdf<typeof PdfView>({

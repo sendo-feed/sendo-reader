@@ -1,6 +1,6 @@
 import { SENDO_API_VERSION } from "../src/api/api-version.gen";
 import type { components, paths } from "../src/api/schema.gen";
-import { API_VERSION_HEADER } from "../src/api/transport";
+import { API_VERSION_HEADER, USER_ID_HEADER } from "../src/api/transport";
 import { parseBellWords } from "../src/bell-words";
 
 /**
@@ -60,6 +60,10 @@ import { parseBellWords } from "../src/bell-words";
  *   テストは breakResponses（test/broken-response.ts の道具）で、作った応答をこれに替える
  * 状態（行や設定）も OpenAPI の型で持つ。形の崩れた値は状態に入れず、応答を替えて試す。
  * 通信の失敗の注入（failNext の "network"、"hang"、"hang-body"）は、経路より前で扱う
+ *
+ * 名乗ったユーザー（sendo の docs/decisions/accounts.md の 6）も本物と同じく、認証のすぐあと（ほかのどの処理よりも前）に
+ * Sendo-User-Id のヘッダーをセッションのユーザーと比べ、違えば 409 の user_mismatch で断って何もしない。ヘッダーの
+ * ないリクエストは比べない。受けた値は userIdHeaders に残す
  *
  * API の版（sendo の docs/decisions/api-version.md の 1、3）も本物と同じく、経路より前（認証やログアウトより
  * 前）に Sendo-Api-Version のヘッダーを比べ、合わなければ 412 で断って何もしない。ヘッダーのないリクエストは
@@ -420,6 +424,10 @@ export class FakeSendo {
   readonly requests: string[] = [];
   /** 受けたリクエストの Sendo-Api-Version の値（なければ null）。requests と同じ順 */
   readonly apiVersionHeaders: (string | null)[] = [];
+  /** 受けたリクエストの Sendo-User-Id の値（なければ null）。requests と同じ順 */
+  readonly userIdHeaders: (string | null)[] = [];
+  /** user_mismatch で断ったリクエスト（"POST /activity" の形） */
+  readonly userMismatches: string[] = [];
   /** この sendo の API の版。名乗った版がこれより新しければ server_outdated で断る */
   apiVersion = Number(SENDO_API_VERSION);
   /** 受け入れる最も古い画面の版。名乗った版がこれより古ければ client_outdated で断る */
@@ -1680,6 +1688,7 @@ export class FakeSendo {
     const path = url.pathname.replace(/^\/api\/v1/, "");
     this.requests.push(`${request.method} ${path}${url.search}`);
     this.apiVersionHeaders.push(request.headers.get(API_VERSION_HEADER));
+    this.userIdHeaders.push(request.headers.get(USER_ID_HEADER));
 
     await this.onRequest?.(`${request.method} ${path}`);
     const injected = this.#failures.shift();
@@ -1784,6 +1793,12 @@ export class FakeSendo {
     const user = sessionValue === null ? undefined : this.sessions.get(sessionValue);
     if (user === undefined) {
       return failure(401, "unauthorized", "a valid access token or session is required");
+    }
+    // 名乗ったユーザーと比べる（認証のすぐあと、ほかのどの処理よりも前。sendo の docs/decisions/accounts.md の 6）
+    const named = request.headers.get(USER_ID_HEADER);
+    if (named !== null && named !== user.id) {
+      this.userMismatches.push(`${request.method} ${path}`);
+      return failure(409, "user_mismatch", "the named user is not the signed-in user");
     }
     if (fromBrowser !== null && !SAFE_METHODS.has(request.method) && !isSameOrigin(request)) {
       return failure(403, "forbidden", "cross-site requests are not allowed");

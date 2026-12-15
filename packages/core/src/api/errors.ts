@@ -8,8 +8,14 @@ export type ApiErrorKind =
   | "cursor_invalid"
   /** 相手がない（404） */
   | "not_found"
-  /** ぶつかった（409） */
+  /** ぶつかった（409。名乗ったユーザーと違う断りは除く） */
   | "conflict"
+  /**
+   * 名乗った手元のユーザーが、sendo のセッションのユーザーと違うと断られた（409 の user_mismatch。
+   * docs/decisions/local-first.md の 6）。sendo は断ったリクエストでは何も書き込まない。操作は捨てずに残し、
+   * /me で確かめ直す
+   */
+  | "user_mismatch"
   /** リクエストが正しくない（そのほかの 4xx）。やり直しても変わらない */
   | "invalid"
   /** サーバーの不具合（5xx、429、応答の形の誤り）。あとでやり直す */
@@ -26,6 +32,15 @@ export type ApiErrorKind =
  * 誤っている（どちらが古いかは言えない）。誤りのコードが知らない値の 412 も invalid_api_version にする
  */
 export type ApiVersionRefusal = "server_outdated" | "client_outdated" | "invalid_api_version";
+
+/** 名乗ったユーザーと違うと断られたときの誤りのコード（sendo が決めた名前。変わらない） */
+export const USER_MISMATCH = "user_mismatch";
+
+/**
+ * 名乗ったユーザーと違うと断られ、確かめ直したら手元のユーザーが替わっていた（手元を消した）、または頼んだときの
+ * ユーザーと手元のユーザーが違うので送らなかった、という失敗の code（kind は unauthorized）。画面は結果を捨てる
+ */
+export const ACCOUNT_CHANGED = "account_changed";
 
 export class ApiError extends Error {
   constructor(
@@ -62,14 +77,17 @@ export function errorFromBody(status: number, body: unknown): ApiError {
         ? "cursor_invalid"
         : status === 404
           ? "not_found"
-          : status === 409
-            ? "conflict"
-            : // sendo は版の断りのほかに 412 を使わないので、誤りのコードによらない
-              status === 412
-              ? "api_version"
-              : status === 429 || status >= 500
-                ? "server"
-                : "invalid";
+          : // 409 はほかの「ぶつかった」にも使うので、誤りのコードで先に見分ける
+            status === 409 && code === USER_MISMATCH
+            ? "user_mismatch"
+            : status === 409
+              ? "conflict"
+              : // sendo は版の断りのほかに 412 を使わないので、誤りのコードによらない
+                status === 412
+                ? "api_version"
+                : status === 429 || status >= 500
+                  ? "server"
+                  : "invalid";
   return new ApiError(kind, message, status, code);
 }
 

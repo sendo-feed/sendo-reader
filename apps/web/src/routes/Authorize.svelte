@@ -11,14 +11,17 @@
   import { describeError } from "../lib/errors";
   import { truncate } from "../lib/format";
   import { AUTHORIZE_PATH } from "../lib/reload-paths";
-  import { account } from "../lib/settings/account";
+  import { account, accountAs } from "../lib/settings/account";
   import { saveAuthorizeQuery, takeAuthorizeQuery } from "../lib/settings/authorize";
   import { goToSignIn } from "../lib/settings/login";
 
   /**
    * OAuth の許可の画面（docs/decisions/account.md の 5、sendo の docs/decisions/mcp.md の 4）。
    *
-   * sendo のセッションだけで動き、reader の手元のデータ（ログインしたユーザー、同期）は使わない。
+   * sendo のセッションだけで動き、reader の手元のデータ（ログインしたユーザー、同期）は使わない。DB のワーカーも
+   * 起こさない。求め（リクエストの確かめ、許可・拒否の送信）には、/me で確かめて画面に出したアカウントを名乗る。
+   * 違うと断られたら（user_mismatch）、誤りを出してどこへも移らず、/me を聞き直して出すアカウントを今のものにする。
+   * 断られた求めは自動で送り直さない（docs/decisions/account.md の 5）。
    * アプリの情報源を表示する。公開文書の照合は提供元の本人確認ではない。
    * 許可か拒否かは、毎回、利用者が押して決め、sendo が返したリダイレクト先へだけ移る。
    * 読み取りには、閲覧の記録と開いたリンク先も含む（sendo の docs/decisions/mcp.md の 6）。
@@ -62,12 +65,24 @@
     if (query === null) return;
     view = { kind: "loading" };
     try {
-      const request = await account.checkAuthorization(query);
-      // 許可するアカウントが分かるまで、許可の操作は出さない（分からなければ、やり直してもらう）
+      // 許可するアカウントが分かるまで、許可の操作は出さない（分からなければ、やり直してもらう）。リクエストの
+      // 確かめにも、そのアカウントを名乗る
       const user = await account.me();
+      const request = await accountAs(user.id).checkAuthorization(query);
       view = { kind: "ready", request, user };
     } catch (error) {
-      handle(error);
+      if (!isUserMismatch(error)) {
+        handle(error);
+        return;
+      }
+      // 確かめている間にアカウントが替わった。/me を聞き直し（401 ならログインに回す）、やり直してもらう。
+      // やり直したら、今のアカウントで確かめ直す
+      try {
+        await account.me();
+        view = { kind: "failed", message: ACCOUNT_REPLACED };
+      } catch (failure) {
+        handle(failure);
+      }
     }
   }
 
@@ -77,19 +92,22 @@
     busy = true;
     decideError = null;
     try {
-      // 送る前に、ログインしているアカウントが、画面に出したものと同じかを確かめる（別のタブで
-      // ログインし直していると、出したものと違うアカウントで許可してしまう）。替わっていたら
-      // 送らず、新しいアカウントを出して、もう一度選んでもらう
-      const current = await account.me();
-      if (current.id !== shown.user.id) {
-        view = { ...shown, user: current };
-        decideError =
-          "ログインしているアカウントが替わりました。許可するアカウントを確かめてから、もう一度選んでください。";
-        busy = false;
-        return;
-      }
-      leave(await account.decideAuthorization(query, approved));
+      // 出したアカウントを名乗って送る。別のタブで別のアカウントにログインし直されていたら、sendo が何もせずに
+      // 断るので、出したものと違うアカウントで許可しない（docs/decisions/account.md の 5）
+      leave(await accountAs(shown.user.id).decideAuthorization(query, approved));
     } catch (error) {
+      if (isUserMismatch(error)) {
+        // 送り直さない。/me を聞き直して今のアカウントを出し、利用者に改めて選んでもらう。聞き直せなければ
+        // （401 はログインに回す、届かないなどはやり直す手段を出す）、前に出したアカウントのまま送れるようにはしない
+        try {
+          accountReplaced(shown, await account.me());
+          return;
+        } catch (failure) {
+          busy = false;
+          handle(failure);
+          return;
+        }
+      }
       busy = false;
       // 届かないなどなら、この画面のまま、もう一度押せるようにする
       if (error instanceof ApiError && (error.kind === "network" || error.kind === "server")) {
@@ -98,6 +116,20 @@
         handle(error);
       }
     }
+  }
+
+  const ACCOUNT_REPLACED =
+    "ログインしているアカウントが替わりました。許可するアカウントを確かめてから、もう一度選んでください。";
+
+  function isUserMismatch(error: unknown): boolean {
+    return error instanceof ApiError && error.kind === "user_mismatch";
+  }
+
+  /** ログインしているアカウントが、出したものから替わっていた。今のアカウントを出し、選び直してもらう */
+  function accountReplaced(shown: Extract<typeof view, { kind: "ready" }>, current: User) {
+    view = { ...shown, user: current };
+    decideError = ACCOUNT_REPLACED;
+    busy = false;
   }
 
   function handle(error: unknown) {

@@ -472,6 +472,35 @@ describe("手元の DB を消したとき", () => {
     expect(cleared.count).toBe(1);
   });
 
+  test("画面のスレッドの求めが名乗りで断られたら、代表でないタブからも確かめ直しを頼め、別のユーザーなら手元を消して同期する", async () => {
+    const { server, open, signIn } = world();
+    const leader = open();
+    await signIn(leader);
+    await leader.client.syncNow();
+    const follower = open();
+    await vi.waitFor(() => expect(follower.client.leader()?.self).toBe(false));
+    const cleared = countCleared(leader);
+
+    // 同じユーザーなら、手元を消さずに false
+    server.requests.length = 0;
+    expect(await follower.client.reconfirmUser("user-1")).toBe(false);
+    expect(server.requests).toEqual(["GET /me"]);
+    expect(cleared.count).toBe(0);
+
+    // 別のタブで別のユーザーにログインし直した。確かめ直しで替え、そのユーザーで同期する
+    server.signInAs({ id: "user-2", email: "other@example.com" });
+    expect(await follower.client.reconfirmUser("user-1")).toBe(true);
+    await vi.waitFor(() => expect(leader.statuses.at(-1)?.user?.id).toBe("user-2"));
+    await vi.waitFor(() =>
+      expect(server.requests.some((request) => request.startsWith("GET /sync"))).toBe(true),
+    );
+    expect(cleared.count).toBe(1);
+    // 替えたあとに、替わる前の断りが遅れて届いても、確かめ直さない
+    server.requests.length = 0;
+    expect(await follower.client.reconfirmUser("user-1")).toBe(true);
+    expect(server.requests.filter((request) => request === "GET /me")).toEqual([]);
+  });
+
   test("利用者の指標を読む前に別のユーザーと分かったら、手元を消し、同期してそのユーザーを画面に知らせる", async () => {
     const { server, open, signIn } = world();
     const tab = open();

@@ -1,5 +1,5 @@
 {
-  "version": 34,
+  "version": 35,
   "readerMethods": [
     "applyTagCandidates",
     "beginArticleView",
@@ -48,6 +48,7 @@
     "moveFeedToWorkspace",
     "prepareSignIn",
     "previewSubscription",
+    "reconfirmUser",
     "recordArticleView",
     "recordLinkOpen",
     "refreshFeedFetchTimes",

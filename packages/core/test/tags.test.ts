@@ -882,7 +882,7 @@ describe("Manage semantic tags（候補とタグを作る）", () => {
     expect([...server.tags.values()]).toEqual([]);
   });
 
-  test("送っている途中で別のタブが別のユーザーでログインしたら、次の確かめで止め、残りは送らない", async () => {
+  test("確かめたあと、送る前に別のタブが別のユーザーでログインしたら、名乗りで断られ、どれも新しいユーザーに書かない", async () => {
     const { server, core } = await subscribed();
     server.onRequest = async (path) => {
       if (path === "POST /tags/rejections") server.signInAs(USER_B);
@@ -894,13 +894,15 @@ describe("Manage semantic tags（候補とタグを作る）", () => {
     ]);
     server.onRequest = null;
     expect(results).toEqual([
-      { ok: true },
+      expect.objectContaining({ ok: false, kind: "unauthorized", code: ACCOUNT_CHANGED }),
       expect.objectContaining({ ok: false, kind: "unauthorized", code: ACCOUNT_CHANGED }),
       expect.objectContaining({ ok: false, kind: "unauthorized", code: ACCOUNT_CHANGED }),
     ]);
-    // 新しいユーザーには、何も書かない
+    // 新しいユーザーには、何も書かない（docs/decisions/local-first.md の 6）。確かめ直して、手元は B に替わる
+    expect(server.userMismatches).toEqual(["POST /tags/rejections"]);
     expect([...server.tags.values()]).toEqual([]);
-    expect([...server.tagRejections]).toEqual(["share"]);
+    expect([...server.tagRejections]).toEqual([]);
+    expect(core.currentUser()?.id).toBe(USER_B.id);
   });
 
   test("送っている途中でログアウトしたら、残りは送らない", async () => {

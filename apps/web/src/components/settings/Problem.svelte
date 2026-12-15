@@ -2,6 +2,7 @@
   import { ApiError } from "@sendo-reader/core";
   import { useReader } from "../../lib/context";
   import { describeError } from "../../lib/errors";
+  import { isAccountChanged } from "../../lib/settings/account";
   import { startSignIn } from "../../lib/settings/login";
 
   /** sendo に聞けなかったときの表示。届かなければ読み込み直し、セッションが切れていればログインし直す */
@@ -13,7 +14,10 @@
   }: { error: unknown; retry: () => void; retryLabel?: string; busy?: boolean } = $props();
 
   const reader = useReader();
-  const unauthorized = $derived(error instanceof ApiError && error.kind === "unauthorized");
+  // ユーザーが替わったとき（account_changed）は、ログインは切れていないので、ログインし直しを促さない
+  const unauthorized = $derived(
+    error instanceof ApiError && error.kind === "unauthorized" && !isAccountChanged(error),
+  );
   let signInError = $state<string | null>(null);
 
   async function signInAgain() {

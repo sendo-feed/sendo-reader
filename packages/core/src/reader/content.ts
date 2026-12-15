@@ -78,7 +78,8 @@ const MAX_TAB_ID_LENGTH = 200;
 
 /**
  * 先読みで、その記事を飛ばして続けてよい失敗か。届かない（network）、ログインの問題（unauthorized）、
- * 版が合わない断り（api_version。docs/decisions/local-first.md の 7）は、ほかの記事でも同じなのでやめる。
+ * 版が合わない断り（api_version。docs/decisions/local-first.md の 7）と、名乗ったユーザーと違う断り（user_mismatch。
+ * 同じ 6）は、ほかの記事でも同じなのでやめる。
  * DB などの ApiError でない失敗もやめる
  */
 function isSkippablePrefetchError(error: unknown): boolean {
@@ -86,7 +87,8 @@ function isSkippablePrefetchError(error: unknown): boolean {
     error instanceof ApiError &&
     error.kind !== "network" &&
     error.kind !== "unauthorized" &&
-    error.kind !== "api_version"
+    error.kind !== "api_version" &&
+    error.kind !== "user_mismatch"
   );
 }
 

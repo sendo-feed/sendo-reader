@@ -387,6 +387,8 @@ export interface paths {
                 header?: {
                     /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
                     "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                    /** @description 画面の手元のユーザーの ID（GET /me の id）。付けると、sendo は認証のすぐあと、ほかのどの処理よりも前に、認証したユーザーと比べ、違えば 409（user_mismatch）で断る。付けなければ比べない（docs/decisions/accounts.md の 6） */
+                    "Sendo-User-Id"?: components["parameters"]["SendoUserId"];
                 };
                 path?: never;
                 cookie?: never;
@@ -406,6 +408,7 @@ export interface paths {
                         };
                     };
                 };
+                409: components["responses"]["UserMismatch"];
                 412: components["responses"]["ApiVersionRejected"];
             };
         };
@@ -431,6 +434,8 @@ export interface paths {
                 header?: {
                     /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
                     "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                    /** @description 画面の手元のユーザーの ID（GET /me の id）。付けると、sendo は認証のすぐあと、ほかのどの処理よりも前に、認証したユーザーと比べ、違えば 409（user_mismatch）で断る。付けなければ比べない（docs/decisions/accounts.md の 6） */
+                    "Sendo-User-Id"?: components["parameters"]["SendoUserId"];
                 };
                 path?: never;
                 cookie?: never;
@@ -455,6 +460,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                409: components["responses"]["UserMismatch"];
                 412: components["responses"]["ApiVersionRejected"];
             };
         };
@@ -470,6 +476,8 @@ export interface paths {
                 header?: {
                     /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
                     "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                    /** @description 画面の手元のユーザーの ID（GET /me の id）。付けると、sendo は認証のすぐあと、ほかのどの処理よりも前に、認証したユーザーと比べ、違えば 409（user_mismatch）で断る。付けなければ比べない（docs/decisions/accounts.md の 6） */
+                    "Sendo-User-Id"?: components["parameters"]["SendoUserId"];
                 };
                 path?: never;
                 cookie?: never;
@@ -492,6 +500,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                409: components["responses"]["UserMismatch"];
                 412: components["responses"]["ApiVersionRejected"];
             };
         };
@@ -519,6 +528,8 @@ export interface paths {
                 header?: {
                     /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
                     "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                    /** @description 画面の手元のユーザーの ID（GET /me の id）。付けると、sendo は認証のすぐあと、ほかのどの処理よりも前に、認証したユーザーと比べ、違えば 409（user_mismatch）で断る。付けなければ比べない（docs/decisions/accounts.md の 6） */
+                    "Sendo-User-Id"?: components["parameters"]["SendoUserId"];
                 };
                 path?: never;
                 cookie?: never;
@@ -552,6 +563,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                409: components["responses"]["UserMismatch"];
                 412: components["responses"]["ApiVersionRejected"];
                 /** @description Discord 連携の設定がない */
                 501: {
@@ -591,6 +603,8 @@ export interface paths {
                 header?: {
                     /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
                     "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                    /** @description 画面の手元のユーザーの ID（GET /me の id）。付けると、sendo は認証のすぐあと、ほかのどの処理よりも前に、認証したユーザーと比べ、違えば 409（user_mismatch）で断る。付けなければ比べない（docs/decisions/accounts.md の 6） */
+                    "Sendo-User-Id"?: components["parameters"]["SendoUserId"];
                 };
                 path?: never;
                 cookie?: never;
@@ -613,6 +627,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                409: components["responses"]["UserMismatch"];
                 412: components["responses"]["ApiVersionRejected"];
                 /** @description Discord 連携の設定がない */
                 501: {
@@ -652,6 +667,8 @@ export interface paths {
                 header?: {
                     /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
                     "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                    /** @description 画面の手元のユーザーの ID（GET /me の id）。付けると、sendo は認証のすぐあと、ほかのどの処理よりも前に、認証したユーザーと比べ、違えば 409（user_mismatch）で断る。付けなければ比べない（docs/decisions/accounts.md の 6） */
+                    "Sendo-User-Id"?: components["parameters"]["SendoUserId"];
                 };
                 path?: never;
                 cookie?: never;
@@ -715,7 +732,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
-                /** @description Discord アカウントとの接続がない */
+                /** @description Discord アカウントとの接続がない。または、Sendo-User-Id のヘッダーの ID が、認証したユーザーの ID と違う（空や ID の形でない値も含む）ので、何もせずに断った（user_mismatch） */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -788,6 +805,8 @@ export interface paths {
                 header?: {
                     /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
                     "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                    /** @description 画面の手元のユーザーの ID（GET /me の id）。付けると、sendo は認証のすぐあと、ほかのどの処理よりも前に、認証したユーザーと比べ、違えば 409（user_mismatch）で断る。付けなければ比べない（docs/decisions/accounts.md の 6） */
+                    "Sendo-User-Id"?: components["parameters"]["SendoUserId"];
                 };
                 path?: never;
                 cookie?: never;
@@ -805,6 +824,7 @@ export interface paths {
                         };
                     };
                 };
+                409: components["responses"]["UserMismatch"];
                 412: components["responses"]["ApiVersionRejected"];
             };
         };
@@ -832,6 +852,8 @@ export interface paths {
                 header?: {
                     /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
                     "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                    /** @description 画面の手元のユーザーの ID（GET /me の id）。付けると、sendo は認証のすぐあと、ほかのどの処理よりも前に、認証したユーザーと比べ、違えば 409（user_mismatch）で断る。付けなければ比べない（docs/decisions/accounts.md の 6） */
+                    "Sendo-User-Id"?: components["parameters"]["SendoUserId"];
                 };
                 path?: never;
                 cookie?: never;
@@ -873,6 +895,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                409: components["responses"]["UserMismatch"];
                 412: components["responses"]["ApiVersionRejected"];
                 /** @description 取得できなかった（fetch_failed）、記事の一覧のページとして読んでも記事が見つからなかった（no_articles）、robots.txt で許されていない（robots_disallowed）、区切りを渡したが、ふつうのフィードがある・同じホストのカードがある・別のホストのカードだけでサイトマップがないか、まとめられる URL がない（sitemap_not_available）、サイトマップが大きすぎる（sitemap_too_large）、サイトマップの一部が読めない（sitemap_unreadable）、利用者ごとの購読の数の上限に達した（subscription_limit_reached） */
                 422: {
@@ -931,6 +954,8 @@ export interface paths {
                 header?: {
                     /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
                     "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                    /** @description 画面の手元のユーザーの ID（GET /me の id）。付けると、sendo は認証のすぐあと、ほかのどの処理よりも前に、認証したユーザーと比べ、違えば 409（user_mismatch）で断る。付けなければ比べない（docs/decisions/accounts.md の 6） */
+                    "Sendo-User-Id"?: components["parameters"]["SendoUserId"];
                 };
                 path?: never;
                 cookie?: never;
@@ -960,6 +985,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                409: components["responses"]["UserMismatch"];
                 412: components["responses"]["ApiVersionRejected"];
                 /** @description 取得できなかった（fetch_failed） */
                 422: {
@@ -1018,6 +1044,8 @@ export interface paths {
                 header?: {
                     /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
                     "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                    /** @description 画面の手元のユーザーの ID（GET /me の id）。付けると、sendo は認証のすぐあと、ほかのどの処理よりも前に、認証したユーザーと比べ、違えば 409（user_mismatch）で断る。付けなければ比べない（docs/decisions/accounts.md の 6） */
+                    "Sendo-User-Id"?: components["parameters"]["SendoUserId"];
                 };
                 path?: never;
                 cookie?: never;
@@ -1042,6 +1070,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                409: components["responses"]["UserMismatch"];
                 412: components["responses"]["ApiVersionRejected"];
                 /** @description 記事が見つからない（no_articles）、robots.txt で許されていない（robots_disallowed）、取れない（fetch_failed）、サイトマップが大きすぎる（sitemap_too_large）、サイトマップの一部が読めない（sitemap_unreadable） */
                 422: {
@@ -1102,6 +1131,8 @@ export interface paths {
                 header?: {
                     /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
                     "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                    /** @description 画面の手元のユーザーの ID（GET /me の id）。付けると、sendo は認証のすぐあと、ほかのどの処理よりも前に、認証したユーザーと比べ、違えば 409（user_mismatch）で断る。付けなければ比べない（docs/decisions/accounts.md の 6） */
+                    "Sendo-User-Id"?: components["parameters"]["SendoUserId"];
                 };
                 path: {
                     id: string;
@@ -1126,6 +1157,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                409: components["responses"]["UserMismatch"];
                 412: components["responses"]["ApiVersionRejected"];
             };
         };
@@ -1138,6 +1170,8 @@ export interface paths {
                 header?: {
                     /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
                     "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                    /** @description 画面の手元のユーザーの ID（GET /me の id）。付けると、sendo は認証のすぐあと、ほかのどの処理よりも前に、認証したユーザーと比べ、違えば 409（user_mismatch）で断る。付けなければ比べない（docs/decisions/accounts.md の 6） */
+                    "Sendo-User-Id"?: components["parameters"]["SendoUserId"];
                 };
                 path: {
                     id: string;
@@ -1179,6 +1213,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                409: components["responses"]["UserMismatch"];
                 412: components["responses"]["ApiVersionRejected"];
             };
         };
@@ -1211,6 +1246,8 @@ export interface paths {
                 header?: {
                     /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
                     "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                    /** @description 画面の手元のユーザーの ID（GET /me の id）。付けると、sendo は認証のすぐあと、ほかのどの処理よりも前に、認証したユーザーと比べ、違えば 409（user_mismatch）で断る。付けなければ比べない（docs/decisions/accounts.md の 6） */
+                    "Sendo-User-Id"?: components["parameters"]["SendoUserId"];
                 };
                 path: {
                     id: string;
@@ -1237,6 +1274,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                409: components["responses"]["UserMismatch"];
                 412: components["responses"]["ApiVersionRejected"];
             };
         };
@@ -1267,6 +1305,8 @@ export interface paths {
                 header?: {
                     /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
                     "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                    /** @description 画面の手元のユーザーの ID（GET /me の id）。付けると、sendo は認証のすぐあと、ほかのどの処理よりも前に、認証したユーザーと比べ、違えば 409（user_mismatch）で断る。付けなければ比べない（docs/decisions/accounts.md の 6） */
+                    "Sendo-User-Id"?: components["parameters"]["SendoUserId"];
                 };
                 path: {
                     id: string;
@@ -1293,6 +1333,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                409: components["responses"]["UserMismatch"];
                 412: components["responses"]["ApiVersionRejected"];
                 /** @description 同時に送っている PDF の応答の数が上限（同じ利用者で 4 本、全体で 32 本）に達した（too_many_pdf_responses）。Retry-After の秒数のあとで取り直す */
                 429: {
@@ -1338,6 +1379,8 @@ export interface paths {
                 header?: {
                     /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
                     "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                    /** @description 画面の手元のユーザーの ID（GET /me の id）。付けると、sendo は認証のすぐあと、ほかのどの処理よりも前に、認証したユーザーと比べ、違えば 409（user_mismatch）で断る。付けなければ比べない（docs/decisions/accounts.md の 6） */
+                    "Sendo-User-Id"?: components["parameters"]["SendoUserId"];
                 };
                 path: {
                     id: string;
@@ -1379,6 +1422,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                409: components["responses"]["UserMismatch"];
                 412: components["responses"]["ApiVersionRejected"];
             };
         };
@@ -1403,6 +1447,8 @@ export interface paths {
                 header?: {
                     /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
                     "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                    /** @description 画面の手元のユーザーの ID（GET /me の id）。付けると、sendo は認証のすぐあと、ほかのどの処理よりも前に、認証したユーザーと比べ、違えば 409（user_mismatch）で断る。付けなければ比べない（docs/decisions/accounts.md の 6） */
+                    "Sendo-User-Id"?: components["parameters"]["SendoUserId"];
                 };
                 path?: never;
                 cookie?: never;
@@ -1434,6 +1480,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                409: components["responses"]["UserMismatch"];
                 412: components["responses"]["ApiVersionRejected"];
             };
         };
@@ -1460,6 +1507,8 @@ export interface paths {
                 header?: {
                     /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
                     "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                    /** @description 画面の手元のユーザーの ID（GET /me の id）。付けると、sendo は認証のすぐあと、ほかのどの処理よりも前に、認証したユーザーと比べ、違えば 409（user_mismatch）で断る。付けなければ比べない（docs/decisions/accounts.md の 6） */
+                    "Sendo-User-Id"?: components["parameters"]["SendoUserId"];
                 };
                 path?: never;
                 cookie?: never;
@@ -1475,6 +1524,7 @@ export interface paths {
                         "application/json": components["schemas"]["UnreadCounts"];
                     };
                 };
+                409: components["responses"]["UserMismatch"];
                 412: components["responses"]["ApiVersionRejected"];
             };
         };
@@ -1516,6 +1566,8 @@ export interface paths {
                 header?: {
                     /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
                     "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                    /** @description 画面の手元のユーザーの ID（GET /me の id）。付けると、sendo は認証のすぐあと、ほかのどの処理よりも前に、認証したユーザーと比べ、違えば 409（user_mismatch）で断る。付けなければ比べない（docs/decisions/accounts.md の 6） */
+                    "Sendo-User-Id"?: components["parameters"]["SendoUserId"];
                 };
                 path?: never;
                 cookie?: never;
@@ -1560,6 +1612,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                409: components["responses"]["UserMismatch"];
                 412: components["responses"]["ApiVersionRejected"];
             };
         };
@@ -1591,6 +1644,8 @@ export interface paths {
                 header?: {
                     /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
                     "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                    /** @description 画面の手元のユーザーの ID（GET /me の id）。付けると、sendo は認証のすぐあと、ほかのどの処理よりも前に、認証したユーザーと比べ、違えば 409（user_mismatch）で断る。付けなければ比べない（docs/decisions/accounts.md の 6） */
+                    "Sendo-User-Id"?: components["parameters"]["SendoUserId"];
                 };
                 path: {
                     id: string;
@@ -1617,6 +1672,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                409: components["responses"]["UserMismatch"];
                 412: components["responses"]["ApiVersionRejected"];
             };
         };
@@ -1633,6 +1689,8 @@ export interface paths {
                 header?: {
                     /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
                     "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                    /** @description 画面の手元のユーザーの ID（GET /me の id）。付けると、sendo は認証のすぐあと、ほかのどの処理よりも前に、認証したユーザーと比べ、違えば 409（user_mismatch）で断る。付けなければ比べない（docs/decisions/accounts.md の 6） */
+                    "Sendo-User-Id"?: components["parameters"]["SendoUserId"];
                 };
                 path: {
                     id: string;
@@ -1672,7 +1730,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
-                /** @description 訳せない記事（translation_not_supported：日本語の記事、Discord の投稿、訳すかどうかをまだ決めていない記事）、その場の翻訳を求めたが、もう訳しているか訳し終えた（translation_exists）、訳し直しを求めたが、訳文がないか、訳している最中か、もう訳し直した（retranslation_not_allowed） */
+                /** @description 訳せない記事（translation_not_supported：日本語の記事、Discord の投稿、訳すかどうかをまだ決めていない記事）、その場の翻訳を求めたが、もう訳しているか訳し終えた（translation_exists）、訳し直しを求めたが、訳文がないか、訳している最中か、もう訳し直した（retranslation_not_allowed）。または、Sendo-User-Id のヘッダーの ID が、認証したユーザーの ID と違う（空や ID の形でない値も含む）ので、何もせずに断った（user_mismatch） */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -1727,6 +1785,8 @@ export interface paths {
                 header?: {
                     /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
                     "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                    /** @description 画面の手元のユーザーの ID（GET /me の id）。付けると、sendo は認証のすぐあと、ほかのどの処理よりも前に、認証したユーザーと比べ、違えば 409（user_mismatch）で断る。付けなければ比べない（docs/decisions/accounts.md の 6） */
+                    "Sendo-User-Id"?: components["parameters"]["SendoUserId"];
                 };
                 path?: never;
                 cookie?: never;
@@ -1734,7 +1794,7 @@ export interface paths {
             requestBody: {
                 content: {
                     "application/json": {
-                        events: (components["schemas"]["ArticleViewEvent"] | components["schemas"]["LinkOpenedEvent"] | components["schemas"]["LegacyArticleOpenEvent"])[];
+                        events: (components["schemas"]["ArticleViewEvent"] | components["schemas"]["LinkOpenedEvent"])[];
                     };
                 };
             };
@@ -1759,6 +1819,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                409: components["responses"]["UserMismatch"];
                 412: components["responses"]["ApiVersionRejected"];
             };
         };
@@ -1797,6 +1858,8 @@ export interface paths {
                 header?: {
                     /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
                     "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                    /** @description 画面の手元のユーザーの ID（GET /me の id）。付けると、sendo は認証のすぐあと、ほかのどの処理よりも前に、認証したユーザーと比べ、違えば 409（user_mismatch）で断る。付けなければ比べない（docs/decisions/accounts.md の 6） */
+                    "Sendo-User-Id"?: components["parameters"]["SendoUserId"];
                 };
                 path?: never;
                 cookie?: never;
@@ -1821,6 +1884,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                409: components["responses"]["UserMismatch"];
                 412: components["responses"]["ApiVersionRejected"];
             };
         };
@@ -1852,6 +1916,8 @@ export interface paths {
                 header?: {
                     /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
                     "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                    /** @description 画面の手元のユーザーの ID（GET /me の id）。付けると、sendo は認証のすぐあと、ほかのどの処理よりも前に、認証したユーザーと比べ、違えば 409（user_mismatch）で断る。付けなければ比べない（docs/decisions/accounts.md の 6） */
+                    "Sendo-User-Id"?: components["parameters"]["SendoUserId"];
                 };
                 path?: never;
                 cookie?: never;
@@ -1876,6 +1942,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                409: components["responses"]["UserMismatch"];
                 412: components["responses"]["ApiVersionRejected"];
             };
         };
@@ -1901,6 +1968,8 @@ export interface paths {
                 header?: {
                     /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
                     "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                    /** @description 画面の手元のユーザーの ID（GET /me の id）。付けると、sendo は認証のすぐあと、ほかのどの処理よりも前に、認証したユーザーと比べ、違えば 409（user_mismatch）で断る。付けなければ比べない（docs/decisions/accounts.md の 6） */
+                    "Sendo-User-Id"?: components["parameters"]["SendoUserId"];
                 };
                 path?: never;
                 cookie?: never;
@@ -1918,6 +1987,7 @@ export interface paths {
                         };
                     };
                 };
+                409: components["responses"]["UserMismatch"];
                 412: components["responses"]["ApiVersionRejected"];
             };
         };
@@ -1929,6 +1999,8 @@ export interface paths {
                 header?: {
                     /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
                     "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                    /** @description 画面の手元のユーザーの ID（GET /me の id）。付けると、sendo は認証のすぐあと、ほかのどの処理よりも前に、認証したユーザーと比べ、違えば 409（user_mismatch）で断る。付けなければ比べない（docs/decisions/accounts.md の 6） */
+                    "Sendo-User-Id"?: components["parameters"]["SendoUserId"];
                 };
                 path?: never;
                 cookie?: never;
@@ -1970,7 +2042,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
-                /** @description 同じ名前の別のフォルダがある（folder_exists）か、その ID は使えない（folder_id_taken：消したフォルダか、ほかの人のフォルダが使っている） */
+                /** @description 同じ名前の別のフォルダがある（folder_exists）か、その ID は使えない（folder_id_taken：消したフォルダか、ほかの人のフォルダが使っている）。または、Sendo-User-Id のヘッダーの ID が、認証したユーザーの ID と違う（空や ID の形でない値も含む）ので、何もせずに断った（user_mismatch） */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -2008,6 +2080,8 @@ export interface paths {
                 header?: {
                     /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
                     "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                    /** @description 画面の手元のユーザーの ID（GET /me の id）。付けると、sendo は認証のすぐあと、ほかのどの処理よりも前に、認証したユーザーと比べ、違えば 409（user_mismatch）で断る。付けなければ比べない（docs/decisions/accounts.md の 6） */
+                    "Sendo-User-Id"?: components["parameters"]["SendoUserId"];
                 };
                 path: {
                     id: string;
@@ -2032,6 +2106,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                409: components["responses"]["UserMismatch"];
                 412: components["responses"]["ApiVersionRejected"];
             };
         };
@@ -2044,6 +2119,8 @@ export interface paths {
                 header?: {
                     /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
                     "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                    /** @description 画面の手元のユーザーの ID（GET /me の id）。付けると、sendo は認証のすぐあと、ほかのどの処理よりも前に、認証したユーザーと比べ、違えば 409（user_mismatch）で断る。付けなければ比べない（docs/decisions/accounts.md の 6） */
+                    "Sendo-User-Id"?: components["parameters"]["SendoUserId"];
                 };
                 path: {
                     id: string;
@@ -2085,7 +2162,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
-                /** @description 同じ名前のフォルダがある */
+                /** @description 同じ名前のフォルダがある。または、Sendo-User-Id のヘッダーの ID が、認証したユーザーの ID と違う（空や ID の形でない値も含む）ので、何もせずに断った（user_mismatch） */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -2113,6 +2190,8 @@ export interface paths {
                 header?: {
                     /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
                     "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                    /** @description 画面の手元のユーザーの ID（GET /me の id）。付けると、sendo は認証のすぐあと、ほかのどの処理よりも前に、認証したユーザーと比べ、違えば 409（user_mismatch）で断る。付けなければ比べない（docs/decisions/accounts.md の 6） */
+                    "Sendo-User-Id"?: components["parameters"]["SendoUserId"];
                 };
                 path?: never;
                 cookie?: never;
@@ -2130,6 +2209,7 @@ export interface paths {
                         };
                     };
                 };
+                409: components["responses"]["UserMismatch"];
                 412: components["responses"]["ApiVersionRejected"];
             };
         };
@@ -2141,6 +2221,8 @@ export interface paths {
                 header?: {
                     /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
                     "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                    /** @description 画面の手元のユーザーの ID（GET /me の id）。付けると、sendo は認証のすぐあと、ほかのどの処理よりも前に、認証したユーザーと比べ、違えば 409（user_mismatch）で断る。付けなければ比べない（docs/decisions/accounts.md の 6） */
+                    "Sendo-User-Id"?: components["parameters"]["SendoUserId"];
                 };
                 path?: never;
                 cookie?: never;
@@ -2182,7 +2264,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
-                /** @description 名前が使用済み（workspace_exists）か、指定した ID は使えない（workspace_id_taken） */
+                /** @description 名前が使用済み（workspace_exists）か、指定した ID は使えない（workspace_id_taken）。または、Sendo-User-Id のヘッダーの ID が、認証したユーザーの ID と違う（空や ID の形でない値も含む）ので、何もせずに断った（user_mismatch） */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -2217,6 +2299,8 @@ export interface paths {
                 header?: {
                     /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
                     "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                    /** @description 画面の手元のユーザーの ID（GET /me の id）。付けると、sendo は認証のすぐあと、ほかのどの処理よりも前に、認証したユーザーと比べ、違えば 409（user_mismatch）で断る。付けなければ比べない（docs/decisions/accounts.md の 6） */
+                    "Sendo-User-Id"?: components["parameters"]["SendoUserId"];
                 };
                 path: {
                     id: string;
@@ -2241,7 +2325,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
-                /** @description デフォルト（workspace_is_default）か有効な購読がある（workspace_not_empty） */
+                /** @description デフォルト（workspace_is_default）か有効な購読がある（workspace_not_empty）。または、Sendo-User-Id のヘッダーの ID が、認証したユーザーの ID と違う（空や ID の形でない値も含む）ので、何もせずに断った（user_mismatch） */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -2262,6 +2346,8 @@ export interface paths {
                 header?: {
                     /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
                     "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                    /** @description 画面の手元のユーザーの ID（GET /me の id）。付けると、sendo は認証のすぐあと、ほかのどの処理よりも前に、認証したユーザーと比べ、違えば 409（user_mismatch）で断る。付けなければ比べない（docs/decisions/accounts.md の 6） */
+                    "Sendo-User-Id"?: components["parameters"]["SendoUserId"];
                 };
                 path: {
                     id: string;
@@ -2303,7 +2389,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
-                /** @description 名前が使用済み（workspace_exists） */
+                /** @description 名前が使用済み（workspace_exists）。または、Sendo-User-Id のヘッダーの ID が、認証したユーザーの ID と違う（空や ID の形でない値も含む）ので、何もせずに断った（user_mismatch） */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -2343,6 +2429,8 @@ export interface paths {
                 header?: {
                     /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
                     "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                    /** @description 画面の手元のユーザーの ID（GET /me の id）。付けると、sendo は認証のすぐあと、ほかのどの処理よりも前に、認証したユーザーと比べ、違えば 409（user_mismatch）で断る。付けなければ比べない（docs/decisions/accounts.md の 6） */
+                    "Sendo-User-Id"?: components["parameters"]["SendoUserId"];
                 };
                 path?: never;
                 cookie?: never;
@@ -2367,6 +2455,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                409: components["responses"]["UserMismatch"];
                 412: components["responses"]["ApiVersionRejected"];
                 /** @description 同時に中継している応答の数が上限（同じ利用者で 16 本、全体で 64 本）に達した（too_many_image_responses）。Retry-After の秒数のあとで取り直す */
                 429: {
@@ -2412,6 +2501,8 @@ export interface paths {
                 header?: {
                     /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
                     "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                    /** @description 画面の手元のユーザーの ID（GET /me の id）。付けると、sendo は認証のすぐあと、ほかのどの処理よりも前に、認証したユーザーと比べ、違えば 409（user_mismatch）で断る。付けなければ比べない（docs/decisions/accounts.md の 6） */
+                    "Sendo-User-Id"?: components["parameters"]["SendoUserId"];
                 };
                 path?: never;
                 cookie?: never;
@@ -2427,6 +2518,7 @@ export interface paths {
                         "text/x-opml": string;
                     };
                 };
+                409: components["responses"]["UserMismatch"];
                 412: components["responses"]["ApiVersionRejected"];
             };
         };
@@ -2445,6 +2537,8 @@ export interface paths {
                 header?: {
                     /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
                     "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                    /** @description 画面の手元のユーザーの ID（GET /me の id）。付けると、sendo は認証のすぐあと、ほかのどの処理よりも前に、認証したユーザーと比べ、違えば 409（user_mismatch）で断る。付けなければ比べない（docs/decisions/accounts.md の 6） */
+                    "Sendo-User-Id"?: components["parameters"]["SendoUserId"];
                 };
                 path?: never;
                 cookie?: never;
@@ -2474,6 +2568,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                409: components["responses"]["UserMismatch"];
                 412: components["responses"]["ApiVersionRejected"];
                 /** @description 大きすぎる */
                 413: {
@@ -2509,6 +2604,8 @@ export interface paths {
                 header?: {
                     /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
                     "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                    /** @description 画面の手元のユーザーの ID（GET /me の id）。付けると、sendo は認証のすぐあと、ほかのどの処理よりも前に、認証したユーザーと比べ、違えば 409（user_mismatch）で断る。付けなければ比べない（docs/decisions/accounts.md の 6） */
+                    "Sendo-User-Id"?: components["parameters"]["SendoUserId"];
                 };
                 path?: never;
                 cookie?: never;
@@ -2536,6 +2633,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                409: components["responses"]["UserMismatch"];
                 412: components["responses"]["ApiVersionRejected"];
             };
         };
@@ -2546,6 +2644,8 @@ export interface paths {
                 header?: {
                     /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
                     "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                    /** @description 画面の手元のユーザーの ID（GET /me の id）。付けると、sendo は認証のすぐあと、ほかのどの処理よりも前に、認証したユーザーと比べ、違えば 409（user_mismatch）で断る。付けなければ比べない（docs/decisions/accounts.md の 6） */
+                    "Sendo-User-Id"?: components["parameters"]["SendoUserId"];
                 };
                 path?: never;
                 cookie?: never;
@@ -2579,7 +2679,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
-                /** @description 保存できる数の上限に達している */
+                /** @description 保存できる数の上限に達している。または、Sendo-User-Id のヘッダーの ID が、認証したユーザーの ID と違う（空や ID の形でない値も含む）ので、何もせずに断った（user_mismatch） */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -2615,6 +2715,8 @@ export interface paths {
                 header?: {
                     /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
                     "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                    /** @description 画面の手元のユーザーの ID（GET /me の id）。付けると、sendo は認証のすぐあと、ほかのどの処理よりも前に、認証したユーザーと比べ、違えば 409（user_mismatch）で断る。付けなければ比べない（docs/decisions/accounts.md の 6） */
+                    "Sendo-User-Id"?: components["parameters"]["SendoUserId"];
                 };
                 path: {
                     id: string;
@@ -2630,6 +2732,7 @@ export interface paths {
                     };
                     content?: never;
                 };
+                409: components["responses"]["UserMismatch"];
                 412: components["responses"]["ApiVersionRejected"];
             };
         };
@@ -2652,6 +2755,8 @@ export interface paths {
                 header?: {
                     /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
                     "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                    /** @description 画面の手元のユーザーの ID（GET /me の id）。付けると、sendo は認証のすぐあと、ほかのどの処理よりも前に、認証したユーザーと比べ、違えば 409（user_mismatch）で断る。付けなければ比べない（docs/decisions/accounts.md の 6） */
+                    "Sendo-User-Id"?: components["parameters"]["SendoUserId"];
                 };
                 path?: never;
                 cookie?: never;
@@ -2669,6 +2774,7 @@ export interface paths {
                         };
                     };
                 };
+                409: components["responses"]["UserMismatch"];
                 412: components["responses"]["ApiVersionRejected"];
             };
         };
@@ -2683,6 +2789,8 @@ export interface paths {
                 header?: {
                     /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
                     "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                    /** @description 画面の手元のユーザーの ID（GET /me の id）。付けると、sendo は認証のすぐあと、ほかのどの処理よりも前に、認証したユーザーと比べ、違えば 409（user_mismatch）で断る。付けなければ比べない（docs/decisions/accounts.md の 6） */
+                    "Sendo-User-Id"?: components["parameters"]["SendoUserId"];
                 };
                 path?: never;
                 cookie?: never;
@@ -2733,7 +2841,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
-                /** @description 有効なベルが 100 個ある（bell_limit_reached）か、指定した id はほかのベルに使われている（bell_id_taken） */
+                /** @description 有効なベルが 100 個ある（bell_limit_reached）か、指定した id はほかのベルに使われている（bell_id_taken）。または、Sendo-User-Id のヘッダーの ID が、認証したユーザーの ID と違う（空や ID の形でない値も含む）ので、何もせずに断った（user_mismatch） */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -2768,6 +2876,8 @@ export interface paths {
                 header?: {
                     /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
                     "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                    /** @description 画面の手元のユーザーの ID（GET /me の id）。付けると、sendo は認証のすぐあと、ほかのどの処理よりも前に、認証したユーザーと比べ、違えば 409（user_mismatch）で断る。付けなければ比べない（docs/decisions/accounts.md の 6） */
+                    "Sendo-User-Id"?: components["parameters"]["SendoUserId"];
                 };
                 path: {
                     id: string;
@@ -2792,6 +2902,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                409: components["responses"]["UserMismatch"];
                 412: components["responses"]["ApiVersionRejected"];
             };
         };
@@ -2814,6 +2925,8 @@ export interface paths {
                 header?: {
                     /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
                     "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                    /** @description 画面の手元のユーザーの ID（GET /me の id）。付けると、sendo は認証のすぐあと、ほかのどの処理よりも前に、認証したユーザーと比べ、違えば 409（user_mismatch）で断る。付けなければ比べない（docs/decisions/accounts.md の 6） */
+                    "Sendo-User-Id"?: components["parameters"]["SendoUserId"];
                 };
                 path?: never;
                 cookie?: never;
@@ -2833,6 +2946,7 @@ export interface paths {
                         };
                     };
                 };
+                409: components["responses"]["UserMismatch"];
                 412: components["responses"]["ApiVersionRejected"];
             };
         };
@@ -2847,6 +2961,8 @@ export interface paths {
                 header?: {
                     /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
                     "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                    /** @description 画面の手元のユーザーの ID（GET /me の id）。付けると、sendo は認証のすぐあと、ほかのどの処理よりも前に、認証したユーザーと比べ、違えば 409（user_mismatch）で断る。付けなければ比べない（docs/decisions/accounts.md の 6） */
+                    "Sendo-User-Id"?: components["parameters"]["SendoUserId"];
                 };
                 path?: never;
                 cookie?: never;
@@ -2888,7 +3004,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
-                /** @description 有効なタグが 100 個ある（tag_limit_reached）か、指定した id はほかの行に使われている（tag_id_taken） */
+                /** @description 有効なタグが 100 個ある（tag_limit_reached）か、指定した id はほかの行に使われている（tag_id_taken）。または、Sendo-User-Id のヘッダーの ID が、認証したユーザーの ID と違う（空や ID の形でない値も含む）ので、何もせずに断った（user_mismatch） */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -2923,6 +3039,8 @@ export interface paths {
                 header?: {
                     /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
                     "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                    /** @description 画面の手元のユーザーの ID（GET /me の id）。付けると、sendo は認証のすぐあと、ほかのどの処理よりも前に、認証したユーザーと比べ、違えば 409（user_mismatch）で断る。付けなければ比べない（docs/decisions/accounts.md の 6） */
+                    "Sendo-User-Id"?: components["parameters"]["SendoUserId"];
                 };
                 path?: never;
                 cookie?: never;
@@ -2949,6 +3067,7 @@ export interface paths {
                         };
                     };
                 };
+                409: components["responses"]["UserMismatch"];
                 412: components["responses"]["ApiVersionRejected"];
             };
         };
@@ -2974,6 +3093,8 @@ export interface paths {
                 header?: {
                     /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
                     "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                    /** @description 画面の手元のユーザーの ID（GET /me の id）。付けると、sendo は認証のすぐあと、ほかのどの処理よりも前に、認証したユーザーと比べ、違えば 409（user_mismatch）で断る。付けなければ比べない（docs/decisions/accounts.md の 6） */
+                    "Sendo-User-Id"?: components["parameters"]["SendoUserId"];
                 };
                 path?: never;
                 cookie?: never;
@@ -2995,6 +3116,7 @@ export interface paths {
                         };
                     };
                 };
+                409: components["responses"]["UserMismatch"];
                 412: components["responses"]["ApiVersionRejected"];
             };
         };
@@ -3009,6 +3131,8 @@ export interface paths {
                 header?: {
                     /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
                     "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                    /** @description 画面の手元のユーザーの ID（GET /me の id）。付けると、sendo は認証のすぐあと、ほかのどの処理よりも前に、認証したユーザーと比べ、違えば 409（user_mismatch）で断る。付けなければ比べない（docs/decisions/accounts.md の 6） */
+                    "Sendo-User-Id"?: components["parameters"]["SendoUserId"];
                 };
                 path?: never;
                 cookie?: never;
@@ -3039,7 +3163,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
-                /** @description 却下した語が 1000 語ある（tag_rejection_limit_reached） */
+                /** @description 却下した語が 1000 語ある（tag_rejection_limit_reached）。または、Sendo-User-Id のヘッダーの ID が、認証したユーザーの ID と違う（空や ID の形でない値も含む）ので、何もせずに断った（user_mismatch） */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -3076,6 +3200,8 @@ export interface paths {
                 header?: {
                     /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
                     "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                    /** @description 画面の手元のユーザーの ID（GET /me の id）。付けると、sendo は認証のすぐあと、ほかのどの処理よりも前に、認証したユーザーと比べ、違えば 409（user_mismatch）で断る。付けなければ比べない（docs/decisions/accounts.md の 6） */
+                    "Sendo-User-Id"?: components["parameters"]["SendoUserId"];
                 };
                 path?: never;
                 cookie?: never;
@@ -3106,6 +3232,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                409: components["responses"]["UserMismatch"];
                 412: components["responses"]["ApiVersionRejected"];
             };
         };
@@ -3132,6 +3259,8 @@ export interface paths {
                 header?: {
                     /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
                     "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                    /** @description 画面の手元のユーザーの ID（GET /me の id）。付けると、sendo は認証のすぐあと、ほかのどの処理よりも前に、認証したユーザーと比べ、違えば 409（user_mismatch）で断る。付けなければ比べない（docs/decisions/accounts.md の 6） */
+                    "Sendo-User-Id"?: components["parameters"]["SendoUserId"];
                 };
                 path: {
                     id: string;
@@ -3156,6 +3285,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                409: components["responses"]["UserMismatch"];
                 412: components["responses"]["ApiVersionRejected"];
             };
         };
@@ -3168,6 +3298,8 @@ export interface paths {
                 header?: {
                     /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
                     "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                    /** @description 画面の手元のユーザーの ID（GET /me の id）。付けると、sendo は認証のすぐあと、ほかのどの処理よりも前に、認証したユーザーと比べ、違えば 409（user_mismatch）で断る。付けなければ比べない（docs/decisions/accounts.md の 6） */
+                    "Sendo-User-Id"?: components["parameters"]["SendoUserId"];
                 };
                 path: {
                     id: string;
@@ -3209,7 +3341,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
-                /** @description 変えた照合用の名前が、ほかの有効なタグと同じ（tag_name_taken） */
+                /** @description 変えた照合用の名前が、ほかの有効なタグと同じ（tag_name_taken）。または、Sendo-User-Id のヘッダーの ID が、認証したユーザーの ID と違う（空や ID の形でない値も含む）ので、何もせずに断った（user_mismatch） */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -3241,6 +3373,8 @@ export interface paths {
                 header?: {
                     /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
                     "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                    /** @description 画面の手元のユーザーの ID（GET /me の id）。付けると、sendo は認証のすぐあと、ほかのどの処理よりも前に、認証したユーザーと比べ、違えば 409（user_mismatch）で断る。付けなければ比べない（docs/decisions/accounts.md の 6） */
+                    "Sendo-User-Id"?: components["parameters"]["SendoUserId"];
                 };
                 path: {
                     /** @description 記事の ID */
@@ -3275,6 +3409,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                409: components["responses"]["UserMismatch"];
                 412: components["responses"]["ApiVersionRejected"];
             };
         };
@@ -3289,6 +3424,8 @@ export interface paths {
                 header?: {
                     /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
                     "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                    /** @description 画面の手元のユーザーの ID（GET /me の id）。付けると、sendo は認証のすぐあと、ほかのどの処理よりも前に、認証したユーザーと比べ、違えば 409（user_mismatch）で断る。付けなければ比べない（docs/decisions/accounts.md の 6） */
+                    "Sendo-User-Id"?: components["parameters"]["SendoUserId"];
                 };
                 path: {
                     /** @description 記事の ID */
@@ -3315,6 +3452,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                409: components["responses"]["UserMismatch"];
                 412: components["responses"]["ApiVersionRejected"];
             };
         };
@@ -3337,6 +3475,8 @@ export interface paths {
                 header?: {
                     /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
                     "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                    /** @description 画面の手元のユーザーの ID（GET /me の id）。付けると、sendo は認証のすぐあと、ほかのどの処理よりも前に、認証したユーザーと比べ、違えば 409（user_mismatch）で断る。付けなければ比べない（docs/decisions/accounts.md の 6） */
+                    "Sendo-User-Id"?: components["parameters"]["SendoUserId"];
                 };
                 path?: never;
                 cookie?: never;
@@ -3352,6 +3492,7 @@ export interface paths {
                         "application/json": components["schemas"]["PushStatus"];
                     };
                 };
+                409: components["responses"]["UserMismatch"];
                 412: components["responses"]["ApiVersionRejected"];
             };
         };
@@ -3381,6 +3522,8 @@ export interface paths {
                 header?: {
                     /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
                     "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                    /** @description 画面の手元のユーザーの ID（GET /me の id）。付けると、sendo は認証のすぐあと、ほかのどの処理よりも前に、認証したユーザーと比べ、違えば 409（user_mismatch）で断る。付けなければ比べない（docs/decisions/accounts.md の 6） */
+                    "Sendo-User-Id"?: components["parameters"]["SendoUserId"];
                 };
                 path?: never;
                 cookie?: never;
@@ -3416,6 +3559,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                409: components["responses"]["UserMismatch"];
                 412: components["responses"]["ApiVersionRejected"];
                 /** @description Web Push を使う設定（VAPID_SUBJECT と READER_URL）がない */
                 501: {
@@ -3439,6 +3583,8 @@ export interface paths {
                 header?: {
                     /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
                     "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                    /** @description 画面の手元のユーザーの ID（GET /me の id）。付けると、sendo は認証のすぐあと、ほかのどの処理よりも前に、認証したユーザーと比べ、違えば 409（user_mismatch）で断る。付けなければ比べない（docs/decisions/accounts.md の 6） */
+                    "Sendo-User-Id"?: components["parameters"]["SendoUserId"];
                 };
                 path?: never;
                 cookie?: never;
@@ -3461,6 +3607,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                409: components["responses"]["UserMismatch"];
                 412: components["responses"]["ApiVersionRejected"];
             };
         };
@@ -3486,6 +3633,8 @@ export interface paths {
                 header?: {
                     /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
                     "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                    /** @description 画面の手元のユーザーの ID（GET /me の id）。付けると、sendo は認証のすぐあと、ほかのどの処理よりも前に、認証したユーザーと比べ、違えば 409（user_mismatch）で断る。付けなければ比べない（docs/decisions/accounts.md の 6） */
+                    "Sendo-User-Id"?: components["parameters"]["SendoUserId"];
                 };
                 path: {
                     /** @description 端末の種類。どちらとして動くかは、クライアントが決める */
@@ -3515,6 +3664,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                409: components["responses"]["UserMismatch"];
                 412: components["responses"]["ApiVersionRejected"];
             };
         };
@@ -3537,6 +3687,8 @@ export interface paths {
                 header?: {
                     /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
                     "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                    /** @description 画面の手元のユーザーの ID（GET /me の id）。付けると、sendo は認証のすぐあと、ほかのどの処理よりも前に、認証したユーザーと比べ、違えば 409（user_mismatch）で断る。付けなければ比べない（docs/decisions/accounts.md の 6） */
+                    "Sendo-User-Id"?: components["parameters"]["SendoUserId"];
                 };
                 path: {
                     /** @description 端末の種類。どちらとして動くかは、クライアントが決める */
@@ -3566,7 +3718,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
-                /** @description 項目の数か合計の上限を超える（settings_full）。項目を消せば置ける */
+                /** @description 項目の数か合計の上限を超える（settings_full）。項目を消せば置ける。または、Sendo-User-Id のヘッダーの ID が、認証したユーザーの ID と違う（空や ID の形でない値も含む）ので、何もせずに断った（user_mismatch） */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -3620,6 +3772,8 @@ export interface paths {
                 header?: {
                     /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
                     "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                    /** @description 画面の手元のユーザーの ID（GET /me の id）。付けると、sendo は認証のすぐあと、ほかのどの処理よりも前に、認証したユーザーと比べ、違えば 409（user_mismatch）で断る。付けなければ比べない（docs/decisions/accounts.md の 6） */
+                    "Sendo-User-Id"?: components["parameters"]["SendoUserId"];
                 };
                 path?: never;
                 cookie?: never;
@@ -3644,6 +3798,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                409: components["responses"]["UserMismatch"];
                 412: components["responses"]["ApiVersionRejected"];
             };
         };
@@ -3672,6 +3827,8 @@ export interface paths {
                 header?: {
                     /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
                     "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                    /** @description 画面の手元のユーザーの ID（GET /me の id）。付けると、sendo は認証のすぐあと、ほかのどの処理よりも前に、認証したユーザーと比べ、違えば 409（user_mismatch）で断る。付けなければ比べない（docs/decisions/accounts.md の 6） */
+                    "Sendo-User-Id"?: components["parameters"]["SendoUserId"];
                 };
                 path?: never;
                 cookie?: never;
@@ -3698,6 +3855,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                409: components["responses"]["UserMismatch"];
                 412: components["responses"]["ApiVersionRejected"];
             };
         };
@@ -3712,6 +3870,8 @@ export interface paths {
                 header?: {
                     /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
                     "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                    /** @description 画面の手元のユーザーの ID（GET /me の id）。付けると、sendo は認証のすぐあと、ほかのどの処理よりも前に、認証したユーザーと比べ、違えば 409（user_mismatch）で断る。付けなければ比べない（docs/decisions/accounts.md の 6） */
+                    "Sendo-User-Id"?: components["parameters"]["SendoUserId"];
                 };
                 path?: never;
                 cookie?: never;
@@ -3756,6 +3916,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                409: components["responses"]["UserMismatch"];
                 412: components["responses"]["ApiVersionRejected"];
             };
         };
@@ -3782,6 +3943,8 @@ export interface paths {
                 header?: {
                     /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
                     "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                    /** @description 画面の手元のユーザーの ID（GET /me の id）。付けると、sendo は認証のすぐあと、ほかのどの処理よりも前に、認証したユーザーと比べ、違えば 409（user_mismatch）で断る。付けなければ比べない（docs/decisions/accounts.md の 6） */
+                    "Sendo-User-Id"?: components["parameters"]["SendoUserId"];
                 };
                 path: {
                     id: string;
@@ -3815,6 +3978,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                409: components["responses"]["UserMismatch"];
                 412: components["responses"]["ApiVersionRejected"];
             };
         };
@@ -3842,6 +4006,8 @@ export interface paths {
                 header?: {
                     /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
                     "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                    /** @description 画面の手元のユーザーの ID（GET /me の id）。付けると、sendo は認証のすぐあと、ほかのどの処理よりも前に、認証したユーザーと比べ、違えば 409（user_mismatch）で断る。付けなければ比べない（docs/decisions/accounts.md の 6） */
+                    "Sendo-User-Id"?: components["parameters"]["SendoUserId"];
                 };
                 path?: never;
                 cookie?: never;
@@ -3894,6 +4060,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                409: components["responses"]["UserMismatch"];
                 412: components["responses"]["ApiVersionRejected"];
             };
         };
@@ -3922,6 +4089,8 @@ export interface paths {
                 header?: {
                     /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
                     "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                    /** @description 画面の手元のユーザーの ID（GET /me の id）。付けると、sendo は認証のすぐあと、ほかのどの処理よりも前に、認証したユーザーと比べ、違えば 409（user_mismatch）で断る。付けなければ比べない（docs/decisions/accounts.md の 6） */
+                    "Sendo-User-Id"?: components["parameters"]["SendoUserId"];
                 };
                 path?: never;
                 cookie?: never;
@@ -3978,6 +4147,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                409: components["responses"]["UserMismatch"];
                 412: components["responses"]["ApiVersionRejected"];
             };
         };
@@ -4004,6 +4174,8 @@ export interface paths {
                 header?: {
                     /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
                     "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                    /** @description 画面の手元のユーザーの ID（GET /me の id）。付けると、sendo は認証のすぐあと、ほかのどの処理よりも前に、認証したユーザーと比べ、違えば 409（user_mismatch）で断る。付けなければ比べない（docs/decisions/accounts.md の 6） */
+                    "Sendo-User-Id"?: components["parameters"]["SendoUserId"];
                 };
                 path?: never;
                 cookie?: never;
@@ -4030,6 +4202,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                409: components["responses"]["UserMismatch"];
                 412: components["responses"]["ApiVersionRejected"];
             };
         };
@@ -4058,6 +4231,8 @@ export interface paths {
                 header?: {
                     /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
                     "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                    /** @description 画面の手元のユーザーの ID（GET /me の id）。付けると、sendo は認証のすぐあと、ほかのどの処理よりも前に、認証したユーザーと比べ、違えば 409（user_mismatch）で断る。付けなければ比べない（docs/decisions/accounts.md の 6） */
+                    "Sendo-User-Id"?: components["parameters"]["SendoUserId"];
                 };
                 path: {
                     id: string;
@@ -4091,6 +4266,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                409: components["responses"]["UserMismatch"];
                 412: components["responses"]["ApiVersionRejected"];
             };
         };
@@ -4116,6 +4292,8 @@ export interface paths {
                 header?: {
                     /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
                     "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                    /** @description 画面の手元のユーザーの ID（GET /me の id）。付けると、sendo は認証のすぐあと、ほかのどの処理よりも前に、認証したユーザーと比べ、違えば 409（user_mismatch）で断る。付けなければ比べない（docs/decisions/accounts.md の 6） */
+                    "Sendo-User-Id"?: components["parameters"]["SendoUserId"];
                 };
                 path?: never;
                 cookie?: never;
@@ -4177,6 +4355,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                409: components["responses"]["UserMismatch"];
                 412: components["responses"]["ApiVersionRejected"];
             };
         };
@@ -4208,6 +4387,8 @@ export interface paths {
                 header?: {
                     /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
                     "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                    /** @description 画面の手元のユーザーの ID（GET /me の id）。付けると、sendo は認証のすぐあと、ほかのどの処理よりも前に、認証したユーザーと比べ、違えば 409（user_mismatch）で断る。付けなければ比べない（docs/decisions/accounts.md の 6） */
+                    "Sendo-User-Id"?: components["parameters"]["SendoUserId"];
                 };
                 path?: never;
                 cookie?: never;
@@ -4248,6 +4429,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                409: components["responses"]["UserMismatch"];
                 412: components["responses"]["ApiVersionRejected"];
             };
         };
@@ -4287,6 +4469,8 @@ export interface paths {
                 header?: {
                     /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
                     "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                    /** @description 画面の手元のユーザーの ID（GET /me の id）。付けると、sendo は認証のすぐあと、ほかのどの処理よりも前に、認証したユーザーと比べ、違えば 409（user_mismatch）で断る。付けなければ比べない（docs/decisions/accounts.md の 6） */
+                    "Sendo-User-Id"?: components["parameters"]["SendoUserId"];
                 };
                 path?: never;
                 cookie?: never;
@@ -4323,6 +4507,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                409: components["responses"]["UserMismatch"];
                 412: components["responses"]["ApiVersionRejected"];
             };
         };
@@ -4356,6 +4541,8 @@ export interface paths {
                 header?: {
                     /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
                     "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                    /** @description 画面の手元のユーザーの ID（GET /me の id）。付けると、sendo は認証のすぐあと、ほかのどの処理よりも前に、認証したユーザーと比べ、違えば 409（user_mismatch）で断る。付けなければ比べない（docs/decisions/accounts.md の 6） */
+                    "Sendo-User-Id"?: components["parameters"]["SendoUserId"];
                 };
                 path?: never;
                 cookie?: never;
@@ -4392,6 +4579,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                409: components["responses"]["UserMismatch"];
                 412: components["responses"]["ApiVersionRejected"];
             };
         };
@@ -4424,6 +4612,8 @@ export interface paths {
                 header?: {
                     /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
                     "Sendo-Api-Version"?: components["parameters"]["SendoApiVersion"];
+                    /** @description 画面の手元のユーザーの ID（GET /me の id）。付けると、sendo は認証のすぐあと、ほかのどの処理よりも前に、認証したユーザーと比べ、違えば 409（user_mismatch）で断る。付けなければ比べない（docs/decisions/accounts.md の 6） */
+                    "Sendo-User-Id"?: components["parameters"]["SendoUserId"];
                 };
                 path?: never;
                 cookie?: never;
@@ -4465,6 +4655,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                409: components["responses"]["UserMismatch"];
                 412: components["responses"]["ApiVersionRejected"];
             };
         };
@@ -4523,14 +4714,6 @@ export interface components {
              * @description 開いた先の URL（http ／ https。整えた形で 2,048 文字まで）
              */
             url: string;
-        };
-        /** @description 前の版の reader が送る形。誤りにせず受けるが、記録しない。新しいクライアントは送らない */
-        LegacyArticleOpenEvent: {
-            /** Format: uuid */
-            id: string;
-            articleId: string;
-            /** Format: date-time */
-            occurredAt: string;
         };
         Error: {
             error: {
@@ -5622,10 +5805,21 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
+        /** @description Sendo-User-Id のヘッダーの ID が、認証したユーザーの ID と違う（空や ID の形でない値も含む）ので、何もせずに断った（user_mismatch） */
+        UserMismatch: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
     };
     parameters: {
         /** @description 画面が前提にする API の版（info.version）。付けると、sendo はどの処理よりも前に比べ、合わなければ 412 で断る。付けなければ比べない（docs/decisions/api-version.md の 3） */
         SendoApiVersion: string;
+        /** @description 画面の手元のユーザーの ID（GET /me の id）。付けると、sendo は認証のすぐあと、ほかのどの処理よりも前に、認証したユーザーと比べ、違えば 409（user_mismatch）で断る。付けなければ比べない（docs/decisions/accounts.md の 6） */
+        SendoUserId: string;
     };
     requestBodies: never;
     headers: never;

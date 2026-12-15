@@ -182,8 +182,8 @@ test("許可するアカウントが分からなければ、許可の操作を�
 }) => {
   const server = await setup(context);
   await signInBrowser(context, server);
-  // 確かめるのは届き、アカウント（/me）が届かない
-  server.failNext(null, "network");
+  // アカウント（/me）が届かない
+  server.failNext("network");
   await page.goto(authorizeUrl());
   await expect(page.getByRole("alert")).toContainText("sendo に届きません");
   await expect(page.getByRole("button", { name: "許可する" })).toHaveCount(0);
@@ -222,6 +222,103 @@ test("画面を出したあとにアカウントが替わっていたら、送�
   await page.getByRole("button", { name: "許可する" }).click();
   await page.waitForURL(/^https:\/\/agent\.example\/callback/);
   expect(server.grants.size).toBe(1);
+});
+
+const USER_B = { id: "user-b", email: "b@example.com" };
+
+/** 次に path の求めを受けたときに、ブラウザのセッションを B のものにする（別のタブで B にログインし直した） */
+function switchToBOn(server: FakeSendo, path: string) {
+  let switched = false;
+  server.onRequest = async (request) => {
+    if (switched || request !== path) return;
+    switched = true;
+    for (const value of server.sessions.keys()) server.sessions.set(value, { ...USER_B });
+  };
+}
+
+test("出したアカウントを名乗って送り、送る前に替わっていたら断られて、今のアカウントを出し直す。自動では送り直さない", async ({
+  page,
+  context,
+}) => {
+  const server = await setup(context);
+  await signInBrowser(context, server);
+  await page.goto(authorizeUrl());
+  await expect(page.locator("main")).toContainText(USER.email);
+  switchToBOn(server, "POST /oauth/authorize/decide");
+
+  await page.getByRole("button", { name: "許可する" }).click();
+  await expect(page.getByRole("alert")).toContainText("ログインしているアカウントが替わりました");
+  await expect(page.locator("main")).toContainText(USER_B.email);
+  expect(server.userMismatches).toEqual(["POST /oauth/authorize/decide"]);
+  expect(server.grants.size).toBe(0);
+  // 確かめと送信は、出したアカウントを名乗った。/me には名乗らない
+  const named = server.requests.map((request, i) => [request, server.userIdHeaders[i]]);
+  expect(named.filter(([request]) => request?.startsWith("POST /oauth"))).toEqual([
+    ["POST /oauth/authorize/check", USER.id],
+    ["POST /oauth/authorize/decide", USER.id],
+  ]);
+  expect(named.filter(([request]) => request === "GET /me").every(([, id]) => id === null)).toBe(
+    true,
+  );
+  // 自動では送り直さない。利用者が今のアカウントを見て押すと、そのアカウントを名乗って送る
+  expect(server.requests.filter((r) => r === "POST /oauth/authorize/decide")).toHaveLength(1);
+  await page.getByRole("button", { name: "許可する" }).click();
+  await page.waitForURL(/^https:\/\/agent\.example\/callback/);
+  expect(server.grants.size).toBe(1);
+  expect(server.userIdHeaders.at(-1)).toBe(USER_B.id);
+});
+
+test("リクエストの確かめで断られたら、許可の操作を出さず、やり直すと今のアカウントで確かめ直す", async ({
+  page,
+  context,
+}) => {
+  const server = await setup(context);
+  await signInBrowser(context, server);
+  switchToBOn(server, "POST /oauth/authorize/check");
+  await page.goto(authorizeUrl());
+  await expect(page.getByRole("alert")).toContainText("ログインしているアカウントが替わりました");
+  await expect(page.getByRole("button", { name: "許可する" })).toHaveCount(0);
+
+  await page.getByRole("button", { name: "やり直す" }).click();
+  await expect(page.locator("main")).toContainText(USER_B.email);
+  await expect(page.getByRole("button", { name: "許可する" })).toBeVisible();
+  expect(server.userIdHeaders.at(-1)).toBe(USER_B.id);
+});
+
+test("断られて聞き直した /me が 401 ならログインに回し、届かなければやり直す手段を出して、前のアカウントのまま送れない", async ({
+  page,
+  context,
+}) => {
+  const server = await setup(context);
+  await signInBrowser(context, server);
+  await page.goto(authorizeUrl());
+  await expect(page.locator("main")).toContainText(USER.email);
+  // 送ったら断られ、聞き直した /me が届かない
+  switchToBOn(server, "POST /oauth/authorize/decide");
+  server.failNext(null, "network");
+  await page.getByRole("button", { name: "許可する" }).click();
+  await expect(page.getByRole("alert")).toContainText("sendo に届きません");
+  await expect(page.getByRole("button", { name: "許可する" })).toHaveCount(0);
+
+  // やり直したら B で出す。B で送ると、また別のアカウント（A）に替わっていて断られ、聞き直す前にセッションが
+  // 切れて /me が 401
+  await page.getByRole("button", { name: "やり直す" }).click();
+  await expect(page.locator("main")).toContainText(USER_B.email);
+  server.onRequest = async (request) => {
+    if (request === "POST /oauth/authorize/decide") {
+      for (const value of server.sessions.keys()) server.sessions.set(value, { ...USER });
+    } else if (request === "GET /me") {
+      server.onRequest = null;
+      server.sessions.clear();
+    }
+  };
+  await page.getByRole("button", { name: "許可する" }).click();
+  await expect(page.getByRole("button", { name: "ログインして続ける" })).toBeVisible();
+  expect(server.userMismatches).toEqual([
+    "POST /oauth/authorize/decide",
+    "POST /oauth/authorize/decide",
+  ]);
+  expect(server.grants.size).toBe(0);
 });
 
 test("sendo に版が古いと断られたら、許可の画面の上に知らせる（残す操作の文は除く）", async ({

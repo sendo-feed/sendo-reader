@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Sendo API",
-    "version": "2"
+    "version": "4"
   },
   "servers": [
     {
@@ -124,30 +124,6 @@
           "kind",
           "url"
         ]
-      },
-      "LegacyArticleOpenEvent": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "articleId": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 64
-          },
-          "occurredAt": {
-            "type": "string",
-            "format": "date-time"
-          }
-        },
-        "required": [
-          "id",
-          "articleId",
-          "occurredAt"
-        ],
-        "description": "前の版の reader が送る形。誤りにせず受けるが、記録しない。新しいクライアントは送らない"
       },
       "Error": {
         "type": "object",
@@ -3688,13 +3664,32 @@
         "schema": {
           "type": "string",
           "pattern": "^[1-9][0-9]{0,8}$",
-          "example": "2"
+          "example": "4"
+        }
+      },
+      "SendoUserId": {
+        "name": "Sendo-User-Id",
+        "in": "header",
+        "required": false,
+        "description": "画面の手元のユーザーの ID（GET /me の id）。付けると、sendo は認証のすぐあと、ほかのどの処理よりも前に、認証したユーザーと比べ、違えば 409（user_mismatch）で断る。付けなければ比べない（docs/decisions/accounts.md の 6）",
+        "schema": {
+          "type": "string"
         }
       }
     },
     "responses": {
       "ApiVersionRejected": {
         "description": "Sendo-Api-Version のヘッダーの版が合わないので、何もせずに断った。error.code は、受け入れる最も古い版より古ければ client_outdated、sendo の API の版より新しければ server_outdated、先頭に 0 のない 10 進の正の整数（9 桁まで）でなければ invalid_api_version",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "UserMismatch": {
+        "description": "Sendo-User-Id のヘッダーの ID が、認証したユーザーの ID と違う（空や ID の形でない値も含む）ので、何もせずに断った（user_mismatch）",
         "content": {
           "application/json": {
             "schema": {
@@ -4000,6 +3995,9 @@
               }
             }
           },
+          "409": {
+            "$ref": "#/components/responses/UserMismatch"
+          },
           "412": {
             "$ref": "#/components/responses/ApiVersionRejected"
           }
@@ -4007,6 +4005,9 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/SendoApiVersion"
+          },
+          {
+            "$ref": "#/components/parameters/SendoUserId"
           }
         ]
       }
@@ -4040,6 +4041,9 @@
               }
             }
           },
+          "409": {
+            "$ref": "#/components/responses/UserMismatch"
+          },
           "412": {
             "$ref": "#/components/responses/ApiVersionRejected"
           }
@@ -4047,6 +4051,9 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/SendoApiVersion"
+          },
+          {
+            "$ref": "#/components/parameters/SendoUserId"
           }
         ]
       },
@@ -4072,6 +4079,9 @@
               }
             }
           },
+          "409": {
+            "$ref": "#/components/responses/UserMismatch"
+          },
           "412": {
             "$ref": "#/components/responses/ApiVersionRejected"
           }
@@ -4079,6 +4089,9 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/SendoApiVersion"
+          },
+          {
+            "$ref": "#/components/parameters/SendoUserId"
           }
         ]
       }
@@ -4138,6 +4151,9 @@
               }
             }
           },
+          "409": {
+            "$ref": "#/components/responses/UserMismatch"
+          },
           "412": {
             "$ref": "#/components/responses/ApiVersionRejected"
           },
@@ -4155,6 +4171,9 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/SendoApiVersion"
+          },
+          {
+            "$ref": "#/components/parameters/SendoUserId"
           }
         ]
       }
@@ -4198,6 +4217,9 @@
           },
           {
             "$ref": "#/components/parameters/SendoApiVersion"
+          },
+          {
+            "$ref": "#/components/parameters/SendoUserId"
           }
         ],
         "responses": {
@@ -4213,6 +4235,9 @@
                 }
               }
             }
+          },
+          "409": {
+            "$ref": "#/components/responses/UserMismatch"
           },
           "412": {
             "$ref": "#/components/responses/ApiVersionRejected"
@@ -4339,7 +4364,7 @@
             }
           },
           "409": {
-            "description": "Discord アカウントとの接続がない",
+            "description": "Discord アカウントとの接続がない。または、Sendo-User-Id のヘッダーの ID が、認証したユーザーの ID と違う（空や ID の形でない値も含む）ので、何もせずに断った（user_mismatch）",
             "content": {
               "application/json": {
                 "schema": {
@@ -4405,6 +4430,9 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/SendoApiVersion"
+          },
+          {
+            "$ref": "#/components/parameters/SendoUserId"
           }
         ]
       }
@@ -4470,6 +4498,9 @@
               }
             }
           },
+          "409": {
+            "$ref": "#/components/responses/UserMismatch"
+          },
           "412": {
             "$ref": "#/components/responses/ApiVersionRejected"
           },
@@ -4517,6 +4548,9 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/SendoApiVersion"
+          },
+          {
+            "$ref": "#/components/parameters/SendoUserId"
           }
         ]
       },
@@ -4545,6 +4579,9 @@
               }
             }
           },
+          "409": {
+            "$ref": "#/components/responses/UserMismatch"
+          },
           "412": {
             "$ref": "#/components/responses/ApiVersionRejected"
           }
@@ -4552,6 +4589,9 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/SendoApiVersion"
+          },
+          {
+            "$ref": "#/components/parameters/SendoUserId"
           }
         ]
       }
@@ -4572,6 +4612,9 @@
           },
           {
             "$ref": "#/components/parameters/SendoApiVersion"
+          },
+          {
+            "$ref": "#/components/parameters/SendoUserId"
           }
         ],
         "responses": {
@@ -4620,6 +4663,9 @@
                 }
               }
             }
+          },
+          "409": {
+            "$ref": "#/components/responses/UserMismatch"
           },
           "412": {
             "$ref": "#/components/responses/ApiVersionRejected"
@@ -4673,6 +4719,9 @@
           },
           {
             "$ref": "#/components/parameters/SendoApiVersion"
+          },
+          {
+            "$ref": "#/components/parameters/SendoUserId"
           }
         ],
         "responses": {
@@ -4695,6 +4744,9 @@
                 }
               }
             }
+          },
+          "409": {
+            "$ref": "#/components/responses/UserMismatch"
           },
           "412": {
             "$ref": "#/components/responses/ApiVersionRejected"
@@ -4758,6 +4810,9 @@
           },
           {
             "$ref": "#/components/parameters/SendoApiVersion"
+          },
+          {
+            "$ref": "#/components/parameters/SendoUserId"
           }
         ],
         "requestBody": {
@@ -4809,6 +4864,9 @@
               }
             }
           },
+          "409": {
+            "$ref": "#/components/responses/UserMismatch"
+          },
           "412": {
             "$ref": "#/components/responses/ApiVersionRejected"
           }
@@ -4830,6 +4888,9 @@
           },
           {
             "$ref": "#/components/parameters/SendoApiVersion"
+          },
+          {
+            "$ref": "#/components/parameters/SendoUserId"
           }
         ],
         "responses": {
@@ -4845,6 +4906,9 @@
                 }
               }
             }
+          },
+          "409": {
+            "$ref": "#/components/responses/UserMismatch"
           },
           "412": {
             "$ref": "#/components/responses/ApiVersionRejected"
@@ -4884,6 +4948,9 @@
           },
           {
             "$ref": "#/components/parameters/SendoApiVersion"
+          },
+          {
+            "$ref": "#/components/parameters/SendoUserId"
           }
         ],
         "responses": {
@@ -4906,6 +4973,9 @@
                 }
               }
             }
+          },
+          "409": {
+            "$ref": "#/components/responses/UserMismatch"
           },
           "412": {
             "$ref": "#/components/responses/ApiVersionRejected"
@@ -4930,6 +5000,9 @@
           },
           {
             "$ref": "#/components/parameters/SendoApiVersion"
+          },
+          {
+            "$ref": "#/components/parameters/SendoUserId"
           }
         ],
         "responses": {
@@ -4953,6 +5026,9 @@
                 }
               }
             }
+          },
+          "409": {
+            "$ref": "#/components/responses/UserMismatch"
           },
           "412": {
             "$ref": "#/components/responses/ApiVersionRejected"
@@ -4997,6 +5073,9 @@
           },
           {
             "$ref": "#/components/parameters/SendoApiVersion"
+          },
+          {
+            "$ref": "#/components/parameters/SendoUserId"
           }
         ],
         "requestBody": {
@@ -5047,6 +5126,9 @@
                 }
               }
             }
+          },
+          "409": {
+            "$ref": "#/components/responses/UserMismatch"
           },
           "412": {
             "$ref": "#/components/responses/ApiVersionRejected"
@@ -5099,6 +5181,9 @@
               }
             }
           },
+          "409": {
+            "$ref": "#/components/responses/UserMismatch"
+          },
           "412": {
             "$ref": "#/components/responses/ApiVersionRejected"
           }
@@ -5106,6 +5191,9 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/SendoApiVersion"
+          },
+          {
+            "$ref": "#/components/parameters/SendoUserId"
           }
         ]
       }
@@ -5125,6 +5213,9 @@
               }
             }
           },
+          "409": {
+            "$ref": "#/components/responses/UserMismatch"
+          },
           "412": {
             "$ref": "#/components/responses/ApiVersionRejected"
           }
@@ -5132,6 +5223,9 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/SendoApiVersion"
+          },
+          {
+            "$ref": "#/components/parameters/SendoUserId"
           }
         ]
       }
@@ -5236,6 +5330,9 @@
           },
           {
             "$ref": "#/components/parameters/SendoApiVersion"
+          },
+          {
+            "$ref": "#/components/parameters/SendoUserId"
           }
         ],
         "responses": {
@@ -5312,6 +5409,9 @@
               }
             }
           },
+          "409": {
+            "$ref": "#/components/responses/UserMismatch"
+          },
           "412": {
             "$ref": "#/components/responses/ApiVersionRejected"
           }
@@ -5335,6 +5435,9 @@
           },
           {
             "$ref": "#/components/parameters/SendoApiVersion"
+          },
+          {
+            "$ref": "#/components/parameters/SendoUserId"
           }
         ],
         "responses": {
@@ -5358,6 +5461,9 @@
               }
             }
           },
+          "409": {
+            "$ref": "#/components/responses/UserMismatch"
+          },
           "412": {
             "$ref": "#/components/responses/ApiVersionRejected"
           }
@@ -5379,6 +5485,9 @@
           },
           {
             "$ref": "#/components/parameters/SendoApiVersion"
+          },
+          {
+            "$ref": "#/components/parameters/SendoUserId"
           }
         ],
         "requestBody": {
@@ -5423,7 +5532,7 @@
             }
           },
           "409": {
-            "description": "訳せない記事（translation_not_supported：日本語の記事、Discord の投稿、訳すかどうかをまだ決めていない記事）、その場の翻訳を求めたが、もう訳しているか訳し終えた（translation_exists）、訳し直しを求めたが、訳文がないか、訳している最中か、もう訳し直した（retranslation_not_allowed）",
+            "description": "訳せない記事（translation_not_supported：日本語の記事、Discord の投稿、訳すかどうかをまだ決めていない記事）、その場の翻訳を求めたが、もう訳しているか訳し終えた（translation_exists）、訳し直しを求めたが、訳文がないか、訳している最中か、もう訳し直した（retranslation_not_allowed）。または、Sendo-User-Id のヘッダーの ID が、認証したユーザーの ID と違う（空や ID の形でない値も含む）ので、何もせずに断った（user_mismatch）",
             "content": {
               "application/json": {
                 "schema": {
@@ -5478,9 +5587,6 @@
                         },
                         {
                           "$ref": "#/components/schemas/LinkOpenedEvent"
-                        },
-                        {
-                          "$ref": "#/components/schemas/LegacyArticleOpenEvent"
                         }
                       ]
                     },
@@ -5525,6 +5631,9 @@
               }
             }
           },
+          "409": {
+            "$ref": "#/components/responses/UserMismatch"
+          },
           "412": {
             "$ref": "#/components/responses/ApiVersionRejected"
           }
@@ -5532,6 +5641,9 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/SendoApiVersion"
+          },
+          {
+            "$ref": "#/components/parameters/SendoUserId"
           }
         ]
       }
@@ -5610,6 +5722,9 @@
           },
           {
             "$ref": "#/components/parameters/SendoApiVersion"
+          },
+          {
+            "$ref": "#/components/parameters/SendoUserId"
           }
         ],
         "responses": {
@@ -5632,6 +5747,9 @@
                 }
               }
             }
+          },
+          "409": {
+            "$ref": "#/components/responses/UserMismatch"
           },
           "412": {
             "$ref": "#/components/responses/ApiVersionRejected"
@@ -5656,6 +5774,9 @@
           },
           {
             "$ref": "#/components/parameters/SendoApiVersion"
+          },
+          {
+            "$ref": "#/components/parameters/SendoUserId"
           }
         ],
         "responses": {
@@ -5678,6 +5799,9 @@
                 }
               }
             }
+          },
+          "409": {
+            "$ref": "#/components/responses/UserMismatch"
           },
           "412": {
             "$ref": "#/components/responses/ApiVersionRejected"
@@ -5710,6 +5834,9 @@
               }
             }
           },
+          "409": {
+            "$ref": "#/components/responses/UserMismatch"
+          },
           "412": {
             "$ref": "#/components/responses/ApiVersionRejected"
           }
@@ -5717,6 +5844,9 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/SendoApiVersion"
+          },
+          {
+            "$ref": "#/components/parameters/SendoUserId"
           }
         ]
       },
@@ -5780,7 +5910,7 @@
             }
           },
           "409": {
-            "description": "同じ名前の別のフォルダがある（folder_exists）か、その ID は使えない（folder_id_taken：消したフォルダか、ほかの人のフォルダが使っている）",
+            "description": "同じ名前の別のフォルダがある（folder_exists）か、その ID は使えない（folder_id_taken：消したフォルダか、ほかの人のフォルダが使っている）。または、Sendo-User-Id のヘッダーの ID が、認証したユーザーの ID と違う（空や ID の形でない値も含む）ので、何もせずに断った（user_mismatch）",
             "content": {
               "application/json": {
                 "schema": {
@@ -5796,6 +5926,9 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/SendoApiVersion"
+          },
+          {
+            "$ref": "#/components/parameters/SendoUserId"
           }
         ]
       }
@@ -5816,6 +5949,9 @@
           },
           {
             "$ref": "#/components/parameters/SendoApiVersion"
+          },
+          {
+            "$ref": "#/components/parameters/SendoUserId"
           }
         ],
         "requestBody": {
@@ -5868,7 +6004,7 @@
             }
           },
           "409": {
-            "description": "同じ名前のフォルダがある",
+            "description": "同じ名前のフォルダがある。または、Sendo-User-Id のヘッダーの ID が、認証したユーザーの ID と違う（空や ID の形でない値も含む）ので、何もせずに断った（user_mismatch）",
             "content": {
               "application/json": {
                 "schema": {
@@ -5898,6 +6034,9 @@
           },
           {
             "$ref": "#/components/parameters/SendoApiVersion"
+          },
+          {
+            "$ref": "#/components/parameters/SendoUserId"
           }
         ],
         "responses": {
@@ -5913,6 +6052,9 @@
                 }
               }
             }
+          },
+          "409": {
+            "$ref": "#/components/responses/UserMismatch"
           },
           "412": {
             "$ref": "#/components/responses/ApiVersionRejected"
@@ -5945,6 +6087,9 @@
               }
             }
           },
+          "409": {
+            "$ref": "#/components/responses/UserMismatch"
+          },
           "412": {
             "$ref": "#/components/responses/ApiVersionRejected"
           }
@@ -5952,6 +6097,9 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/SendoApiVersion"
+          },
+          {
+            "$ref": "#/components/parameters/SendoUserId"
           }
         ]
       },
@@ -6015,7 +6163,7 @@
             }
           },
           "409": {
-            "description": "名前が使用済み（workspace_exists）か、指定した ID は使えない（workspace_id_taken）",
+            "description": "名前が使用済み（workspace_exists）か、指定した ID は使えない（workspace_id_taken）。または、Sendo-User-Id のヘッダーの ID が、認証したユーザーの ID と違う（空や ID の形でない値も含む）ので、何もせずに断った（user_mismatch）",
             "content": {
               "application/json": {
                 "schema": {
@@ -6031,6 +6179,9 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/SendoApiVersion"
+          },
+          {
+            "$ref": "#/components/parameters/SendoUserId"
           }
         ]
       }
@@ -6051,6 +6202,9 @@
           },
           {
             "$ref": "#/components/parameters/SendoApiVersion"
+          },
+          {
+            "$ref": "#/components/parameters/SendoUserId"
           }
         ],
         "requestBody": {
@@ -6103,7 +6257,7 @@
             }
           },
           "409": {
-            "description": "名前が使用済み（workspace_exists）",
+            "description": "名前が使用済み（workspace_exists）。または、Sendo-User-Id のヘッダーの ID が、認証したユーザーの ID と違う（空や ID の形でない値も含む）ので、何もせずに断った（user_mismatch）",
             "content": {
               "application/json": {
                 "schema": {
@@ -6132,6 +6286,9 @@
           },
           {
             "$ref": "#/components/parameters/SendoApiVersion"
+          },
+          {
+            "$ref": "#/components/parameters/SendoUserId"
           }
         ],
         "responses": {
@@ -6149,7 +6306,7 @@
             }
           },
           "409": {
-            "description": "デフォルト（workspace_is_default）か有効な購読がある（workspace_not_empty）",
+            "description": "デフォルト（workspace_is_default）か有効な購読がある（workspace_not_empty）。または、Sendo-User-Id のヘッダーの ID が、認証したユーザーの ID と違う（空や ID の形でない値も含む）ので、何もせずに断った（user_mismatch）",
             "content": {
               "application/json": {
                 "schema": {
@@ -6193,6 +6350,9 @@
           },
           {
             "$ref": "#/components/parameters/SendoApiVersion"
+          },
+          {
+            "$ref": "#/components/parameters/SendoUserId"
           }
         ],
         "responses": {
@@ -6216,6 +6376,9 @@
                 }
               }
             }
+          },
+          "409": {
+            "$ref": "#/components/responses/UserMismatch"
           },
           "412": {
             "$ref": "#/components/responses/ApiVersionRejected"
@@ -6293,6 +6456,9 @@
               }
             }
           },
+          "409": {
+            "$ref": "#/components/responses/UserMismatch"
+          },
           "412": {
             "$ref": "#/components/responses/ApiVersionRejected"
           },
@@ -6310,6 +6476,9 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/SendoApiVersion"
+          },
+          {
+            "$ref": "#/components/parameters/SendoUserId"
           }
         ]
       },
@@ -6326,6 +6495,9 @@
               }
             }
           },
+          "409": {
+            "$ref": "#/components/responses/UserMismatch"
+          },
           "412": {
             "$ref": "#/components/responses/ApiVersionRejected"
           }
@@ -6333,6 +6505,9 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/SendoApiVersion"
+          },
+          {
+            "$ref": "#/components/parameters/SendoUserId"
           }
         ]
       }
@@ -6394,7 +6569,7 @@
             }
           },
           "409": {
-            "description": "保存できる数の上限に達している",
+            "description": "保存できる数の上限に達している。または、Sendo-User-Id のヘッダーの ID が、認証したユーザーの ID と違う（空や ID の形でない値も含む）ので、何もせずに断った（user_mismatch）",
             "content": {
               "application/json": {
                 "schema": {
@@ -6410,6 +6585,9 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/SendoApiVersion"
+          },
+          {
+            "$ref": "#/components/parameters/SendoUserId"
           }
         ]
       },
@@ -6438,6 +6616,9 @@
           },
           {
             "$ref": "#/components/parameters/SendoApiVersion"
+          },
+          {
+            "$ref": "#/components/parameters/SendoUserId"
           }
         ],
         "responses": {
@@ -6479,6 +6660,9 @@
               }
             }
           },
+          "409": {
+            "$ref": "#/components/responses/UserMismatch"
+          },
           "412": {
             "$ref": "#/components/responses/ApiVersionRejected"
           }
@@ -6500,11 +6684,17 @@
           },
           {
             "$ref": "#/components/parameters/SendoApiVersion"
+          },
+          {
+            "$ref": "#/components/parameters/SendoUserId"
           }
         ],
         "responses": {
           "204": {
             "description": "保存を解除した"
+          },
+          "409": {
+            "$ref": "#/components/responses/UserMismatch"
           },
           "412": {
             "$ref": "#/components/responses/ApiVersionRejected"
@@ -6537,6 +6727,9 @@
               }
             }
           },
+          "409": {
+            "$ref": "#/components/responses/UserMismatch"
+          },
           "412": {
             "$ref": "#/components/responses/ApiVersionRejected"
           }
@@ -6544,6 +6737,9 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/SendoApiVersion"
+          },
+          {
+            "$ref": "#/components/parameters/SendoUserId"
           }
         ]
       },
@@ -6618,7 +6814,7 @@
             }
           },
           "409": {
-            "description": "有効なベルが 100 個ある（bell_limit_reached）か、指定した id はほかのベルに使われている（bell_id_taken）",
+            "description": "有効なベルが 100 個ある（bell_limit_reached）か、指定した id はほかのベルに使われている（bell_id_taken）。または、Sendo-User-Id のヘッダーの ID が、認証したユーザーの ID と違う（空や ID の形でない値も含む）ので、何もせずに断った（user_mismatch）",
             "content": {
               "application/json": {
                 "schema": {
@@ -6634,6 +6830,9 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/SendoApiVersion"
+          },
+          {
+            "$ref": "#/components/parameters/SendoUserId"
           }
         ]
       }
@@ -6654,6 +6853,9 @@
           },
           {
             "$ref": "#/components/parameters/SendoApiVersion"
+          },
+          {
+            "$ref": "#/components/parameters/SendoUserId"
           }
         ],
         "responses": {
@@ -6669,6 +6871,9 @@
                 }
               }
             }
+          },
+          "409": {
+            "$ref": "#/components/responses/UserMismatch"
           },
           "412": {
             "$ref": "#/components/responses/ApiVersionRejected"
@@ -6707,6 +6912,9 @@
               }
             }
           },
+          "409": {
+            "$ref": "#/components/responses/UserMismatch"
+          },
           "412": {
             "$ref": "#/components/responses/ApiVersionRejected"
           }
@@ -6714,6 +6922,9 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/SendoApiVersion"
+          },
+          {
+            "$ref": "#/components/parameters/SendoUserId"
           }
         ]
       },
@@ -6778,7 +6989,7 @@
             }
           },
           "409": {
-            "description": "有効なタグが 100 個ある（tag_limit_reached）か、指定した id はほかの行に使われている（tag_id_taken）",
+            "description": "有効なタグが 100 個ある（tag_limit_reached）か、指定した id はほかの行に使われている（tag_id_taken）。または、Sendo-User-Id のヘッダーの ID が、認証したユーザーの ID と違う（空や ID の形でない値も含む）ので、何もせずに断った（user_mismatch）",
             "content": {
               "application/json": {
                 "schema": {
@@ -6794,6 +7005,9 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/SendoApiVersion"
+          },
+          {
+            "$ref": "#/components/parameters/SendoUserId"
           }
         ]
       }
@@ -6850,6 +7064,9 @@
               }
             }
           },
+          "409": {
+            "$ref": "#/components/responses/UserMismatch"
+          },
           "412": {
             "$ref": "#/components/responses/ApiVersionRejected"
           }
@@ -6857,6 +7074,9 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/SendoApiVersion"
+          },
+          {
+            "$ref": "#/components/parameters/SendoUserId"
           }
         ]
       }
@@ -6899,6 +7119,9 @@
               }
             }
           },
+          "409": {
+            "$ref": "#/components/responses/UserMismatch"
+          },
           "412": {
             "$ref": "#/components/responses/ApiVersionRejected"
           }
@@ -6906,6 +7129,9 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/SendoApiVersion"
+          },
+          {
+            "$ref": "#/components/parameters/SendoUserId"
           }
         ]
       },
@@ -6952,7 +7178,7 @@
             }
           },
           "409": {
-            "description": "却下した語が 1000 語ある（tag_rejection_limit_reached）",
+            "description": "却下した語が 1000 語ある（tag_rejection_limit_reached）。または、Sendo-User-Id のヘッダーの ID が、認証したユーザーの ID と違う（空や ID の形でない値も含む）ので、何もせずに断った（user_mismatch）",
             "content": {
               "application/json": {
                 "schema": {
@@ -6968,6 +7194,9 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/SendoApiVersion"
+          },
+          {
+            "$ref": "#/components/parameters/SendoUserId"
           }
         ]
       }
@@ -7015,6 +7244,9 @@
               }
             }
           },
+          "409": {
+            "$ref": "#/components/responses/UserMismatch"
+          },
           "412": {
             "$ref": "#/components/responses/ApiVersionRejected"
           }
@@ -7022,6 +7254,9 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/SendoApiVersion"
+          },
+          {
+            "$ref": "#/components/parameters/SendoUserId"
           }
         ]
       }
@@ -7042,6 +7277,9 @@
           },
           {
             "$ref": "#/components/parameters/SendoApiVersion"
+          },
+          {
+            "$ref": "#/components/parameters/SendoUserId"
           }
         ],
         "requestBody": {
@@ -7094,7 +7332,7 @@
             }
           },
           "409": {
-            "description": "変えた照合用の名前が、ほかの有効なタグと同じ（tag_name_taken）",
+            "description": "変えた照合用の名前が、ほかの有効なタグと同じ（tag_name_taken）。または、Sendo-User-Id のヘッダーの ID が、認証したユーザーの ID と違う（空や ID の形でない値も含む）ので、何もせずに断った（user_mismatch）",
             "content": {
               "application/json": {
                 "schema": {
@@ -7123,6 +7361,9 @@
           },
           {
             "$ref": "#/components/parameters/SendoApiVersion"
+          },
+          {
+            "$ref": "#/components/parameters/SendoUserId"
           }
         ],
         "responses": {
@@ -7138,6 +7379,9 @@
                 }
               }
             }
+          },
+          "409": {
+            "$ref": "#/components/responses/UserMismatch"
           },
           "412": {
             "$ref": "#/components/responses/ApiVersionRejected"
@@ -7174,6 +7418,9 @@
           },
           {
             "$ref": "#/components/parameters/SendoApiVersion"
+          },
+          {
+            "$ref": "#/components/parameters/SendoUserId"
           }
         ],
         "requestBody": {
@@ -7215,6 +7462,9 @@
               }
             }
           },
+          "409": {
+            "$ref": "#/components/responses/UserMismatch"
+          },
           "412": {
             "$ref": "#/components/responses/ApiVersionRejected"
           }
@@ -7248,6 +7498,9 @@
           },
           {
             "$ref": "#/components/parameters/SendoApiVersion"
+          },
+          {
+            "$ref": "#/components/parameters/SendoUserId"
           }
         ],
         "responses": {
@@ -7263,6 +7516,9 @@
                 }
               }
             }
+          },
+          "409": {
+            "$ref": "#/components/responses/UserMismatch"
           },
           "412": {
             "$ref": "#/components/responses/ApiVersionRejected"
@@ -7284,6 +7540,9 @@
               }
             }
           },
+          "409": {
+            "$ref": "#/components/responses/UserMismatch"
+          },
           "412": {
             "$ref": "#/components/responses/ApiVersionRejected"
           }
@@ -7291,6 +7550,9 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/SendoApiVersion"
+          },
+          {
+            "$ref": "#/components/parameters/SendoUserId"
           }
         ]
       }
@@ -7338,6 +7600,9 @@
               }
             }
           },
+          "409": {
+            "$ref": "#/components/responses/UserMismatch"
+          },
           "412": {
             "$ref": "#/components/responses/ApiVersionRejected"
           },
@@ -7355,6 +7620,9 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/SendoApiVersion"
+          },
+          {
+            "$ref": "#/components/parameters/SendoUserId"
           }
         ]
       },
@@ -7380,6 +7648,9 @@
               }
             }
           },
+          "409": {
+            "$ref": "#/components/responses/UserMismatch"
+          },
           "412": {
             "$ref": "#/components/responses/ApiVersionRejected"
           }
@@ -7387,6 +7658,9 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/SendoApiVersion"
+          },
+          {
+            "$ref": "#/components/parameters/SendoUserId"
           }
         ]
       }
@@ -7412,6 +7686,9 @@
           },
           {
             "$ref": "#/components/parameters/SendoApiVersion"
+          },
+          {
+            "$ref": "#/components/parameters/SendoUserId"
           }
         ],
         "responses": {
@@ -7446,6 +7723,9 @@
               }
             }
           },
+          "409": {
+            "$ref": "#/components/responses/UserMismatch"
+          },
           "412": {
             "$ref": "#/components/responses/ApiVersionRejected"
           }
@@ -7471,6 +7751,9 @@
           },
           {
             "$ref": "#/components/parameters/SendoApiVersion"
+          },
+          {
+            "$ref": "#/components/parameters/SendoUserId"
           }
         ],
         "requestBody": {
@@ -7498,7 +7781,7 @@
             }
           },
           "409": {
-            "description": "項目の数か合計の上限を超える（settings_full）。項目を消せば置ける",
+            "description": "項目の数か合計の上限を超える（settings_full）。項目を消せば置ける。または、Sendo-User-Id のヘッダーの ID が、認証したユーザーの ID と違う（空や ID の形でない値も含む）ので、何もせずに断った（user_mismatch）",
             "content": {
               "application/json": {
                 "schema": {
@@ -7541,6 +7824,9 @@
           },
           {
             "$ref": "#/components/parameters/SendoApiVersion"
+          },
+          {
+            "$ref": "#/components/parameters/SendoUserId"
           }
         ],
         "responses": {
@@ -7563,6 +7849,9 @@
                 }
               }
             }
+          },
+          "409": {
+            "$ref": "#/components/responses/UserMismatch"
           },
           "412": {
             "$ref": "#/components/responses/ApiVersionRejected"
@@ -7611,6 +7900,9 @@
               }
             }
           },
+          "409": {
+            "$ref": "#/components/responses/UserMismatch"
+          },
           "412": {
             "$ref": "#/components/responses/ApiVersionRejected"
           }
@@ -7618,6 +7910,9 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/SendoApiVersion"
+          },
+          {
+            "$ref": "#/components/parameters/SendoUserId"
           }
         ]
       },
@@ -7684,6 +7979,9 @@
               }
             }
           },
+          "409": {
+            "$ref": "#/components/responses/UserMismatch"
+          },
           "412": {
             "$ref": "#/components/responses/ApiVersionRejected"
           }
@@ -7691,6 +7989,9 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/SendoApiVersion"
+          },
+          {
+            "$ref": "#/components/parameters/SendoUserId"
           }
         ]
       }
@@ -7716,6 +8017,9 @@
           },
           {
             "$ref": "#/components/parameters/SendoApiVersion"
+          },
+          {
+            "$ref": "#/components/parameters/SendoUserId"
           }
         ],
         "responses": {
@@ -7741,6 +8045,9 @@
                 }
               }
             }
+          },
+          "409": {
+            "$ref": "#/components/responses/UserMismatch"
           },
           "412": {
             "$ref": "#/components/responses/ApiVersionRejected"
@@ -7819,6 +8126,9 @@
               }
             }
           },
+          "409": {
+            "$ref": "#/components/responses/UserMismatch"
+          },
           "412": {
             "$ref": "#/components/responses/ApiVersionRejected"
           }
@@ -7826,6 +8136,9 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/SendoApiVersion"
+          },
+          {
+            "$ref": "#/components/parameters/SendoUserId"
           }
         ]
       }
@@ -7914,6 +8227,9 @@
               }
             }
           },
+          "409": {
+            "$ref": "#/components/responses/UserMismatch"
+          },
           "412": {
             "$ref": "#/components/responses/ApiVersionRejected"
           }
@@ -7921,6 +8237,9 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/SendoApiVersion"
+          },
+          {
+            "$ref": "#/components/parameters/SendoUserId"
           }
         ]
       }
@@ -7966,6 +8285,9 @@
               }
             }
           },
+          "409": {
+            "$ref": "#/components/responses/UserMismatch"
+          },
           "412": {
             "$ref": "#/components/responses/ApiVersionRejected"
           }
@@ -7973,6 +8295,9 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/SendoApiVersion"
+          },
+          {
+            "$ref": "#/components/parameters/SendoUserId"
           }
         ]
       }
@@ -7998,6 +8323,9 @@
           },
           {
             "$ref": "#/components/parameters/SendoApiVersion"
+          },
+          {
+            "$ref": "#/components/parameters/SendoUserId"
           }
         ],
         "responses": {
@@ -8023,6 +8351,9 @@
                 }
               }
             }
+          },
+          "409": {
+            "$ref": "#/components/responses/UserMismatch"
           },
           "412": {
             "$ref": "#/components/responses/ApiVersionRejected"
@@ -8177,6 +8508,9 @@
               }
             }
           },
+          "409": {
+            "$ref": "#/components/responses/UserMismatch"
+          },
           "412": {
             "$ref": "#/components/responses/ApiVersionRejected"
           }
@@ -8184,6 +8518,9 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/SendoApiVersion"
+          },
+          {
+            "$ref": "#/components/parameters/SendoUserId"
           }
         ]
       }
@@ -8213,6 +8550,9 @@
           },
           {
             "$ref": "#/components/parameters/SendoApiVersion"
+          },
+          {
+            "$ref": "#/components/parameters/SendoUserId"
           }
         ],
         "responses": {
@@ -8271,6 +8611,9 @@
                 }
               }
             }
+          },
+          "409": {
+            "$ref": "#/components/responses/UserMismatch"
           },
           "412": {
             "$ref": "#/components/responses/ApiVersionRejected"
@@ -8361,6 +8704,9 @@
           },
           {
             "$ref": "#/components/parameters/SendoApiVersion"
+          },
+          {
+            "$ref": "#/components/parameters/SendoUserId"
           }
         ],
         "responses": {
@@ -8412,6 +8758,9 @@
               }
             }
           },
+          "409": {
+            "$ref": "#/components/responses/UserMismatch"
+          },
           "412": {
             "$ref": "#/components/responses/ApiVersionRejected"
           }
@@ -8448,6 +8797,9 @@
           },
           {
             "$ref": "#/components/parameters/SendoApiVersion"
+          },
+          {
+            "$ref": "#/components/parameters/SendoUserId"
           }
         ],
         "responses": {
@@ -8499,6 +8851,9 @@
               }
             }
           },
+          "409": {
+            "$ref": "#/components/responses/UserMismatch"
+          },
           "412": {
             "$ref": "#/components/responses/ApiVersionRejected"
           }
@@ -8543,6 +8898,9 @@
           },
           {
             "$ref": "#/components/parameters/SendoApiVersion"
+          },
+          {
+            "$ref": "#/components/parameters/SendoUserId"
           }
         ],
         "responses": {
@@ -8605,6 +8963,9 @@
                 }
               }
             }
+          },
+          "409": {
+            "$ref": "#/components/responses/UserMismatch"
           },
           "412": {
             "$ref": "#/components/responses/ApiVersionRejected"

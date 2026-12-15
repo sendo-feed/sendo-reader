@@ -23,7 +23,7 @@ import type { SyncStatus } from "../sync/scheduler";
  * READER_METHODS か WRITE_METHODS を変えて上げなければ、scripts/check-protocol-version.mjs で落ちる。上げたら、
  * node scripts/check-protocol-version.mjs --write で記録（scripts/protocol-methods.json）を書き直す。
  */
-export const PROTOCOL_VERSION = 34;
+export const PROTOCOL_VERSION = 35;
 
 /** DB の名前、代表を決めるロックの名前、タブの間のチャンネルの名前の元の既定 */
 export const DEFAULT_NAMESPACE = "sendo-reader";
@@ -65,6 +65,9 @@ export const READER_METHODS = [
   "restoreSession",
   "prepareSignIn",
   "signOut",
+  // 画面のスレッドから送った求めが、名乗ったユーザーと違うと断られたら、代表に確かめ直しを頼む
+  // （docs/decisions/local-first.md の 6）
+  "reconfirmUser",
   "isPushUnsubscribePending",
   "clearPushUnsubscribePending",
   "countPending",
