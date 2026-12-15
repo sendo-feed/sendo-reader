@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { ACCOUNT_CHANGED, type ApiError, createAccountApi } from "../src";
 import {
   PERIODIC_SYNC_MS,
+  RETRY_DELAYS_MS,
   SyncScheduler,
   type SyncStatus,
   WRITE_DEBOUNCE_MS,
@@ -215,6 +216,13 @@ describe("スケジューラー：同じユーザーなのに続けて断られ�
     expect(statuses.at(-1)).toMatchObject({ error: "user_mismatch", syncing: false });
     expect(core.currentUser()).toEqual(USER);
     expect(await core.countPending()).toBe(1);
+    // 1 回だけなら止めず、次の時機（届かなかったときと同じ間隔）に送る。また断られた（続けて断られた）
+    server.failNext(null, refuse);
+    const beforeRetry = server.requests.length;
+    await vi.advanceTimersByTimeAsync(RETRY_DELAYS_MS[0]);
+    expect(server.requests.length).toBeGreaterThan(beforeRetry);
+    expect(statuses.at(-1)).toMatchObject({ error: "user_mismatch", syncing: false });
+    expect(core.currentUser()).toEqual(USER);
     const afterRefusal = server.requests.length;
 
     // 書き込みのあとには送らない
@@ -268,7 +276,7 @@ describe("同期のほかの、通信の前に /me を確かめる操作", () =>
       server.onRequest = null;
       expect(error).toMatchObject({ kind: "unauthorized", code: ACCOUNT_CHANGED });
       expect(server.userMismatches.length).toBeGreaterThan(0);
-      // 確かめ直しの /me は、同時に断られても 1 回（読む前の確かめと合わせて 2 回）
+      // 確かめ直しの /me は、同時に断られても 1 回（setup のログインと、読む前の確かめと合わせて 3 回）
       expect(server.requests.filter((request) => request === "GET /me")).toHaveLength(3);
       expect(core.currentUser()).toEqual(USER_B);
     }

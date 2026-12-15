@@ -3,7 +3,7 @@
  */
 import { ApiError, type SyncStatus } from "@sendo-reader/core";
 import { ProtocolMismatchError } from "@sendo-reader/core/web";
-import { AccountChangedError } from "./settings/account";
+import { isAccountChanged } from "./settings/account";
 
 /** Web Push を使えない Sendo（docs/decisions/notifications.md の 2） */
 export const PUSH_UNAVAILABLE = "この Sendo では通知を使えません。";
@@ -35,7 +35,7 @@ export function describeVersionMismatch(error: ProtocolMismatchError): string {
 /** 失敗を、画面に出す文にする */
 export function describeError(error: unknown): string {
   if (error instanceof ProtocolMismatchError) return describeVersionMismatch(error);
-  if (error instanceof AccountChangedError) {
+  if (isAccountChanged(error)) {
     return "別のアカウントでログインしていたので、送りませんでした。そのアカウントに切り替えます。";
   }
   if (error instanceof ApiError) {
@@ -89,6 +89,9 @@ export function describeError(error: unknown): string {
           : "sendo-reader の版が合わないため、送れませんでした。";
       case "network":
         return "sendo に届きません。通信を確かめてください。";
+      // 名乗った手元のユーザーと違うと断られ、確かめ直しても同じユーザーだった（docs/decisions/local-first.md の 6）
+      case "user_mismatch":
+        return "ログインしているアカウントを確かめられなかったため、送りませんでした。少し待ってからやり直してください。";
       case "unauthorized":
         return "ログインが切れました。ログインし直してください。";
       case "server":

@@ -70,9 +70,11 @@ export const RETRY_DELAYS_MS = [5_000, 15_000, 60_000, PERIODIC_SYNC_MS] as cons
  * - 版が合わないと断られたら（docs/decisions/local-first.md の 7）、止めた向きを様子に出し、書き込んだ
  *   あとには送らない。待っても版は合わないので、短い間隔ではやり直さず、一定の間隔（PERIODIC_SYNC_MS）と、
  *   ほかの同期の時機（起動、オンラインに戻ったとき、sendo の通知など）に試す。通れば止めた向きを消す
- * - 名乗ったユーザーと違うと断られ、確かめ直しても同じユーザーだったら（user_mismatch。docs/decisions/local-first.md
- *   の 6）、版の断りと同じく止める（同期の失敗として出し、書き込んだあとには送らず、一定の間隔とほかの同期の時機に
- *   試す）。通るか、ログアウトするまで止めておく。確かめ直したら別のユーザーだったときは、同期の中で新しい
+ * - 名乗ったユーザーと違うと断られ、確かめ直したら同じユーザーだったら（user_mismatch。docs/decisions/local-first.md
+ *   の 6。断られたあとで元のユーザーに戻った、など）、同期の失敗として出し、残した操作は次の時機（届かなかった
+ *   ときと同じ間隔）に送る。同じユーザーなのに続けて断られたら（名乗る値の不具合など）、版の断りと同じく止める
+ *   （書き込んだあとには送らず、一定の間隔とほかの同期の時機に試す）。通るか、ログアウトするか、ユーザーが
+ *   替わるまで止めておく。確かめ直したら別のユーザーだったときは、同期の中で新しい
  *   ユーザーで同期し直す（reader/sync.ts）。それでもまた替わったら、間隔を延ばしながらやり直す
  * - セッションが切れたら止め、ログインし直すまで待つ
  * - ログインしていなければ、送れていないログアウトだけを送る。届かなければ、間隔を延ばしながら
@@ -97,10 +99,11 @@ export class SyncScheduler {
   #failures = 0;
   #stopped = false;
   /**
-   * 名乗ったユーザーと違うと断られ、確かめ直しても同じユーザーだったので止めている（docs/decisions/local-first.md
-   * の 6）。次に同期が通るか、ログアウトするまで残す
+   * 名乗ったユーザーと違うと断られ、確かめ直しても同じユーザーだった、続けての回数と、そのユーザー
+   * （docs/decisions/local-first.md の 6）。2 回続いたら止める。次に同期が通るか、ログアウトするか、ユーザーが
+   * 替わったら数え直す
    */
-  #userMismatch = false;
+  #userMismatch: { userId: string; count: number } | null = null;
   #status: SyncStatus;
 
   constructor(core: ReaderCore, options: SchedulerOptions = {}) {
@@ -167,7 +170,7 @@ export class SyncScheduler {
     if (savedPageChanged) this.#update({ savedPageError: null });
     if (workspaceChanged && this.#status.workspaceError != null)
       this.#update({ workspaceError: null });
-    if (this.#status.apiVersion === null && !this.#userMismatch) {
+    if (this.#status.apiVersion === null && !this.#haltedByUserMismatch()) {
       this.#schedule(WRITE_DEBOUNCE_MS, true);
     }
     void this.#refreshPending();
@@ -240,7 +243,7 @@ export class SyncScheduler {
 
   async #runOnce(): Promise<void> {
     if (!this.#core.isSignedIn()) {
-      this.#userMismatch = false;
+      this.#userMismatch = null;
       this.#update({
         signedIn: false,
         user: null,
@@ -272,7 +275,7 @@ export class SyncScheduler {
     try {
       await this.#core.sync();
       this.#failures = 0;
-      this.#userMismatch = false;
+      this.#userMismatch = null;
       this.#update({ syncing: false, lastSyncedAt: this.#now(), error: null, apiVersion: null });
       this.#schedule(PERIODIC_SYNC_MS);
     } catch (error) {
@@ -282,13 +285,14 @@ export class SyncScheduler {
       const kind = accountChanged ? "user_mismatch" : error instanceof ApiError ? error.kind : null;
       const refusal = apiVersionRefusal(error);
       const mismatch = kind === "user_mismatch" && !accountChanged;
-      if (mismatch) this.#userMismatch = true;
+      if (mismatch) this.#countUserMismatch();
+      const halted = mismatch && this.#haltedByUserMismatch();
       this.#update({
         syncing: false,
         error: kind ?? "server",
         ...(refusal !== null && { apiVersion: refusal }),
       });
-      if (refusal !== null || mismatch) {
+      if (refusal !== null || halted) {
         this.#waitAfterRefusal();
       } else if (kind === "unauthorized") {
         // セッションが切れた。ログインし直すまで止める（requestNow で再開する）
@@ -312,6 +316,25 @@ export class SyncScheduler {
     if (this.#again && this.#againWriteOnly) this.#again = false;
     if (this.#timer?.write === true) this.#cancelTimer();
     this.#schedule(PERIODIC_SYNC_MS);
+  }
+
+  /** 同じユーザーなのに名乗りで断られた回数を数える（ユーザーが替わっていれば数え直す） */
+  #countUserMismatch(): void {
+    const userId = this.#core.currentUser()?.id ?? null;
+    if (userId === null) return;
+    this.#userMismatch =
+      this.#userMismatch?.userId === userId
+        ? { userId, count: this.#userMismatch.count + 1 }
+        : { userId, count: 1 };
+  }
+
+  /** 同じユーザーなのに続けて名乗りで断られて、止めているか（ユーザーが替わっていれば止めない） */
+  #haltedByUserMismatch(): boolean {
+    return (
+      this.#userMismatch !== null &&
+      this.#userMismatch.count >= 2 &&
+      this.#userMismatch.userId === this.#core.currentUser()?.id
+    );
   }
 
   /** 失敗が続くほど間隔を延ばして、やり直しを予定する */

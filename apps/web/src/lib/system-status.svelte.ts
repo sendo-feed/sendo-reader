@@ -1,4 +1,5 @@
 import {
+  ACCOUNT_CHANGED,
   AdminStatusUpdates,
   ApiError,
   adminStatusUpdatesUrl,
@@ -283,7 +284,10 @@ export class StatusPoller<T> {
 }
 
 function isUnauthorized(error: unknown): boolean {
-  return error instanceof ApiError && error.kind === "unauthorized";
+  // ユーザーが替わったとき（account_changed）は、ログインは切れていない（docs/decisions/local-first.md の 6）
+  return (
+    error instanceof ApiError && error.kind === "unauthorized" && error.code !== ACCOUNT_CHANGED
+  );
 }
 
 /**

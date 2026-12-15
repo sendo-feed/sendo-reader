@@ -1,4 +1,4 @@
-import { createAccountApi, type User } from "@sendo-reader/core";
+import { ACCOUNT_CHANGED, ApiError, createAccountApi, type User } from "@sendo-reader/core";
 import { watchedFetch } from "../app/api-version-notice.svelte";
 import { sendoUser } from "../app/sendo-user";
 
@@ -39,6 +39,18 @@ export class AccountChangedError extends Error {
     super("sendo のセッションが、手元のユーザーと違う");
     this.name = "AccountChangedError";
   }
+}
+
+/**
+ * 送る前に確かめたら別のユーザーだった（AccountChangedError）か、名乗った手元のユーザーと違うと断られ、確かめ直したら
+ * 手元が別のユーザーに替わっていた（core の account_changed。docs/decisions/local-first.md の 6）。どちらも
+ * ログインし直しは促さない（ログインは切れていない）
+ */
+export function isAccountChanged(error: unknown): boolean {
+  return (
+    error instanceof AccountChangedError ||
+    (error instanceof ApiError && error.code === ACCOUNT_CHANGED)
+  );
 }
 
 /**
