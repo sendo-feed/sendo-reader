@@ -2,6 +2,7 @@ import { ACCOUNT_CHANGED, ApiError, createAccountApi } from "@sendo-reader/core"
 import { describe, expect, test, vi } from "vitest";
 import { connectSendoUser, sendoUser } from "../src/lib/app/sendo-user";
 import { describeError } from "../src/lib/errors";
+import { readInEffect } from "./sendo-user-effects.svelte";
 
 // errors.ts が読み込むアカウントの窓口は、読み込むときに同じオリジンの API の場所を決める
 vi.hoisted(() => {
@@ -77,4 +78,13 @@ describe("画面のスレッドの名乗り", () => {
     expect(describeError(same)).toContain("ログインしているアカウントと合わなかった");
     expect(asked).toEqual(["user-1", "user-1"]);
   });
+});
+
+test("名乗りを読んでも、画面の effect は手元のユーザーの状態に結び付かない（同期の様子のたびに読み直さない）", () => {
+  const { runs, setUser, stop } = readInEffect();
+  expect(runs()).toBe(1);
+  setUser("user-1");
+  setUser("user-2");
+  expect(runs()).toBe(1);
+  stop();
 });

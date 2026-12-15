@@ -7,8 +7,12 @@
  * - 断られたら（user_mismatch）、代表のタブのワーカーに確かめ直しを頼む（reconfirmUser）。手元を消して替えたら、
  *   core の窓口が account_changed の失敗にする。同じユーザーだったときや確かめ直せなかったときは、その失敗になる
  *
- * 起動で connect するまでは、名乗らず、確かめ直しも頼まない
+ * 起動で connect するまでは、名乗らず、確かめ直しも頼まない。
+ *
+ * 手元のユーザーは、送るときに追わずに読む（untrack）。画面の $effect の中で窓口を呼ぶと、そうしないと
+ * effect が手元のユーザーの状態に結び付き、同期の様子が届くたびに読み直してしまう
  */
+import { untrack } from "svelte";
 
 export interface SendoUserSource {
   /** 手元のユーザーの ID（なければ null） */
@@ -26,7 +30,7 @@ export function connectSendoUser(next: SendoUserSource): void {
 
 /** 画面のスレッドの窓口（createAccountApi など）に渡す、名乗りと確かめ直し */
 export const sendoUser = {
-  userId: (): string | null => source?.userId() ?? null,
+  userId: (): string | null => untrack(() => source?.userId() ?? null),
   onUserMismatch: (userId: string): Promise<boolean> =>
     source === null ? Promise.resolve(false) : source.reconfirm(userId),
 };
