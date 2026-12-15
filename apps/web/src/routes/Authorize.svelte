@@ -11,7 +11,7 @@
   import { describeError } from "../lib/errors";
   import { truncate } from "../lib/format";
   import { AUTHORIZE_PATH } from "../lib/reload-paths";
-  import { account } from "../lib/settings/account";
+  import { account, accountAs } from "../lib/settings/account";
   import { saveAuthorizeQuery, takeAuthorizeQuery } from "../lib/settings/authorize";
   import { goToSignIn } from "../lib/settings/login";
 
@@ -82,14 +82,23 @@
       // 送らず、新しいアカウントを出して、もう一度選んでもらう
       const current = await account.me();
       if (current.id !== shown.user.id) {
-        view = { ...shown, user: current };
-        decideError =
-          "ログインしているアカウントが替わりました。許可するアカウントを確かめてから、もう一度選んでください。";
-        busy = false;
+        accountReplaced(shown, current);
         return;
       }
-      leave(await account.decideAuthorization(query, approved));
+      // 確かめてから送るまでの間に替わっても、出したアカウントのほかには許可しない
+      // （出したアカウントを名乗り、違えば sendo が何もせずに断る。docs/decisions/local-first.md の 6）
+      leave(await accountAs(shown.user.id).decideAuthorization(query, approved));
     } catch (error) {
+      if (error instanceof ApiError && error.kind === "user_mismatch") {
+        try {
+          accountReplaced(shown, await account.me());
+          return;
+        } catch (failure) {
+          busy = false;
+          handle(failure);
+          return;
+        }
+      }
       busy = false;
       // 届かないなどなら、この画面のまま、もう一度押せるようにする
       if (error instanceof ApiError && (error.kind === "network" || error.kind === "server")) {
@@ -98,6 +107,14 @@
         handle(error);
       }
     }
+  }
+
+  /** ログインしているアカウントが、出したものから替わっていた。新しいアカウントを出し、選び直してもらう */
+  function accountReplaced(shown: Extract<typeof view, { kind: "ready" }>, current: User) {
+    view = { ...shown, user: current };
+    decideError =
+      "ログインしているアカウントが替わりました。許可するアカウントを確かめてから、もう一度選んでください。";
+    busy = false;
   }
 
   function handle(error: unknown) {

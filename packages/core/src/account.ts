@@ -127,7 +127,7 @@ export function createAccountApi(options: SendoApiOptions) {
      * ApiError（unauthorized）。isAdmin が真偽でなければ、形の違う応答として ApiError（server）
      */
     async meAdmin(signal?: AbortSignal): Promise<{ user: User; isAdmin: boolean }> {
-      const { data, error, response } = await api.client(signal).GET("/me");
+      const { data, error, response } = await api.anonymousClient(signal).GET("/me");
       if (data === undefined) throw errorFromBody(response.status, error);
       const isAdmin = (data as { isAdmin?: unknown } | null)?.isAdmin;
       if (typeof isAdmin !== "boolean") {

@@ -1,6 +1,10 @@
+import type { paths } from "../../api/schema.gen";
 import { MAX_ACTIVITY_EVENTS } from "./record-activity";
 import type { OpSpec } from "./spec";
 import { check, noLocalChange, nothingAfterSend, nothingToUndo, undoByRequest } from "./spec";
+
+type ActivityEvents =
+  paths["/activity"]["post"]["requestBody"]["content"]["application/json"]["events"];
 
 interface ArticleOpenEvent {
   id: string;
@@ -26,7 +30,10 @@ export const recordArticleOpens: OpSpec<RecordArticleOpensOp, null> = {
   },
   applyLocally: noLocalChange,
   send: async (op, { client }) => {
-    check(await client.POST("/activity", { body: { events: op.events } }));
+    // sendo の版 3 から、この形は OpenAPI の型にない。sendo は形の合わない項目を記録せずに 200 で答えるので
+    // （sendo-feed/sendo#820）、今までどおり送って捨てる
+    const events = op.events as unknown as ActivityEvents;
+    check(await client.POST("/activity", { body: { events } }));
     return {};
   },
   undo: nothingToUndo,

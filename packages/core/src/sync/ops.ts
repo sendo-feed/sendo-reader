@@ -175,14 +175,16 @@ export async function remapFolderId(tx: Executor, from: string, to: string): Pro
 
 /**
  * 操作を捨てずに残し、あとで送り直す失敗（届かない、サーバーの不具合、セッションが切れた、版が合わないと
- * 断られた）。版が合わないときは、sendo は何も書き込んでいないので、版がそろえばそのまま送れる
- * （docs/decisions/local-first.md の 7）
+ * 断られた、名乗ったユーザーと違うと断られた）。版が合わないときと、ユーザーが違うときは、sendo は何も
+ * 書き込んでいないので、そろえばそのまま送れる（docs/decisions/local-first.md の 6・7）。user_mismatch は、
+ * ほかの 409（conflict。操作を捨てる）とは別の種類にしてある（api/errors.ts）
  */
 export function isRetryable(error: ApiError): boolean {
   return (
     error.kind === "network" ||
     error.kind === "server" ||
     error.kind === "unauthorized" ||
-    error.kind === "api_version"
+    error.kind === "api_version" ||
+    error.kind === "user_mismatch"
   );
 }

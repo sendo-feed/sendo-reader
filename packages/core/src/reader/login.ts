@@ -44,6 +44,11 @@ export type DataClearReason = "signOut" | "switchUser" | "adopt";
 export class ReaderLogin {
   readonly #ctx: CoreContext;
   readonly #onDataCleared: ((reason: DataClearReason) => Promise<void>) | undefined;
+  /**
+   * 名乗ったユーザーと違うと断られたあとの確かめ直し（/me）。走っている間に別の断りが届いても、これを待ち、
+   * もう 1 つは聞かない（docs/decisions/local-first.md の 6）
+   */
+  #reconfirming: Promise<unknown> | null = null;
 
   constructor(
     ctx: CoreContext,
@@ -56,6 +61,11 @@ export class ReaderLogin {
   /** 手元にログインしたユーザーがいる（オフラインでも、手元で読み書きできる） */
   isSignedIn(): boolean {
     return this.#ctx.user !== null;
+  }
+
+  /** 手元に置いた、ログインしたユーザーの ID（sendo に送るときに名乗る。docs/decisions/local-first.md の 6） */
+  currentUserId(): string | null {
+    return this.#ctx.user?.id ?? null;
   }
 
   /** 手元に置いた、ログインしたユーザー */
@@ -149,6 +159,36 @@ export class ReaderLogin {
    */
   async confirmUser(signal: AbortSignal): Promise<AbortSignal> {
     return this.#adopt(await this.#ctx.api.me(signal), signal);
+  }
+
+  /**
+   * 名乗ったユーザー（userId）と違うと sendo に断られた（user_mismatch）あとに、/me で確かめ直す
+   * （docs/decisions/local-first.md の 6）。確かめ直しのあとの手元のユーザーが userId でなければ（手元を消して
+   * 新しいユーザーに替えた、ログアウトした）true、同じなら false を返す。
+   *
+   * - 手元のユーザーが、もう userId でない（すでに替えたあとに、替わる前の断りが遅れて届いた、手元にユーザーが
+   *   ない）なら、確かめ直さずに true を返す（ログアウトのあとに、残ったクッキーで自動ではログインしない）
+   * - 確かめ直しは 1 つにまとめる。走っている間に呼ばれたら、それを待つ
+   * - /me の答えは、答えが届いた時の手元のユーザーと比べる（confirmUser）。違えば手元を消してそのユーザーに替え、
+   *   同じなら手元を残す（残した操作は、次に同期する時機に送る）
+   * - 確かめ直しが届かない、401、版の断りなら、その失敗で投げる（同期の前の /me と同じ）。ただし、その間に
+   *   手元のユーザーが替わっていれば true を返す
+   */
+  async reconfirmUser(userId: string): Promise<boolean> {
+    if (this.#ctx.user?.id !== userId) return true;
+    if (this.#reconfirming === null) {
+      const running = this.confirmUser(this.#ctx.session).finally(() => {
+        if (this.#reconfirming === running) this.#reconfirming = null;
+      });
+      this.#reconfirming = running;
+    }
+    try {
+      await this.#reconfirming;
+    } catch (error) {
+      if (this.#ctx.user?.id !== userId) return true;
+      throw error;
+    }
+    return this.#ctx.user?.id !== userId;
   }
 
   /**

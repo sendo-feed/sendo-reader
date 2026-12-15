@@ -1,4 +1,5 @@
 import {
+  ACCOUNT_CHANGED,
   ApiError,
   type ApiErrorKind,
   type ApiVersionRefusal,
@@ -69,6 +70,10 @@ export const RETRY_DELAYS_MS = [5_000, 15_000, 60_000, PERIODIC_SYNC_MS] as cons
  * - 版が合わないと断られたら（docs/decisions/local-first.md の 7）、止めた向きを様子に出し、書き込んだ
  *   あとには送らない。待っても版は合わないので、短い間隔ではやり直さず、一定の間隔（PERIODIC_SYNC_MS）と、
  *   ほかの同期の時機（起動、オンラインに戻ったとき、sendo の通知など）に試す。通れば止めた向きを消す
+ * - 名乗ったユーザーと違うと断られ、確かめ直しても同じユーザーだったら（user_mismatch。docs/decisions/local-first.md
+ *   の 6）、版の断りと同じく止める（同期の失敗として出し、書き込んだあとには送らず、一定の間隔とほかの同期の時機に
+ *   試す）。通るか、ログアウトするまで止めておく。確かめ直したら別のユーザーだったときは、同期の中で新しい
+ *   ユーザーで同期し直す（reader/sync.ts）。それでもまた替わったら、間隔を延ばしながらやり直す
  * - セッションが切れたら止め、ログインし直すまで待つ
  * - ログインしていなければ、送れていないログアウトだけを送る。届かなければ、間隔を延ばしながら
  *   送り直す
@@ -91,6 +96,11 @@ export class SyncScheduler {
   #againWriteOnly = false;
   #failures = 0;
   #stopped = false;
+  /**
+   * 名乗ったユーザーと違うと断られ、確かめ直しても同じユーザーだったので止めている（docs/decisions/local-first.md
+   * の 6）。次に同期が通るか、ログアウトするまで残す
+   */
+  #userMismatch = false;
   #status: SyncStatus;
 
   constructor(core: ReaderCore, options: SchedulerOptions = {}) {
@@ -150,14 +160,16 @@ export class SyncScheduler {
   }
 
   /**
-   * 少し待ってから同期する（書き込んだあと）。版が合わないと断られて止めている間は送らず、次の同期の時機を
-   * 待つ（積んだ操作の数だけ出し直す）
+   * 少し待ってから同期する（書き込んだあと）。版が合わないか、名乗ったユーザーと違うと断られて止めている間は
+   * 送らず、次の同期の時機を待つ（積んだ操作の数だけ出し直す）
    */
   requestSoon(savedPageChanged = false, workspaceChanged = false): void {
     if (savedPageChanged) this.#update({ savedPageError: null });
     if (workspaceChanged && this.#status.workspaceError != null)
       this.#update({ workspaceError: null });
-    if (this.#status.apiVersion === null) this.#schedule(WRITE_DEBOUNCE_MS, true);
+    if (this.#status.apiVersion === null && !this.#userMismatch) {
+      this.#schedule(WRITE_DEBOUNCE_MS, true);
+    }
     void this.#refreshPending();
   }
 
@@ -228,6 +240,7 @@ export class SyncScheduler {
 
   async #runOnce(): Promise<void> {
     if (!this.#core.isSignedIn()) {
+      this.#userMismatch = false;
       this.#update({
         signedIn: false,
         user: null,
@@ -259,17 +272,23 @@ export class SyncScheduler {
     try {
       await this.#core.sync();
       this.#failures = 0;
+      this.#userMismatch = false;
       this.#update({ syncing: false, lastSyncedAt: this.#now(), error: null, apiVersion: null });
       this.#schedule(PERIODIC_SYNC_MS);
     } catch (error) {
-      const kind = error instanceof ApiError ? error.kind : null;
+      const accountChanged =
+        error instanceof ApiError && error.code === ACCOUNT_CHANGED && this.#core.isSignedIn();
+      // 確かめ直すたびに別のユーザーだった（同期し直す間にも替わった）なら、ログインし直しを促さない
+      const kind = accountChanged ? "user_mismatch" : error instanceof ApiError ? error.kind : null;
       const refusal = apiVersionRefusal(error);
+      const mismatch = kind === "user_mismatch" && !accountChanged;
+      if (mismatch) this.#userMismatch = true;
       this.#update({
         syncing: false,
         error: kind ?? "server",
         ...(refusal !== null && { apiVersion: refusal }),
       });
-      if (refusal !== null) {
+      if (refusal !== null || mismatch) {
         this.#waitAfterRefusal();
       } else if (kind === "unauthorized") {
         // セッションが切れた。ログインし直すまで止める（requestNow で再開する）
@@ -284,7 +303,7 @@ export class SyncScheduler {
   }
 
   /**
-   * 版が合わないと断られたあと。待っても版は合わないので、間隔を延ばしながらのやり直しはせず、一定の間隔で
+   * 版が合わないか、名乗ったユーザーと違うと断られたあと。待っても版は合わないので、間隔を延ばしながらのやり直しはせず、一定の間隔で
    * 試す。断られる前に入った、書き込みのあとの送信だけのための予定も取り消す。ほかの同期の時機（通知の接続が
    * つながった、オンラインに戻ったなど）に頼まれた予定は残す（sendo を上げてつなぎ直したら、すぐ続きを送る）
    */

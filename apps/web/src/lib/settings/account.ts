@@ -1,13 +1,23 @@
 import { createAccountApi, type User } from "@sendo-reader/core";
 import { watchedFetch } from "../app/api-version-notice.svelte";
+import { sendoUser } from "../app/sendo-user";
 
 /**
  * アカウントの画面（設定、OAuth の許可）が使う sendo の API（docs/decisions/account.md）。
  * sendo にしかないものを扱うので、手元の DB を通さず、画面から core の API の窓口で直接呼ぶ。
  * 同じオリジンの /api（reader Worker が sendo に中継する）に送り、セッションのクッキーが付く。版で断られたら
- * 知らせる（watchedFetch）
+ * 知らせる（watchedFetch）。手元のユーザーを名乗る（sendoUser。docs/decisions/local-first.md の 6）
  */
-export const account = createAccountApi({ baseUrl: "/api/v1", fetch: watchedFetch });
+export const account = createAccountApi({ baseUrl: "/api/v1", fetch: watchedFetch, ...sendoUser });
+
+/**
+ * OAuth の許可の画面で、画面に出したアカウント（userId）を名乗って送る窓口（docs/decisions/local-first.md の 6）。
+ * 許可の画面は手元の DB を使わないので、手元のユーザーの代わりに、/me で確かめて出したアカウントを名乗る。違うと
+ * 断られたら ApiError（user_mismatch）になる（確かめ直しは、画面が /me を聞き直して行う）
+ */
+export function accountAs(userId: string) {
+  return createAccountApi({ baseUrl: "/api/v1", fetch: watchedFetch, userId: () => userId });
+}
 
 /** 用途の名前 */
 export const PURPOSE_LABELS = {

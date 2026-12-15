@@ -299,6 +299,8 @@ export function runReaderWorker(options: ReaderWorkerOptions = {}): void {
   }
 
   async function becomeLeader() {
+    // 手元のユーザーを替えたときに同期を頼む先（ReaderCore を開いたあとで作る）
+    let startedScheduler: SyncScheduler | null = null;
     // 開けた DB は、ReaderCore の準備で失敗しても開き直さずに使う（OPFS の取っ手を二重に取らない）
     opened ??= (options.openDatabase ?? openWebDatabase)(namespace);
     const db = await opened.catch((error: unknown) => {
@@ -318,6 +320,9 @@ export function runReaderWorker(options: ReaderWorkerOptions = {}): void {
           toTab({ type: "cleared" });
           toPeers({ type: "cleared", version });
         }
+        // 手元のユーザーを替えたら、新しいユーザーで同期する。名乗ったユーザーと違うと断られて確かめ直したとき
+        // （裏で送ったものや、画面のスレッドから送ったものでも）、同期の時機を待たない（docs/decisions/local-first.md の 6）
+        if (reason === "switchUser") startedScheduler?.requestNow();
         await clearImageCache();
       },
       // 同期のあとに、未読の記事の全文を取っておく（開いたときに待たず、オフラインでも読めるように）
@@ -350,6 +355,7 @@ export function runReaderWorker(options: ReaderWorkerOptions = {}): void {
       toTab({ type: "changed", tables: changed });
       toPeers({ type: "changed", version, tables: changed });
     });
+    startedScheduler = scheduler;
     const current = { core, scheduler, updates };
     tellLeader(workerId);
 

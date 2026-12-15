@@ -9,6 +9,7 @@ import { watchAppUpdate } from "./lib/app/app-update";
 import { watchBackForwardCache } from "./lib/app/back-forward-cache";
 import { isAppleHomeScreenApp } from "./lib/app/home-screen-app";
 import { reloadGuard } from "./lib/app/reload-guard.svelte";
+import { connectSendoUser } from "./lib/app/sendo-user";
 import { registerServiceWorker } from "./lib/app/service-worker";
 import { updateNotice } from "./lib/app/update-notice.svelte";
 import { forgetLastWorkspaceSelections } from "./lib/app/workspace-selection";
@@ -78,6 +79,12 @@ if (location.pathname === AUTHORIZE_PATH) {
     },
   });
   const state = new ReaderState(reader.client, page.leave);
+  // 画面のスレッドから sendo に送る求めで、手元のユーザーを名乗り、違うと断られたら代表に確かめ直しを頼む
+  // （docs/decisions/local-first.md の 6）
+  connectSendoUser({
+    userId: () => state.user?.id ?? null,
+    reconfirm: (userId) => state.client.reconfirmUser(userId),
+  });
   // 手元にユーザーがない起動で /me が版で断られていたら、同期の時機に聞き直す
   window.addEventListener("online", () => state.recheckSignIn());
   setInterval(() => state.recheckSignIn(), 5 * 60_000);

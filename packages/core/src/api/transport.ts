@@ -1,6 +1,6 @@
 import type { User } from "../models";
 import { SENDO_API_VERSION } from "./api-version.gen";
-import { ApiError, errorFromBody, toApiError } from "./errors";
+import { ACCOUNT_CHANGED, ApiError, errorFromBody, toApiError, USER_MISMATCH } from "./errors";
 import { createApiClient } from "./typed-client";
 
 /**
@@ -13,10 +13,18 @@ import { createApiClient } from "./typed-client";
  * - すべてのリクエストに、写した OpenAPI の info.version（api-version.gen.ts）を、前提の版として
  *   Sendo-Api-Version のヘッダーで付ける（docs/decisions/local-first.md の 7）。版が合わないと sendo が
  *   412 で断ったら、ApiError("api_version") になる（errors.ts）
+ * - 手元にユーザーがあれば（options.userId）、その ID を Sendo-User-Id のヘッダーで名乗る（docs/decisions/local-first.md
+ *   の 6）。/me（今のユーザーを知る口）とログアウトには名乗らない（anonymousClient）。違うと sendo が 409 の
+ *   user_mismatch で断ったら、options.onUserMismatch で代表に確かめ直してもらい、手元のユーザーが替わっていれば
+ *   ApiError("unauthorized"、code は account_changed)、同じなら ApiError("user_mismatch") になる。確かめ直せなければ、
+ *   その失敗になる
  */
 
 /** 前提の版を名乗るヘッダー（sendo が決めた名前。変わらない） */
 export const API_VERSION_HEADER = "Sendo-Api-Version";
+
+/** 手元のユーザーを名乗るヘッダー（sendo が決めた名前。変わらない） */
+export const USER_ID_HEADER = "Sendo-User-Id";
 
 /** 1 つのリクエストを待つ上限。止まった通信で同期がいつまでも終わらないようにする */
 export const REQUEST_TIMEOUT_MS = 30_000;
@@ -30,6 +38,17 @@ export interface SendoApiOptions {
   baseUrl: string;
   fetch?: typeof fetch;
   timeoutMs?: number;
+  /**
+   * 手元のユーザーの ID（手元にユーザーがなければ null）。送るときに読み、Sendo-User-Id のヘッダーで名乗る。
+   * なければ名乗らない
+   */
+  userId?: () => string | null;
+  /**
+   * 名乗った ID（userId）が違うと断られたら（user_mismatch）呼ぶ。代表のタブのワーカーが /me で確かめ直し
+   * （1 つにまとめる）、そのあとの手元のユーザーが userId でなければ（手元を消して替えた、ログアウトした）true。
+   * 同じなら false。確かめ直せなければ（届かない、401、版の断り）その失敗で投げる
+   */
+  onUserMismatch?: (userId: string) => Promise<boolean>;
 }
 
 export type SendoTransport = ReturnType<typeof createSendoTransport>;
@@ -51,7 +70,8 @@ export function createSendoTransport(options: SendoApiOptions) {
    * Request の signal や AbortSignal.any の引き継ぎは、Node（undici）では弱い参照でつながって
    * いて、途中のオブジェクトが回収されると中断が届かないことがある（Node 24 で確かめた）。
    *
-   * 前提の版（API_VERSION_HEADER）も、ここで付ける。sendo に送るものはすべてここを通る。
+   * 前提の版（API_VERSION_HEADER）も、ここで付ける。sendo に送るものはすべてここを通る。手元のユーザー
+   * （USER_ID_HEADER）も、identify なら（/me とログアウトのほか）ここで名乗り、断られたら確かめ直してもらう。
    *
    * 本文も、ここで読み終えてから返す。ヘッダーのあとで本文が止まっても、時間切れとログアウトで
    * 終わるようにするため（呼ぶ側は、どれも本文をすべて読むので、流れのまま渡す利点はない）。
@@ -60,7 +80,12 @@ export function createSendoTransport(options: SendoApiOptions) {
     request: Request,
     signal: AbortSignal | undefined,
     timeoutMs = requestTimeoutMs,
+    identify = true,
   ): Promise<Response> {
+    const named = identify ? (options.userId?.() ?? null) : null;
+    const userId = named === "" ? null : named;
+    if (userId !== null) request.headers.set(USER_ID_HEADER, userId);
+    else request.headers.delete(USER_ID_HEADER);
     const controller = new AbortController();
     const onAbort = () => controller.abort(signal?.reason);
     if (signal?.aborted === true) onAbort();
@@ -71,14 +96,11 @@ export function createSendoTransport(options: SendoApiOptions) {
       controller.abort(new DOMException(`${timeoutMs}ms`, "TimeoutError"));
     }, timeoutMs);
     request.headers.set(API_VERSION_HEADER, SENDO_API_VERSION);
+    let received: Response;
+    let body: Uint8Array<ArrayBuffer> | null;
     try {
-      const response = await doFetch(request, { signal: controller.signal });
-      const body = await readBody(response, controller.signal);
-      return new Response(body, {
-        status: response.status,
-        statusText: response.statusText,
-        headers: response.headers,
-      });
+      received = await doFetch(request, { signal: controller.signal });
+      body = await readBody(received, controller.signal);
     } catch (error) {
       const reason =
         signal?.aborted === true
@@ -91,6 +113,26 @@ export function createSendoTransport(options: SendoApiOptions) {
       clearTimeout(timer);
       signal?.removeEventListener("abort", onAbort);
     }
+    // 待つ上限の外で確かめ直す（/me を待つ間に、断られた求めの上限で切らない）
+    if (
+      userId !== null &&
+      received.status === 409 &&
+      options.onUserMismatch !== undefined &&
+      errorCodeOf(body) === USER_MISMATCH &&
+      (await options.onUserMismatch(userId))
+    ) {
+      throw new ApiError(
+        "unauthorized",
+        "ユーザーが替わったので、送れなかった",
+        undefined,
+        ACCOUNT_CHANGED,
+      );
+    }
+    return new Response(body, {
+      status: received.status,
+      statusText: received.statusText,
+      headers: received.headers,
+    });
   }
 
   /**
@@ -101,14 +143,19 @@ export function createSendoTransport(options: SendoApiOptions) {
     return createApiClient(baseUrl, (request) => send(request, signal, timeoutMs));
   }
 
+  /** 手元のユーザーを名乗らないクライアント（/me とログアウトだけが使う。docs/decisions/local-first.md の 6） */
+  function anonymousClient(signal?: AbortSignal) {
+    return createApiClient(baseUrl, (request) => send(request, signal, undefined, false));
+  }
+
   /** options で渡した待つ上限（テスト用）。なければ問い合わせごとの既定の上限で待つ */
   const timeoutMs = options.timeoutMs;
-  return { baseUrl, timeoutMs, send, client };
+  return { baseUrl, timeoutMs, send, client, anonymousClient };
 }
 
 /** セッションのユーザー（GET /me）。ログインしていなければ ApiError("unauthorized") */
 export async function fetchMe(transport: SendoTransport, signal?: AbortSignal): Promise<User> {
-  const { data, error, response } = await transport.client(signal).GET("/me");
+  const { data, error, response } = await transport.anonymousClient(signal).GET("/me");
   if (data === undefined) throw errorFromBody(response.status, error);
   return toUser(data);
 }
@@ -146,6 +193,19 @@ export function toUser(body: unknown): User {
     throw new ApiError("server", "sendo の /me の応答の形が違う");
   }
   return { id: user.id, email: user.email };
+}
+
+/** 失敗の本文（sendo の共通のエラーの形）の誤りのコード。読めなければ null */
+function errorCodeOf(body: Uint8Array | null): string | null {
+  if (body === null) return null;
+  try {
+    const code = (
+      JSON.parse(new TextDecoder().decode(body)) as { error?: { code?: unknown } } | null
+    )?.error?.code;
+    return typeof code === "string" ? code : null;
+  } catch {
+    return null;
+  }
 }
 
 /**

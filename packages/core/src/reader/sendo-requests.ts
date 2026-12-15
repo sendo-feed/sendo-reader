@@ -59,7 +59,8 @@ export class SendoRequests {
    * - userId は、画面が押したときの手元のユーザー。確かめたあとの手元のユーザーが userId でなければ
    *   （送っている途中に別のユーザーに替わった）送らない。手元を消す知らせより先に結果が届いても、
    *   前のユーザーの候補を次のユーザーに書かない
-   * - 1 件の失敗（上限、届かない）では、残りを止めない。401 か 412（版が合わない断り）なら、残りは送らずに同じ失敗で返す。
+   * - 1 件の失敗（上限、届かない）では、残りを止めない。401 か 412（版が合わない断り）か、名乗ったユーザーと違う断り
+   *   （user_mismatch。確かめ直して同じユーザーだった）なら、残りは送らずに同じ失敗で返す。
    *   送っている途中に手元の DB を消したら（ログアウト、ユーザーの切り替え）、残りは送らずに
    *   code が account_changed の失敗で返す（画面は一覧に戻さずに捨てる）
    * - 手元には書かず、積んである操作とも関わらないので、同期の列には並ばない（長い同期や、ほかの操作の
@@ -97,8 +98,14 @@ export class SendoRequests {
           session.aborted || this.#ctx.user?.id !== userId ? sessionEnded() : error,
         );
         results.push(failure);
-        // 版が合わないと断られたら、残りも同じく断られるので送らない（docs/decisions/local-first.md の 7）
-        if (session.aborted || failure.kind === "unauthorized" || failure.kind === "api_version") {
+        // 版が合わないか、名乗ったユーザーと違うと断られたら、残りも同じく断られるので送らない
+        // （docs/decisions/local-first.md の 6・7）
+        if (
+          session.aborted ||
+          failure.kind === "unauthorized" ||
+          failure.kind === "api_version" ||
+          failure.kind === "user_mismatch"
+        ) {
           stopped = failure;
         }
       }

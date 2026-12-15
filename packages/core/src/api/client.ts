@@ -23,7 +23,7 @@ export type SendoApi = ReturnType<typeof createSendoApi>;
  */
 export function createSendoApi(options: SendoApiOptions) {
   const transport = createSendoTransport(options);
-  const { baseUrl, send, client } = transport;
+  const { baseUrl, send, client, anonymousClient } = transport;
   const pageContentTimeoutMs = transport.timeoutMs ?? PAGE_CONTENT_TIMEOUT_MS;
 
   return {
@@ -130,7 +130,8 @@ export function createSendoApi(options: SendoApiOptions) {
 
     /** sendo のセッションを消す（POST /auth/logout）。セッションがなくても成功する */
     async logout(signal?: AbortSignal): Promise<void> {
-      const { error, response } = await client(signal).POST("/auth/logout");
+      // ログアウトは、そのとき置かれたセッションを終えるので、名乗らない（docs/decisions/local-first.md の 6）
+      const { error, response } = await anonymousClient(signal).POST("/auth/logout");
       if (!response.ok) throw errorFromBody(response.status, error);
     },
   };
