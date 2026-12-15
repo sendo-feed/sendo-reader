@@ -11,9 +11,9 @@ import { sendoUser } from "../app/sendo-user";
 export const account = createAccountApi({ baseUrl: "/api/v1", fetch: watchedFetch, ...sendoUser });
 
 /**
- * OAuth の許可の画面で、画面に出したアカウント（userId）を名乗って送る窓口（docs/decisions/local-first.md の 6）。
- * 許可の画面は手元の DB を使わないので、手元のユーザーの代わりに、/me で確かめて出したアカウントを名乗る。違うと
- * 断られたら ApiError（user_mismatch）になる（確かめ直しは、画面が /me を聞き直して行う）
+ * OAuth の許可の画面で、画面に出したアカウント（userId）を名乗って送る窓口（docs/decisions/account.md の 5）。
+ * 許可の画面は手元の DB を使わず、手元のユーザーによらず、/me で確かめて出したアカウントを名乗る。違うと断られたら
+ * ApiError（user_mismatch）になる。core に確かめ直しは頼まない（画面が /me を聞き直して、出すアカウントを替える）
  */
 export function accountAs(userId: string) {
   return createAccountApi({ baseUrl: "/api/v1", fetch: watchedFetch, userId: () => userId });
