@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { ACCOUNT_CHANGED, type ApiError, createAccountApi } from "../src";
 import {
   PERIODIC_SYNC_MS,
-  RETRY_DELAYS_MS,
   SyncScheduler,
   type SyncStatus,
   WRITE_DEBOUNCE_MS,
@@ -216,10 +215,12 @@ describe("スケジューラー：同じユーザーなのに続けて断られ�
     expect(statuses.at(-1)).toMatchObject({ error: "user_mismatch", syncing: false });
     expect(core.currentUser()).toEqual(USER);
     expect(await core.countPending()).toBe(1);
-    // 1 回だけなら止めず、次の時機（届かなかったときと同じ間隔）に送る。また断られた（続けて断られた）
+    // 1 回だけなら止めず、書き込んだら待たずに送る。また断られた（続けて断られた）
     server.failNext(null, refuse);
+    await core.setRead(other.id, false);
+    scheduler.requestSoon();
     const beforeRetry = server.requests.length;
-    await vi.advanceTimersByTimeAsync(RETRY_DELAYS_MS[0]);
+    await vi.advanceTimersByTimeAsync(WRITE_DEBOUNCE_MS);
     expect(server.requests.length).toBeGreaterThan(beforeRetry);
     expect(statuses.at(-1)).toMatchObject({ error: "user_mismatch", syncing: false });
     expect(core.currentUser()).toEqual(USER);
@@ -238,6 +239,39 @@ describe("スケジューラー：同じユーザーなのに続けて断られ�
     expect(statuses.at(-1)).toMatchObject({ error: null });
     expect(await core.countPending()).toBe(0);
     expect(server.inbox.get(article.id)?.starredAt).not.toBeNull();
+    scheduler.stop();
+  });
+
+  test("止めたあとに別のユーザーに替わったら、そのユーザーの書き込みは待たずに送る", async () => {
+    const { server, core } = await setup();
+    const statuses: SyncStatus[] = [];
+    const scheduler = new SyncScheduler(core, { onStatus: (status) => statuses.push(status) });
+    const feed = server.subscribe({ url: "https://example.com/feed" });
+    const article = server.deliver(feed.id);
+    await core.sync();
+    await core.setStarred(article.id, true);
+    const refuse = { status: 409, code: "user_mismatch" };
+    server.failNext(null, refuse);
+    scheduler.requestNow();
+    await vi.advanceTimersByTimeAsync(0);
+    server.failNext(null, refuse);
+    scheduler.requestNow();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(statuses.at(-1)).toMatchObject({ error: "user_mismatch" });
+
+    // ログアウトして B でログインし直した
+    await core.signOut();
+    scheduler.requestNow();
+    await vi.advanceTimersByTimeAsync(0);
+    server.signInAs(USER_B);
+    await core.restoreSession();
+    scheduler.requestNow();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(statuses.at(-1)).toMatchObject({ error: null, user: USER_B });
+    await core.setStarred(article.id, false);
+    scheduler.requestSoon();
+    await vi.advanceTimersByTimeAsync(WRITE_DEBOUNCE_MS);
+    expect(await core.countPending()).toBe(0);
     scheduler.stop();
   });
 });

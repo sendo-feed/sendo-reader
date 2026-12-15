@@ -74,7 +74,7 @@ describe("画面のスレッドの名乗り", () => {
     switched = false;
     const same = await account.listTokens().catch((e: unknown) => e);
     expect(same).toMatchObject({ kind: "user_mismatch" });
-    expect(describeError(same)).toContain("アカウントを確かめられなかった");
+    expect(describeError(same)).toContain("ログインしているアカウントと合わなかった");
     expect(asked).toEqual(["user-1", "user-1"]);
   });
 });

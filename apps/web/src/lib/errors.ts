@@ -91,7 +91,7 @@ export function describeError(error: unknown): string {
         return "sendo に届きません。通信を確かめてください。";
       // 名乗った手元のユーザーと違うと断られ、確かめ直しても同じユーザーだった（docs/decisions/local-first.md の 6）
       case "user_mismatch":
-        return "ログインしているアカウントを確かめられなかったため、送りませんでした。少し待ってからやり直してください。";
+        return "ログインしているアカウントと合わなかったため、送りませんでした。少し待ってからやり直してください。";
       case "unauthorized":
         return "ログインが切れました。ログインし直してください。";
       case "server":

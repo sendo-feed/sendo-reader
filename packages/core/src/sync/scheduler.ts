@@ -100,8 +100,8 @@ export class SyncScheduler {
   #stopped = false;
   /**
    * 名乗ったユーザーと違うと断られ、確かめ直しても同じユーザーだった、続けての回数と、そのユーザー
-   * （docs/decisions/local-first.md の 6）。2 回続いたら止める。次に同期が通るか、ログアウトするか、ユーザーが
-   * 替わったら数え直す
+   * （docs/decisions/local-first.md の 6）。2 回続いたら止める。次に同期が通るか、ほかの失敗が挟まるか、
+   * ログアウトするか、ユーザーが替わったら数え直す
    */
   #userMismatch: { userId: string; count: number } | null = null;
   #status: SyncStatus;
@@ -285,7 +285,9 @@ export class SyncScheduler {
       const kind = accountChanged ? "user_mismatch" : error instanceof ApiError ? error.kind : null;
       const refusal = apiVersionRefusal(error);
       const mismatch = kind === "user_mismatch" && !accountChanged;
+      // 続けて断られたかを数える（ほかの失敗が挟まったら数え直す）
       if (mismatch) this.#countUserMismatch();
+      else this.#userMismatch = null;
       const halted = mismatch && this.#haltedByUserMismatch();
       this.#update({
         syncing: false,
