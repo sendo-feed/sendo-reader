@@ -19,12 +19,16 @@
   import ListSearchBar from "./ListSearchBar.svelte";
   import ReadCelebration from "./ReadCelebration.svelte";
   import SavedPages from "./SavedPages.svelte";
+  import WorkspaceDialog from "./WorkspaceDialog.svelte";
 
   /**
    * 記事の一覧。処理は lib/ のコントローラーに分けてある：通り過ぎた行を既読にする（list-pass.svelte.ts）、
    * 見ていた行を見出しの下へ戻す（list-position.ts）、先頭で引いて更新する（list-refresh.svelte.ts）、
    * 検索と言葉のベル（list-search.svelte.ts）。行のスワイプは list-row-swipe.ts、一覧の端の動きは
-   * list-end-pull.ts と list-end-space.ts
+   * list-end-pull.ts と list-end-space.ts。
+   * 見出し（一覧の名前と未読数）は、広い画面では押すと一覧の先頭に戻る。狭い画面では、押すとワークスペースの
+   * 切替の窓（WorkspaceDialog.svelte）を開き、範囲を絞っている間は見出しの下に選んでいる名前を 1 行で出す
+   * （docs/decisions/workspaces.md の 1、ui.md の 6）。名前の行は見出しの中に置き、一緒に上に貼り付く
    */
   let {
     list,
@@ -91,6 +95,16 @@
         return { article, heading };
       });
   });
+
+  /** 狭い画面で見出しから開いた、ワークスペースの切替の窓 */
+  let switching = $state(false);
+  /** 狭い画面の見出しの下に出す、選んでいるワークスペースの名前（All と広い画面では出さない） */
+  const scopeLabel = $derived(layout.pageScroll ? reader.workspaceSelectionLabel : null);
+
+  function onHeading() {
+    if (layout.pageScroll) switching = true;
+    else scrollToTop();
+  }
 
   function articleHref(id: string): string {
     const url = new URL(router.url);
@@ -255,10 +269,21 @@
       <ListSearchBar {search} controller={searching} />
     {:else}
       <h2>
-        <button type="button" class="to-top" title="Back to top" onclick={scrollToTop}>
-          <span class="name">{title}</span>
-          {#if unread !== null && unread > 0}
-            <span class="count">{unread}</span>
+        <button
+          type="button"
+          class="title-button"
+          title={layout.pageScroll ? "Workspaces" : "Back to top"}
+          aria-haspopup={layout.pageScroll ? "dialog" : undefined}
+          onclick={onHeading}
+        >
+          <span class="title-row">
+            <span class="name">{title}</span>
+            {#if unread !== null && unread > 0}
+              <span class="count">{unread}</span>
+            {/if}
+          </span>
+          {#if scopeLabel !== null}
+            <span class="scope">{scopeLabel}</span>
           {/if}
         </button>
       </h2>
@@ -413,6 +438,9 @@
   <ReadCelebration />
 {/if}
 
+<!-- 一覧の外に置く（範囲を照らしている間に一覧を隠しても、窓は出す） -->
+<WorkspaceDialog bind:open={switching} />
+
 <style>
   .scope-checking {
     visibility: hidden;
@@ -542,12 +570,16 @@
     font-size: 1.0625rem;
   }
 
-  /* 見出しは、押すと一覧の先頭に戻る。見た目は見出しのまま、押せる範囲を見出しの幅いっぱいにする */
-  h2 .to-top {
+  /*
+   * 見出しは、押すと一覧の先頭に戻る（狭い画面では、ワークスペースの切替の窓を開く）。見た目は見出しのまま、
+   * 押せる範囲を見出しの幅いっぱいにする。行の高さを決めておき、名前の行が出ても見出しの高さを変えない
+   * （狭い画面では、進み具合の輪と同じ 2.5rem にそろえ、輪のない Saved などでも同じ高さにする）
+   */
+  h2 .title-button {
     display: flex;
     flex: 1;
-    align-items: baseline;
-    gap: 0.5rem;
+    flex-direction: column;
+    justify-content: center;
     min-width: 0;
     min-height: 2.25rem;
     padding: 0;
@@ -557,8 +589,33 @@
     text-align: start;
   }
 
-  h2 .to-top:hover {
+  h2 .title-button:hover {
     background: none;
+  }
+
+  @media (max-width: 56rem) {
+    h2 .title-button {
+      min-height: 2.5rem;
+    }
+  }
+
+  .title-row {
+    display: flex;
+    align-items: baseline;
+    gap: 0.5rem;
+    min-width: 0;
+    line-height: 1.375rem;
+  }
+
+  /* 選んでいるワークスペースの名前。収まらなければ末尾を省き、1 行に収める */
+  .scope {
+    overflow: hidden;
+    color: var(--muted);
+    font-size: 0.75rem;
+    font-weight: 500;
+    line-height: 1rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   h2 .name {
