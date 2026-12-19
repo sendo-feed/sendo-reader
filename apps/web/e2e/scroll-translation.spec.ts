@@ -92,7 +92,7 @@ for (const width of [1200, 390]) {
     await expect(unreadRows).toHaveCount(awaiting.length);
     for (const index of awaiting)
       await expect(rowOf(list, articles[index])).toHaveClass(/\bunread\b/);
-    await expect(list.locator("header .to-top .count")).toHaveText(String(awaiting.length));
+    await expect(list.locator("header .title-button .count")).toHaveText(String(awaiting.length));
     // sendo に送る操作：翻訳を待っている記事は既読にしない
     await expect
       .poll(() => articles.filter((article) => article.readAt !== null).length)

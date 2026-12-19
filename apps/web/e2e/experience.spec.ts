@@ -853,7 +853,7 @@ test("手元の記事を探せる（オフラインでも）。探した結果�
   await expect(list.getByRole("searchbox", { name: "Search articles" })).toHaveValue("");
 });
 
-test("見出しを押すと一覧の先頭に戻る。先頭で下に引くと、読み直して同期する", async ({
+test("狭い画面では、見出しを押しても先頭に戻らず切替の窓を開く。先頭で下に引くと、読み直して同期する", async ({
   page,
   context,
 }) => {
@@ -870,10 +870,17 @@ test("見出しを押すと一覧の先頭に戻る。先頭で下に引くと�
   await expect(list.locator(".item")).toHaveCount(40);
   const scrollTop = () => page.evaluate(() => window.scrollY);
 
-  // 見出しを押すと、先頭に戻る
+  // 見出しを押すと、先頭には戻らず、ワークスペースの切替の窓を開く（docs/decisions/workspaces.md の 1）。
+  // 先頭へは、画面のいちばん上を押して（ページを動かして）戻る
   await page.evaluate(() => window.scrollTo({ top: 1500 }));
   await expect.poll(scrollTop).toBeGreaterThan(1000);
+  const before = await scrollTop();
   await list.getByRole("button", { name: /^All/ }).click();
+  const dialog = page.getByRole("dialog", { name: "Workspaces", exact: true });
+  await expect(dialog).toBeVisible();
+  expect(await scrollTop()).toBe(before);
+  await dialog.getByRole("button", { name: "Close", exact: true }).click();
+  await page.evaluate(() => window.scrollTo({ top: 0 }));
   await expect.poll(scrollTop).toBe(0);
 
   // 通り過ぎて既読になった記事は、一覧に残っている。その間に、新しい記事が sendo に届いた

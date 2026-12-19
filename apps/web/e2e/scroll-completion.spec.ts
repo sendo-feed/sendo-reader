@@ -139,7 +139,16 @@ for (const [width, count] of [
     expect(bounds?.width).toBe(width);
     expect(bounds?.height).toBe(700);
     // 演出中も操作でき、上に戻って読み直しても繰り返さない
-    await list.getByTitle("Back to top").click();
+    if (width > 896) await list.getByTitle("Back to top").click();
+    else {
+      // 狭い画面では、見出しはワークスペースの切替の窓を開く。演出中も押せることを確かめてから、
+      // 先頭へは画面のいちばん上を押して（ページを動かして）戻る
+      await list.locator("header h2 button").click();
+      const dialog = page.getByRole("dialog", { name: "Workspaces", exact: true });
+      await expect(dialog).toBeVisible();
+      await dialog.getByRole("button", { name: "Close", exact: true }).click();
+      await page.evaluate(() => window.scrollTo(0, 0));
+    }
     await expect(confetti).toHaveCount(0);
     await readToEnd(page);
     await scroll(page, 100_000);
@@ -372,7 +381,7 @@ for (const scenario of ["単発", "読み直しが重なる", "応答前にス�
     const list = page.locator(".article-list");
     const rows = list.locator(".row");
     const unreadRows = list.locator(".row.unread");
-    const count = list.locator("header .to-top .count");
+    const count = list.locator("header .title-button .count");
     const all = page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "All" });
     await expect(unreadRows).toHaveCount(20);
     await expect(count).toHaveText("20");

@@ -83,6 +83,19 @@ export class ReaderState {
   #selectedWorkspaces = $derived(
     this.workspaceIds?.filter((id) => this.workspaces.some((workspace) => workspace.id === id)),
   );
+  /**
+   * 選んでいるワークスペースの名前（サイドバーの切替と、狭い画面の一覧の見出しの下に出す。
+   * docs/decisions/workspaces.md の 1）。照らす前も、手元の一覧にない ID の名前は出さず、選んだものが
+   * 手元に 1 つもなければ 0 件選択と同じに出す。All は null
+   */
+  workspaceSelectionLabel = $derived.by(() => {
+    const ids = this.workspaceIds;
+    if (ids === undefined) return null;
+    const names = this.workspaces
+      .filter((workspace) => ids.includes(workspace.id))
+      .map((workspace) => workspace.name);
+    return names.length === 0 ? "No workspace selected" : names.join(", ");
+  });
   visibleWorkspaceIds = $derived(
     this.workspaceIds === undefined
       ? undefined
