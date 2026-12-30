@@ -1,0 +1,352 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		AA000000000000000000012C = {
+			isa = PBXBuildFile;
+			fileRef = AA0000000000000000000064;
+		};
+		AA000000000000000000012D = {
+			isa = PBXBuildFile;
+			fileRef = AA0000000000000000000065;
+		};
+		AA000000000000000000012E = {
+			isa = PBXBuildFile;
+			fileRef = AA0000000000000000000066;
+		};
+		AA000000000000000000012F = {
+			isa = PBXBuildFile;
+			fileRef = AA0000000000000000000067;
+		};
+		AA0000000000000000000130 = {
+			isa = PBXBuildFile;
+			fileRef = AA0000000000000000000068;
+		};
+		AA0000000000000000000131 = {
+			isa = PBXBuildFile;
+			fileRef = AA0000000000000000000069;
+		};
+		AA000000000000000000015E = {
+			isa = PBXBuildFile;
+			fileRef = AA0000000000000000000096;
+		};
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		AA0000000000000000000008 = {
+			isa = PBXContainerItemProxy;
+			containerPortal = AA0000000000000000000001;
+			proxyType = 1;
+			remoteGlobalIDString = AA000000000000000000000A;
+			remoteInfo = Sendo;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		AA0000000000000000000006 = {
+			isa = PBXFileReference;
+			explicitFileType = wrapper.application;
+			includeInIndex = 0;
+			path = Sendo.app;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		AA0000000000000000000007 = {
+			isa = PBXFileReference;
+			explicitFileType = wrapper.cfbundle;
+			includeInIndex = 0;
+			path = SendoTests.xctest;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		AA0000000000000000000064 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = ArticleView.swift;
+			sourceTree = "<group>";
+		};
+		AA0000000000000000000065 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = Cover.swift;
+			sourceTree = "<group>";
+		};
+		AA0000000000000000000066 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = Library.swift;
+			sourceTree = "<group>";
+		};
+		AA0000000000000000000067 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = Samples.swift;
+			sourceTree = "<group>";
+		};
+		AA0000000000000000000068 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = SendoApp.swift;
+			sourceTree = "<group>";
+		};
+		AA0000000000000000000069 = {
+			isa = PBXFileReference;
+			lastKnownFileType = image.png;
+			path = SendoMark.png;
+			sourceTree = "<group>";
+		};
+		AA0000000000000000000096 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = LibraryTests.swift;
+			sourceTree = "<group>";
+		};
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		AA000000000000000000001F = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		AA0000000000000000000022 = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		AA0000000000000000000002 = {
+			isa = PBXGroup;
+			children = (AA0000000000000000000004, AA0000000000000000000005, AA0000000000000000000003, );
+			sourceTree = "<group>";
+		};
+		AA0000000000000000000003 = {
+			isa = PBXGroup;
+			children = (AA0000000000000000000006, AA0000000000000000000007, );
+			name = Products;
+			sourceTree = "<group>";
+		};
+		AA0000000000000000000004 = {
+			isa = PBXGroup;
+			children = (AA0000000000000000000064, AA0000000000000000000065, AA0000000000000000000066, AA0000000000000000000067, AA0000000000000000000068, AA0000000000000000000069, );
+			path = Sendo;
+			sourceTree = "<group>";
+		};
+		AA0000000000000000000005 = {
+			isa = PBXGroup;
+			children = (AA0000000000000000000096, );
+			path = SendoTests;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		AA000000000000000000000A = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = AA0000000000000000000015;
+			buildPhases = (AA000000000000000000001E, AA000000000000000000001F, AA0000000000000000000020, );
+			buildRules = ();
+			dependencies = ();
+			name = Sendo;
+			productName = Sendo;
+			productReference = AA0000000000000000000006;
+			productType = "com.apple.product-type.application";
+		};
+		AA000000000000000000000B = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = AA0000000000000000000016;
+			buildPhases = (AA0000000000000000000021, AA0000000000000000000022, AA0000000000000000000023, );
+			buildRules = ();
+			dependencies = (AA0000000000000000000009, );
+			name = SendoTests;
+			productName = SendoTests;
+			productReference = AA0000000000000000000007;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		AA0000000000000000000001 = {
+			isa = PBXProject;
+			attributes = { BuildIndependentTargetsInParallel = YES; LastUpgradeCheck = 1600; TargetAttributes = { AA000000000000000000000B = { TestTargetID = AA000000000000000000000A; }; }; };
+			buildConfigurationList = AA0000000000000000000014;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = ja;
+			hasScannedForEncodings = 0;
+			knownRegions = (ja, en, Base, );
+			mainGroup = AA0000000000000000000002;
+			productRefGroup = AA0000000000000000000003;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (AA000000000000000000000A /* Sendo */, AA000000000000000000000B /* SendoTests */, );
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		AA0000000000000000000020 = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (AA0000000000000000000131, );
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		AA0000000000000000000023 = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		AA000000000000000000001E = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (AA000000000000000000012C, AA000000000000000000012D, AA000000000000000000012E, AA000000000000000000012F, AA0000000000000000000130, );
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		AA0000000000000000000021 = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (AA000000000000000000015E, );
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		AA0000000000000000000009 = {
+			isa = PBXTargetDependency;
+			target = AA000000000000000000000A;
+			targetProxy = AA0000000000000000000008;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		AA0000000000000000000028 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				SDKROOT = iphoneos;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				SWIFT_VERSION = 5.0;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				ENABLE_TESTABILITY = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				ONLY_ACTIVE_ARCH = YES;
+			};
+			name = Debug;
+		};
+		AA0000000000000000000029 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				SDKROOT = iphoneos;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				SWIFT_VERSION = 5.0;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				ENABLE_TESTABILITY = NO;
+			};
+			name = Release;
+		};
+		AA000000000000000000002A = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				MARKETING_VERSION = 0.1;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = com.sendo.reader.prototype;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TARGETED_DEVICE_FAMILY = "1,2";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @loader_path/Frameworks";
+				ENABLE_PREVIEWS = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight UIInterfaceOrientationPortraitUpsideDown";
+			};
+			name = Debug;
+		};
+		AA000000000000000000002B = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				MARKETING_VERSION = 0.1;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = com.sendo.reader.prototype;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TARGETED_DEVICE_FAMILY = "1,2";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @loader_path/Frameworks";
+				ENABLE_PREVIEWS = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight UIInterfaceOrientationPortraitUpsideDown";
+			};
+			name = Release;
+		};
+		AA000000000000000000002C = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				MARKETING_VERSION = 0.1;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = com.sendo.reader.prototype.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TARGETED_DEVICE_FAMILY = "1,2";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @loader_path/Frameworks";
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Sendo.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Sendo";
+			};
+			name = Debug;
+		};
+		AA000000000000000000002D = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				MARKETING_VERSION = 0.1;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = com.sendo.reader.prototype.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TARGETED_DEVICE_FAMILY = "1,2";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @loader_path/Frameworks";
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Sendo.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Sendo";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		AA0000000000000000000014 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (AA0000000000000000000028, AA0000000000000000000029, );
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		AA0000000000000000000015 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (AA000000000000000000002A, AA000000000000000000002B, );
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		AA0000000000000000000016 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (AA000000000000000000002C, AA000000000000000000002D, );
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = AA0000000000000000000001;
+}
